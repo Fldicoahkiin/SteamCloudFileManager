@@ -5,6 +5,7 @@ pub mod appinfo_writer;
 pub mod backup;
 pub mod cdp_client;
 pub mod cloud_file;
+pub mod cloud_service;
 pub mod config;
 pub mod conflict;
 pub mod downloader;
