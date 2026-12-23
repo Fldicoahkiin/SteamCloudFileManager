@@ -417,6 +417,47 @@ fn build_cloud_file_from_vdf(
     }
 }
 
+// 批量操作中失败的文件和原因
+#[derive(Debug, Clone, PartialEq)]
+pub struct FailedFile {
+    pub name: String,
+    pub reason: Option<String>,
+}
+
+impl FailedFile {
+    fn new(name: &str, reason: impl Into<String>) -> Self {
+        Self {
+            name: name.to_string(),
+            reason: Some(reason.into()),
+        }
+    }
+}
+
+impl std::fmt::Display for FailedFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.reason {
+            Some(reason) => write!(f, "{} ({})", self.name, reason),
+            None => f.write_str(&self.name),
+        }
+    }
+}
+
+fn join_failed(failed: &[FailedFile]) -> String {
+    failed
+        .iter()
+        .map(FailedFile::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+// 两次操作都失败的文件，原因取自第二次
+fn failed_in_both(first: &[FailedFile], second: Vec<FailedFile>) -> Vec<FailedFile> {
+    second
+        .into_iter()
+        .filter(|file| first.iter().any(|other| other.name == file.name))
+        .collect()
+}
+
 // 文件操作结构体
 pub struct FileOperations {
     steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
@@ -485,7 +526,7 @@ impl FileOperations {
         filenames: &[String],
         operation: F,
         false_reason: &str,
-    ) -> (usize, Vec<String>)
+    ) -> (usize, Vec<FailedFile>)
     where
         F: Fn(&str) -> anyhow::Result<bool>,
     {
@@ -497,18 +538,13 @@ impl FileOperations {
                 Ok(true) => success_count += 1,
                 Ok(false) => {
                     tracing::debug!("{}: {}", false_reason, filename);
-                    failed_files.push(format!("{} ({})", filename, false_reason));
+                    failed_files.push(FailedFile::new(filename, false_reason));
                 }
-                Err(e) => failed_files.push(format!("{} (错误: {})", filename, e)),
+                Err(e) => failed_files.push(FailedFile::new(filename, format!("错误: {}", e))),
             }
         }
 
         (success_count, failed_files)
-    }
-
-    // 从 batch_operation 返回的带原因失败条目中提取纯文件名
-    fn extract_filename(entry: &str) -> &str {
-        entry.split(" (").next().unwrap_or(entry)
     }
 
     // 准备下载任务（用于异步下载）
@@ -538,7 +574,7 @@ impl FileOperations {
     }
 
     // 批量移出云端
-    pub fn forget_files(&self, filenames: &[String]) -> (usize, Vec<String>) {
+    pub fn forget_files(&self, filenames: &[String]) -> (usize, Vec<FailedFile>) {
         // 确保云同步已启用（未安装的游戏可能被禁用）
         self.ensure_cloud_enabled();
 
@@ -561,7 +597,7 @@ impl FileOperations {
     }
 
     // 批量删除文件
-    pub fn delete_files(&self, filenames: &[String]) -> (usize, Vec<String>) {
+    pub fn delete_files(&self, filenames: &[String]) -> (usize, Vec<FailedFile>) {
         // 确保云同步已启用（未安装的游戏可能被禁用）
         self.ensure_cloud_enabled();
 
@@ -666,7 +702,7 @@ impl FileOperations {
             messages.push(i18n.ufs_forget_failed(ufs_api_failed));
         }
         if !all_failed.is_empty() {
-            messages.push(i18n.forget_failed_files(all_failed.len(), &all_failed.join(", ")));
+            messages.push(i18n.forget_failed_files(all_failed.len(), &join_failed(&all_failed)));
         }
         if skipped_local_only > 0 {
             messages.push(i18n.skipped_local_only_files(skipped_local_only));
@@ -731,15 +767,7 @@ impl FileOperations {
             let (deleted_cloud, failed_cloud) = self.forget_files(&api_cloud_files);
             total_deleted += deleted_local.max(deleted_cloud);
             // 只收集两个操作都失败的文件
-            let failed_local_names: std::collections::HashSet<_> = failed_local
-                .iter()
-                .map(|s| Self::extract_filename(s))
-                .collect();
-            let both_failed: Vec<String> = failed_cloud
-                .into_iter()
-                .filter(|f| failed_local_names.contains(Self::extract_filename(f)))
-                .collect();
-            all_failed.extend(both_failed);
+            all_failed.extend(failed_in_both(&failed_local, failed_cloud));
         }
 
         // 自动云同步文件 (root != 0)：通过删除本地文件触发云同步
@@ -818,7 +846,10 @@ impl FileOperations {
                                     path.display(),
                                     e
                                 );
-                                all_failed.push(file.name.clone());
+                                all_failed.push(FailedFile {
+                                    name: file.name.clone(),
+                                    reason: None,
+                                });
                             }
                         }
                     } else {
@@ -872,7 +903,7 @@ impl FileOperations {
             // API 也失败的文件
             let delete_failed_names: std::collections::HashSet<_> = delete_failed
                 .iter()
-                .map(|s| Self::extract_filename(s))
+                .map(|file| file.name.as_str())
                 .collect();
             let api_success_names: std::collections::HashSet<_> = ufs_no_local
                 .iter()
@@ -928,14 +959,17 @@ impl FileOperations {
                         }
                         Err(e) => {
                             tracing::error!("删除本地文件失败: {} - {}", path.display(), e);
-                            all_failed.push(format!("{} (删除本地文件失败: {})", file.name, e));
+                            all_failed.push(FailedFile::new(
+                                &file.name,
+                                format!("删除本地文件失败: {}", e),
+                            ));
                         }
                     }
                 } else {
                     total_deleted += 1;
                 }
             } else {
-                all_failed.push(format!("{} (无法解析本地路径)", file.name));
+                all_failed.push(FailedFile::new(&file.name, "无法解析本地路径"));
             }
         }
 
@@ -944,11 +978,7 @@ impl FileOperations {
             - ufs_no_local.len()
             - all_failed
                 .iter()
-                .filter(|f| {
-                    ufs_files
-                        .iter()
-                        .any(|u| u.name == Self::extract_filename(f))
-                })
+                .filter(|f| ufs_files.iter().any(|u| u.name == f.name))
                 .count();
         if ufs_local_deleted > 0 || ufs_api_success > 0 {
             tracing::info!(
@@ -981,7 +1011,7 @@ impl FileOperations {
             });
         }
         if !all_failed.is_empty() {
-            messages.push(i18n.delete_failed_files(all_failed.len(), &all_failed.join(", ")));
+            messages.push(i18n.delete_failed_files(all_failed.len(), &join_failed(&all_failed)));
         }
 
         if messages.is_empty() {
@@ -1493,7 +1523,7 @@ pub fn parse_size(s: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{TaskStatus, UploadExecutor, UploadQueue, UploadTask};
+    use super::{FailedFile, TaskStatus, UploadExecutor, UploadQueue, UploadTask, failed_in_both};
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
 
@@ -1522,5 +1552,16 @@ mod tests {
         assert_eq!(result.success_count, 0);
         assert_eq!(result.failed_count, 0);
         assert_eq!(result.cancelled_count, 2);
+    }
+
+    #[test]
+    fn a_file_refused_twice_is_a_failure_even_with_parentheses_in_its_name() {
+        let refused = [
+            FailedFile::new("save (1).dat", "refused"),
+            FailedFile::new("a.dat", "refused"),
+        ];
+        let forgotten = vec![FailedFile::new("save (1).dat", "refused")];
+
+        assert_eq!(failed_in_both(&refused, forgotten.clone()), forgotten);
     }
 }
