@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+const MAGIC_V27: u32 = 0x0756_4427;
+const MAGIC_V28: u32 = 0x0756_4428;
 const MAGIC_V29: u32 = 0x0756_4429;
 const MAGIC_V30: u32 = 0x0756_442A;
 
@@ -33,10 +35,32 @@ struct AppInfoFile {
     apps: Vec<AppSection>,
 }
 
-/// 新版 Steam 的分片目录；旧版 Steam 没有。
-pub fn shard_dir(steam_path: &Path) -> Option<PathBuf> {
+/// 2024 年之前的格式（V27、V28），只认得出，不解析。
+#[derive(Debug)]
+pub struct LegacyFormat;
+
+impl std::fmt::Display for LegacyFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("不支持的 appinfo.vdf 版本")
+    }
+}
+
+impl std::error::Error for LegacyFormat {}
+
+/// 新版 Steam 的分片文件；Steam 用单个 `appinfo.vdf` 时为空。
+pub fn shard_files(steam_path: &Path) -> Result<Vec<PathBuf>> {
     let dir = steam_path.join("appcache").join("appinfo");
-    dir.is_dir().then_some(dir)
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .with_context(|| format!("无法读取 {:?}", dir))?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "vdf"))
+        .collect();
+    files.sort();
+    Ok(files)
 }
 
 /// 所有应用的名称。读不了的文件记入日志并跳过。
@@ -70,17 +94,9 @@ pub fn find_app(steam_path: &Path, app_id: u32) -> Result<(Vec<u8>, Vec<String>)
 }
 
 fn cache_files(steam_path: &Path) -> Result<Vec<PathBuf>> {
-    if let Some(dir) = shard_dir(steam_path) {
-        let mut files: Vec<PathBuf> = fs::read_dir(&dir)
-            .with_context(|| format!("无法读取 {:?}", dir))?
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "vdf"))
-            .collect();
-        files.sort();
-        if !files.is_empty() {
-            return Ok(files);
-        }
+    let shards = shard_files(steam_path)?;
+    if !shards.is_empty() {
+        return Ok(shards);
     }
     let single = steam_path.join("appcache").join("appinfo.vdf");
     if !single.exists() {
@@ -98,6 +114,7 @@ fn parse(data: &[u8]) -> Result<AppInfoFile> {
     match u32_at(data, 0)? {
         MAGIC_V29 => parse_v29(data),
         MAGIC_V30 => parse_v30(data),
+        MAGIC_V27 | MAGIC_V28 => Err(LegacyFormat.into()),
         magic => bail!("不支持的 appinfo.vdf 版本: 0x{:X}", magic),
     }
 }
@@ -354,5 +371,13 @@ mod tests {
         let (vdf, strings) = find_app(steam.path(), 504230).unwrap();
         assert_eq!(app_name(&vdf, &strings).unwrap(), "Celeste");
         assert!(find_app(steam.path(), 1).is_err());
+    }
+
+    #[test]
+    fn an_empty_shard_directory_leaves_the_single_file_in_use() {
+        let steam = steam_with(&[("appinfo.vdf", v29(&[(730, "Counter-Strike 2")]))]);
+        fs::create_dir(steam.path().join("appcache/appinfo")).unwrap();
+        assert!(shard_files(steam.path()).unwrap().is_empty());
+        assert_eq!(app_names(steam.path()).unwrap()[&730], "Counter-Strike 2");
     }
 }
