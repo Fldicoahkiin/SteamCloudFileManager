@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "engine-bridge",
+      "version": "0.1.0",
+      "path": "ext/engine-bridge",
+      "module": "engine-bridge"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+_version: 2
+
+search.placeholder:
+  en: Search games or App ID
+  zh: 搜索游戏或 App ID
+games.loading:
+  en: Reading your Steam library…
+  zh: 正在读取 Steam 游戏库…
+games.empty:
+  en: No games with cloud saves found
+  zh: 未发现云存档的游戏
+games.noMatch:
+  en: No matching games
+  zh: 没有匹配的游戏
+games.select:
+  en: Select a game to see its cloud files
+  zh: 选择一个游戏，查看它的云文件
+game.summary:
+  en: "%{count} files · %{size}"
+  zh: "%{count} 个文件 · %{size}"
+game.summaryOne:
+  en: "1 file · %{size}"
+  zh: "1 个文件 · %{size}"
+game.installed:
+  en: Installed
+  zh: 已安装
+game.notInstalled:
+  en: Not Installed
+  zh: 未安装
+files.loading:
+  en: Loading files…
+  zh: 正在加载文件列表…
+files.empty:
+  en: No cloud files found
+  zh: 没有找到云文件
+file.name:
+  en: File Name
+  zh: 文件名
+file.root:
+  en: Root Folder
+  zh: 根文件夹
+file.size:
+  en: Size
+  zh: 大小
+file.modified:
+  en: Modified
+  zh: 修改时间
+file.local:
+  en: Local
+  zh: 本地
+file.cloud:
+  en: Cloud
+  zh: 云端
+file.noLocalPath:
+  en: No local path on this computer
+  zh: 这台电脑上没有对应的本地路径
