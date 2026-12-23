@@ -44,6 +44,14 @@ pub enum UpdateStatus {
     Error(String),
 }
 
+// 用户有没有设置代理环境变量（和 ureq 读取的一致）
+fn proxy_configured() -> bool {
+    ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"]
+        .iter()
+        .flat_map(|name| [name.to_string(), name.to_lowercase()])
+        .any(|name| std::env::var(name).is_ok_and(|value| !value.is_empty()))
+}
+
 // 更新管理器
 pub struct UpdateManager {
     status: UpdateStatus,
@@ -89,20 +97,13 @@ impl UpdateManager {
             config_builder = config_builder.timeout_global(Some(timeout));
         }
 
-        if let Ok(proxy_url) = std::env::var("HTTPS_PROXY")
-            .or_else(|_| std::env::var("https_proxy"))
-            .or_else(|_| std::env::var("HTTP_PROXY"))
-            .or_else(|_| std::env::var("http_proxy"))
-            && !proxy_url.is_empty()
-        {
-            // 代理地址可能带账号密码，日志只记主机和端口
-            match ureq::Proxy::new(&proxy_url) {
-                Ok(proxy) => {
-                    tracing::debug!("使用代理: {}:{}", proxy.host(), proxy.port());
-                    config_builder = config_builder.proxy(Some(proxy));
-                }
-                Err(_) => tracing::warn!("环境变量里的代理地址无法解析，不使用代理"),
+        // ureq 默认按环境变量选代理。代理地址可能带账号密码，日志只记主机和端口
+        match ureq::Proxy::try_from_env() {
+            Some(proxy) => tracing::debug!("使用代理: {}:{}", proxy.host(), proxy.port()),
+            None if proxy_configured() => {
+                tracing::warn!("环境变量里的代理地址都无法解析，不使用代理")
             }
+            None => {}
         }
 
         config_builder.build().new_agent()
