@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -46,7 +46,7 @@ pub struct DownloadResult {
 // 下载任务
 pub struct DownloadTask {
     pub file: CloudFile,
-    pub target_path: PathBuf,
+    pub base_dir: PathBuf, // 文件按云端文件名写到这个目录里
     pub local_save_paths: Vec<(String, PathBuf)>,
 }
 
@@ -104,8 +104,8 @@ impl BatchDownloader {
         let target_dir = self
             .tasks
             .first()
-            .and_then(|t| t.target_path.parent())
-            .map(|p| p.to_path_buf())
+            .and_then(|t| path_within(&t.base_dir, &t.file.name).ok())
+            .and_then(|path| path.parent().map(Path::to_path_buf))
             .unwrap_or_default();
 
         for task in &self.tasks {
@@ -119,12 +119,14 @@ impl BatchDownloader {
             self.send_progress(&progress);
 
             // 执行下载
-            let result = download_file_full(
-                &task.file,
-                &task.target_path,
-                &task.local_save_paths,
-                self.steam_manager.as_ref(),
-            );
+            let result = path_within(&task.base_dir, &task.file.name).and_then(|target_path| {
+                download_file_full(
+                    &task.file,
+                    &target_path,
+                    &task.local_save_paths,
+                    self.steam_manager.as_ref(),
+                )
+            });
 
             match result {
                 Ok(_) => {
@@ -153,6 +155,20 @@ impl BatchDownloader {
             failed_files: progress.failed_files,
         }
     }
+}
+
+// 云端文件名在 base_dir 里对应的路径。文件名来自服务器，会离开 base_dir 的一律拒绝；
+// 两种斜杠都算分隔符，因为同一个文件可能在另一个系统上写入
+pub fn path_within(base_dir: &Path, cloud_name: &str) -> Result<PathBuf> {
+    let leaves_base = cloud_name.starts_with(['/', '\\'])
+        || cloud_name.split(['/', '\\']).any(|part| part == "..")
+        || Path::new(cloud_name)
+            .components()
+            .any(|part| matches!(part, Component::Prefix(_) | Component::RootDir));
+    if leaves_base {
+        return Err(anyhow!("文件名指向所选目录之外，已跳过"));
+    }
+    Ok(base_dir.join(cloud_name))
 }
 
 // 完整下载单个文件（CDP -> Steam API -> 本地复制）
@@ -246,4 +262,31 @@ pub fn download_file_full(
 // 仅 CDP 下载（用于备份）
 pub fn download_single_file(file: &CloudFile, target_path: &Path) -> Result<()> {
     download_file_full(file, target_path, &[], None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_within;
+    use std::path::Path;
+
+    #[test]
+    fn cloud_names_stay_inside_the_chosen_folder() {
+        let base = Path::new("downloads");
+
+        assert_eq!(
+            path_within(base, "saves/slot 1..2.dat").unwrap(),
+            base.join("saves/slot 1..2.dat")
+        );
+    }
+
+    #[test]
+    fn cloud_names_that_leave_the_chosen_folder_are_rejected() {
+        let base = Path::new("downloads");
+
+        assert!(path_within(base, "../outside.dat").is_err());
+        assert!(path_within(base, "saves/../../outside.dat").is_err());
+        assert!(path_within(base, "saves\\..\\..\\outside.dat").is_err());
+        assert!(path_within(base, "/etc/outside.dat").is_err());
+        assert!(path_within(base, "\\outside.dat").is_err());
+    }
 }

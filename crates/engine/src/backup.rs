@@ -1,5 +1,5 @@
 use crate::cloud_file::CloudFile;
-use crate::downloader::download_single_file;
+use crate::downloader::{download_single_file, path_within};
 use crate::path_resolver::get_root_type_name;
 use anyhow::{Result, anyhow};
 use chrono::Local;
@@ -190,7 +190,17 @@ impl BackupManager {
 
             // 创建目标路径
             let target_dir = backup_path.join(&root_folder);
-            let target_path = target_dir.join(&file.name);
+            let target_path = match path_within(&target_dir, &file.name) {
+                Ok(path) => path,
+                Err(e) => {
+                    tracing::warn!("备份失败: {} - {}", file.name, e);
+                    progress
+                        .failed_files
+                        .push((file.name.clone(), e.to_string()));
+                    progress.completed_files += 1;
+                    continue;
+                }
+            };
 
             // 创建父目录
             if let Some(parent) = target_path.parent()

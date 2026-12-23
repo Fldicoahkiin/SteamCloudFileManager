@@ -430,7 +430,7 @@ pub fn prepare_download_tasks(
         .filter_map(|&index| files.get(index))
         .map(|file| crate::downloader::DownloadTask {
             file: file.clone(),
-            target_path: base_dir.join(&file.name),
+            base_dir: base_dir.to_path_buf(),
             local_save_paths: local_save_paths.to_vec(),
         })
         .collect()
