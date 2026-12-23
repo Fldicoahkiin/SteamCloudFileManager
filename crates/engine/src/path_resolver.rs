@@ -1,5 +1,6 @@
 // 路径解析模块
 
+use crate::downloader::path_within;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -495,8 +496,6 @@ pub fn resolve_cloud_file_path(
     user_id: &str,
     app_id: u32,
 ) -> Result<PathBuf> {
-    crate::downloader::path_within(Path::new(""), filename)?;
-
     let root_type = RootType::from_u32(root).unwrap_or_else(|| {
         tracing::warn!("未知的 root 值: {}，退回使用 DefaultApi", root);
         RootType::DefaultApi
@@ -514,25 +513,15 @@ pub fn resolve_cloud_file_path(
         if let Some(new_root_type) = RootType::from_name(&new_root) {
             let base_path = resolve_root_base_path(new_root_type, steam_path, user_id, app_id)?;
 
-            // 应用 path_transforms 规则
-            let mut final_filename = filename.to_string();
-            for transform in &path_transforms {
-                if !transform.find.is_empty() {
-                    final_filename = final_filename.replace(&transform.find, &transform.replace);
-                }
-            }
-
-            let final_path = if !path_transforms.is_empty() {
-                // 有 pathtransforms 时，应用转换后的路径
-                base_path.join(&final_filename)
+            return if !path_transforms.is_empty() {
+                transformed_path(&base_path, filename, &path_transforms)
             } else if !add_path.is_empty() {
                 // 无 pathtransforms，有 addpath 时，追加路径
-                base_path.join(&add_path).join(filename)
+                path_within(&base_path.join(&add_path), filename)
             } else {
                 // 都没有时，直接使用 base_path
-                base_path.join(filename)
+                path_within(&base_path, filename)
             };
-            return Ok(final_path);
         }
     }
 
@@ -540,11 +529,27 @@ pub fn resolve_cloud_file_path(
     // GameInstall 需要查找游戏安装目录
     if root_type == RootType::GameInstall {
         let install_dir = get_game_install_dir(steam_path, app_id)?;
-        return Ok(install_dir.join(filename));
+        return path_within(&install_dir, filename);
     }
 
     let base_path = resolve_root_base_path(root_type, steam_path, user_id, app_id)?;
-    Ok(base_path.join(filename))
+    path_within(&base_path, filename)
+}
+
+// 按 pathtransforms 规则替换后，文件在 base_path 里的位置
+fn transformed_path(
+    base_path: &Path,
+    filename: &str,
+    transforms: &[PathTransformConfig],
+) -> Result<PathBuf> {
+    let mut name = filename.to_string();
+    for transform in transforms {
+        if !transform.find.is_empty() {
+            name = name.replace(&transform.find, &transform.replace);
+        }
+    }
+    // 开头的目录被替换掉后可能剩下分隔符
+    path_within(base_path, name.trim_start_matches(['/', '\\']))
 }
 
 // 获取游戏安装目录
@@ -1256,5 +1261,26 @@ mod tests {
         assert!(resolve("saves/1.sav").is_ok());
         assert!(resolve("../../1.sav").is_err());
         assert!(resolve("\\\\server\\share\\1.sav").is_err());
+    }
+
+    fn replacing(find: &str, replace: &str, name: &str) -> Result<PathBuf> {
+        let transform = PathTransformConfig {
+            find: find.to_string(),
+            replace: replace.to_string(),
+        };
+        transformed_path(Path::new("saves"), name, &[transform])
+    }
+
+    #[test]
+    fn removing_the_first_folder_keeps_the_file_under_its_root() {
+        assert_eq!(
+            replacing("MyGame", "", "MyGame/1.sav").unwrap(),
+            Path::new("saves").join("1.sav")
+        );
+    }
+
+    #[test]
+    fn a_name_that_leaves_its_root_after_the_replacement_is_rejected() {
+        assert!(replacing("x", "", ".x./.x./1.sav").is_err());
     }
 }
