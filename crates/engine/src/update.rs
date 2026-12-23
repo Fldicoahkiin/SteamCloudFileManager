@@ -96,8 +96,9 @@ impl UpdateManager {
             .or_else(|_| std::env::var("http_proxy"))
             && !proxy_url.is_empty()
         {
-            tracing::debug!("使用代理: {}", proxy_url);
+            // 代理地址可能带账号密码，日志只记主机和端口
             if let Ok(proxy) = ureq::Proxy::new(&proxy_url) {
+                tracing::debug!("使用代理: {}:{}", proxy.host(), proxy.port());
                 config_builder = config_builder.proxy(Some(proxy));
             }
         }
