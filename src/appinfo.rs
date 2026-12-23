@@ -53,12 +53,14 @@ pub fn shard_files(steam_path: &Path) -> Result<Vec<PathBuf>> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
-    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
-        .with_context(|| format!("无法读取 {:?}", dir))?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "vdf"))
-        .collect();
+    let mut files = fs::read_dir(&dir)
+        .and_then(|entries| {
+            entries
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect::<std::io::Result<Vec<PathBuf>>>()
+        })
+        .with_context(|| format!("无法读取 {:?}", dir))?;
+    files.retain(|path| path.extension().is_some_and(|ext| ext == "vdf"));
     files.sort();
     Ok(files)
 }
