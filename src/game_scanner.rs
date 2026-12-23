@@ -300,6 +300,10 @@ pub fn scan_cloud_games(steam_path: &Path, user_id: &str) -> Result<Vec<CloudGam
 
     let all_manifests = scan_app_manifests(steam_path).unwrap_or_default();
     let all_categories = parse_shared_config(steam_path, user_id).unwrap_or_default();
+    let app_names = crate::appinfo::app_names(steam_path).unwrap_or_else(|e| {
+        tracing::warn!("读取 appinfo 中的游戏名称失败: {:#}", e);
+        HashMap::new()
+    });
 
     // 收集有云存档的 app 信息用于日志汇总
     let mut app_file_counts: Vec<(u32, usize)> = Vec::new();
@@ -329,8 +333,10 @@ pub fn scan_cloud_games(steam_path: &Path, user_id: &str) -> Result<Vec<CloudGam
                     let manifest = all_manifests.get(&app_id);
                     let category = all_categories.get(&app_id);
 
-                    // 游戏名称从 manifest 获取，未安装游戏由 CDP 补充
-                    let game_name = manifest.as_ref().map(|m| m.name.clone());
+                    // 游戏名称从 manifest 获取，未安装游戏从 appinfo 获取，仍缺的由 CDP 补充
+                    let game_name = manifest
+                        .map(|m| m.name.clone())
+                        .or_else(|| app_names.get(&app_id).cloned());
 
                     games.push(CloudGameInfo {
                         app_id,

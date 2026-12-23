@@ -59,6 +59,12 @@ impl AppInfoWriter {
         app_id: u32,
         config: &crate::config::UfsGameConfig,
     ) -> Result<()> {
+        if crate::appinfo::shard_dir(&self.steam_path).is_some() {
+            return Err(anyhow!(
+                "当前 Steam 客户端把 appinfo 存为分片文件 (appcache/appinfo/)，暂不支持写入"
+            ));
+        }
+
         let appinfo_path = self.appinfo_path();
         if !appinfo_path.exists() {
             return Err(anyhow!("appinfo.vdf 不存在: {:?}", appinfo_path));
