@@ -104,8 +104,12 @@ impl BatchDownloader {
         let target_dir = self
             .tasks
             .first()
-            .and_then(|t| path_within(&t.base_dir, &t.file.name).ok())
-            .and_then(|path| path.parent().map(Path::to_path_buf))
+            .map(|t| {
+                path_within(&t.base_dir, &t.file.name)
+                    .ok()
+                    .and_then(|path| path.parent().map(Path::to_path_buf))
+                    .unwrap_or_else(|| t.base_dir.clone())
+            })
             .unwrap_or_default();
 
         for task in &self.tasks {
@@ -266,7 +270,8 @@ pub fn download_single_file(file: &CloudFile, target_path: &Path) -> Result<()> 
 
 #[cfg(test)]
 mod tests {
-    use super::path_within;
+    use super::{BatchDownloader, DownloadTask, path_within};
+    use crate::steam_api::CloudFile;
     use std::path::Path;
 
     #[test]
@@ -288,5 +293,28 @@ mod tests {
         assert!(path_within(base, "saves\\..\\..\\outside.dat").is_err());
         assert!(path_within(base, "/etc/outside.dat").is_err());
         assert!(path_within(base, "\\outside.dat").is_err());
+    }
+
+    #[test]
+    fn the_result_points_to_the_chosen_folder_when_the_first_name_is_rejected() {
+        let base = Path::new("downloads");
+        let task = DownloadTask {
+            file: CloudFile {
+                name: "../outside.dat".to_string(),
+                size: 1,
+                timestamp: chrono::Local::now(),
+                is_persisted: true,
+                exists: false,
+                root: 0,
+                root_description: String::new(),
+            },
+            base_dir: base.to_path_buf(),
+            local_save_paths: Vec::new(),
+        };
+
+        let result = BatchDownloader::new(vec![task]).execute();
+
+        assert_eq!(result.target_dir, base);
+        assert_eq!(result.failed_files.len(), 1);
     }
 }
