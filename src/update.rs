@@ -96,9 +96,12 @@ impl UpdateManager {
             && !proxy_url.is_empty()
         {
             // 代理地址可能带账号密码，日志只记主机和端口
-            if let Ok(proxy) = ureq::Proxy::new(&proxy_url) {
-                tracing::debug!("使用代理: {}:{}", proxy.host(), proxy.port());
-                config_builder = config_builder.proxy(Some(proxy));
+            match ureq::Proxy::new(&proxy_url) {
+                Ok(proxy) => {
+                    tracing::debug!("使用代理: {}:{}", proxy.host(), proxy.port());
+                    config_builder = config_builder.proxy(Some(proxy));
+                }
+                Err(_) => tracing::warn!("环境变量里的代理地址无法解析，不使用代理"),
             }
         }
 
