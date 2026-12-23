@@ -33,12 +33,21 @@ files.loading:
 files.empty:
   en: No cloud files found
   zh: 没有找到云文件
+files.search:
+  en: Search files or folders
+  zh: 搜索文件或文件夹
+files.noMatch:
+  en: No matching files
+  zh: 没有匹配的文件
 file.name:
   en: File Name
   zh: 文件名
+file.folder:
+  en: Folder
+  zh: 文件夹
 file.root:
-  en: Root Folder
-  zh: 根文件夹
+  en: Root
+  zh: Root
 file.size:
   en: Size
   zh: 大小

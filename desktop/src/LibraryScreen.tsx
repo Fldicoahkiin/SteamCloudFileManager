@@ -1,17 +1,26 @@
 import { List, Text, View, computed, linkedSignal, resource, signal } from "nsh";
-import { Button, DataTable, Input, type DataTableColumn } from "nsh/base";
+import { Button, DataTable, Input, type DataTableColumn, type DataTableSort } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Library, type CloudFileEntry, type Game } from "engine-bridge";
-import { formatSize } from "./format";
+import { baseName, folderOf, formatSize, formatTime } from "./format";
 
 const fileColumns = (): DataTableColumn[] => [
-  { key: "name", title: t("file.name"), width: 260, grow: 1, resizable: true },
-  { key: "root", title: t("file.root"), width: 180, resizable: true },
-  { key: "size", title: t("file.size"), width: 90, align: "end" },
-  { key: "modified", title: t("file.modified"), width: 200 },
-  { key: "local", title: t("file.local"), width: 70, align: "center" },
-  { key: "cloud", title: t("file.cloud"), width: 70, align: "center" },
+  { key: "name", title: t("file.name"), width: 280, grow: 2, resizable: true, sortable: true },
+  { key: "folder", title: t("file.folder"), width: 170, grow: 1, resizable: true, sortable: true },
+  { key: "root", title: t("file.root"), width: 86, sortable: true },
+  { key: "size", title: t("file.size"), width: 90, align: "end", sortable: true },
+  { key: "modified", title: t("file.modified"), width: 160, sortable: true },
+  { key: "local", title: t("file.local"), width: 60, align: "center" },
+  { key: "cloud", title: t("file.cloud"), width: 60, align: "center" },
 ];
+
+const compareFiles: Record<string, (a: CloudFileEntry, b: CloudFileEntry) => number> = {
+  name: (a, b) => baseName(a.name).localeCompare(baseName(b.name)),
+  folder: (a, b) => folderOf(a.name).localeCompare(folderOf(b.name)),
+  root: (a, b) => a.root - b.root,
+  size: (a, b) => a.size - b.size,
+  modified: (a, b) => (a.modified ?? 0) - (b.modified ?? 0),
+};
 
 function gameTitle(game: Game): string {
   return game.name ?? `App ${game.appId}`;
@@ -24,10 +33,11 @@ function gameSummary(game: Game): string {
 
 function fileRow(file: CloudFileEntry) {
   return {
-    name: file.name,
-    root: `${file.root} · ${file.rootName}`,
+    name: baseName(file.name),
+    folder: folderOf(file.name),
+    root: String(file.root),
     size: formatSize(file.size),
-    modified: new Date(file.modified).toLocaleString(),
+    modified: file.modified == null ? "–" : formatTime(file.modified),
     local: file.onDisk ? "✓" : "–",
     cloud: file.inCloud ? "✓" : "–",
   };
@@ -96,42 +106,72 @@ function GameFiles(props: { game: Game }) {
   );
   // While another game loads, `loaded` still holds the previous game's files.
   const files = computed(() => (loaded()?.appId === props.game.appId ? loaded()!.files : null));
-  const selectedRow = linkedSignal<number | null>(() => {
+  const query = linkedSignal(() => {
+    void props.game.appId;
+    return "";
+  });
+  const sort = signal<DataTableSort>({ key: "name", direction: "ascending" });
+  const visible = computed(() => {
+    const words = query().trim().toLowerCase();
+    const { key, direction } = sort();
+    const sign = direction === "descending" ? -1 : 1;
+    return (files() ?? [])
+      .filter((file) => file.name.toLowerCase().includes(words))
+      .sort((a, b) => sign * compareFiles[key](a, b));
+  });
+  const selectedFile = linkedSignal<CloudFileEntry | null>(() => {
     files();
     return null;
   });
-  const selectedFile = computed(() => (files() ?? [])[selectedRow() ?? -1]);
+  const selectedRow = computed(() => {
+    const row = visible().indexOf(selectedFile()!);
+    return row < 0 ? null : row;
+  });
   const filesNotice = computed(() => {
     if (loaded.error()) return String(loaded.error());
     if (!files()) return t("files.loading");
-    return files()!.length === 0 ? t("files.empty") : null;
+    if (files()!.length === 0) return t("files.empty");
+    return visible().length === 0 ? t("files.noMatch") : null;
   });
   return (
     <View class="flex-1">
-      <View class="gap-1 border-b border-border px-4 py-3">
-        <Text class="text-lg font-semibold text-foreground">{gameTitle(props.game)}</Text>
-        <Text class="text-xs text-muted-foreground">
-          {`App ID ${props.game.appId} · ${t(props.game.installed ? "game.installed" : "game.notInstalled")}`}
-        </Text>
+      <View class="flex-row items-center gap-4 border-b border-border px-4 py-3">
+        <View class="flex-1 gap-1">
+          <Text class="text-lg font-semibold text-foreground truncate">{gameTitle(props.game)}</Text>
+          <Text class="text-xs text-muted-foreground">
+            {`App ID ${props.game.appId} · ${t(props.game.installed ? "game.installed" : "game.notInstalled")}`}
+          </Text>
+        </View>
+        <Input
+          value={query()}
+          onChange={({ value }) => query.set(value)}
+          placeholder={t("files.search")}
+          class="h-8 w-56 rounded-md border border-input px-2 text-sm text-foreground"
+        />
       </View>
       {filesNotice() ? (
         <Notice text={filesNotice()!} />
       ) : (
         <DataTable
           columns={fileColumns()}
-          data={(files() ?? []).map(fileRow)}
+          data={visible().map(fileRow)}
+          sort={sort()}
+          onSortChange={({ sort: next }) => sort.set(next ?? { key: "name", direction: "ascending" })}
           columnSelectable={false}
           selection={{ row: selectedRow() }}
-          onSelectionChange={({ selection }) => selectedRow.set(selection?.row ?? null)}
+          onSelectionChange={({ selection }) => selectedFile.set(visible()[selection?.row ?? -1] ?? null)}
           class="flex-1"
           classes={{
             headerCell: "px-3 text-xs text-muted-foreground bg-muted",
+            headerCellSorted: "text-foreground",
+            sortAscending: "text-muted-foreground/40 selected:text-foreground",
+            sortDescending: "text-muted-foreground/40 selected:text-foreground",
             cell: "px-3 text-sm text-foreground",
             rowSelected: "bg-accent",
           }}
         />
       )}
-      {selectedFile() ? <FileDetail file={selectedFile()!} /> : null}
+      {selectedRow() !== null ? <FileDetail file={selectedFile()!} /> : null}
     </View>
   );
 }
@@ -141,7 +181,7 @@ function FileDetail(props: { file: CloudFileEntry }) {
     <View class="gap-1 border-t border-border px-4 py-3">
       <Text class="select-text text-sm text-foreground">{props.file.name}</Text>
       <Text class="select-text text-xs text-muted-foreground">
-        {`${props.file.root} · ${props.file.rootName} · ${props.file.localPath ?? t("file.noLocalPath")}`}
+        {`Root ${props.file.root} · ${props.file.rootName} · ${props.file.localPath ?? t("file.noLocalPath")}`}
       </Text>
     </View>
   );
