@@ -72,7 +72,7 @@ fn handle_worker_request(
                     .map(|f| WorkerCloudFile {
                         name: f.name,
                         size: f.size,
-                        timestamp: f.timestamp.timestamp(),
+                        timestamp: f.timestamp.map_or(0, |time| time.timestamp()),
                         is_persisted: f.is_persisted,
                         exists: f.exists,
                         root: f.root,

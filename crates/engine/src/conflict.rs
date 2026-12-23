@@ -54,7 +54,7 @@ pub struct LocalFileInfo {
 #[derive(Debug, Clone)]
 pub struct CloudFileInfo {
     pub size: u64,
-    pub timestamp: DateTime<Local>,
+    pub timestamp: Option<DateTime<Local>>,
     pub is_persisted: bool,
     pub hash: Option<String>,         // 云端文件 SHA1 hash（需要下载计算）
     pub download_url: Option<String>, // CDP 下载链接
@@ -147,9 +147,14 @@ impl FileComparison {
                 let size_tolerance = (c.size as f64 * 0.01).max(1024.0) as i64;
                 flags.size_diff = size_diff.abs() > size_tolerance;
 
+                // 云端时间未知时不判断新旧，等 hash 确认
+                let Some(cloud_time) = c.timestamp else {
+                    return (SyncStatus::Unknown, 0, size_diff, flags);
+                };
+
                 // 计算时间差异
                 let local_minutes = l.modified.timestamp() / 60;
-                let cloud_minutes = c.timestamp.timestamp() / 60;
+                let cloud_minutes = cloud_time.timestamp() / 60;
                 let time_diff_minutes = local_minutes - cloud_minutes;
                 flags.time_diff = time_diff_minutes != 0;
 
@@ -166,7 +171,7 @@ impl FileComparison {
                 };
 
                 // time_diff_secs 保留秒级差异用于显示
-                let time_diff_secs = l.modified.timestamp() - c.timestamp.timestamp();
+                let time_diff_secs = l.modified.timestamp() - cloud_time.timestamp();
                 (status, time_diff_secs, size_diff, flags)
             }
             (Some(l), None) if l.exists => {
@@ -587,4 +592,31 @@ fn download_and_hash(url: &str) -> Result<String, String> {
     hasher.update(&data);
     let hash = hasher.finalize();
     Ok(hash.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cloud_file_without_a_time_is_not_called_older_or_newer() {
+        let local = LocalFileInfo {
+            size: 1,
+            modified: Local::now(),
+            exists: true,
+            hash: None,
+        };
+        let cloud = CloudFileInfo {
+            size: 1,
+            timestamp: None,
+            is_persisted: true,
+            hash: None,
+            download_url: None,
+        };
+
+        let comparison =
+            FileComparison::new("a.sav".to_string(), Some(local), Some(cloud), None, None);
+
+        assert_eq!(comparison.status, SyncStatus::Unknown);
+    }
 }

@@ -562,10 +562,7 @@ impl AppHandlers {
                 let cloud_file = crate::cloud_file::CloudFile {
                     name: local_file.relative_path,
                     size: local_file.size,
-                    timestamp: chrono::Local
-                        .timestamp_opt(timestamp, 0)
-                        .single()
-                        .unwrap_or_default(),
+                    timestamp: chrono::Local.timestamp_opt(timestamp, 0).single(),
                     is_persisted: false,
                     exists: true,
                     root: local_file.root_id,

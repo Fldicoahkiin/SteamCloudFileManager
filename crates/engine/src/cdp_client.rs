@@ -417,7 +417,7 @@ impl CdpClient {
                         folder.clone()
                     };
 
-                    let timestamp = parse_steam_time(time_str).unwrap_or_else(Local::now);
+                    let timestamp = parse_steam_time(time_str);
 
                     all_files.push(CloudFile {
                         name: filename,

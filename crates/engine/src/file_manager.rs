@@ -98,7 +98,6 @@ impl FileService {
         &self,
         manager: &Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
     ) -> Result<Vec<CloudFile>> {
-        use chrono::{Local, TimeZone};
         let mut mgr = manager.lock().map_err(|e| anyhow!("锁错误: {}", e))?;
         let worker_files = mgr.get_files()?;
 
@@ -124,10 +123,7 @@ impl FileService {
                 CloudFile {
                     name: f.name,
                     size: f.size,
-                    timestamp: Local
-                        .timestamp_opt(f.timestamp, 0)
-                        .single()
-                        .unwrap_or_else(Local::now),
+                    timestamp: steam_time(f.timestamp),
                     is_persisted: f.is_persisted,
                     exists: actual_exists,
                     root: f.root,
@@ -167,12 +163,7 @@ impl FileService {
                     let vdf_root_desc = f.root_description.clone();
 
                     f.size = cdp_file.size;
-                    // 只有当 CDP 时间戳不是接近当前时间时才更新（避免解析失败时的 Local::now()）
-                    let now = Local::now();
-                    let time_diff = (now - cdp_file.timestamp).num_seconds().abs();
-                    if time_diff > 60 {
-                        f.timestamp = cdp_file.timestamp;
-                    }
+                    f.timestamp = cdp_file.timestamp.or(f.timestamp);
                     f.is_persisted = true;
 
                     if cdp_file.root_description.starts_with("CDP:") {
@@ -337,7 +328,10 @@ fn log_file_details(files: &[CloudFile], app_id: u32, parser: Option<&VdfParser>
             "N/A".to_string()
         };
 
-        let time_str = f.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+        let time_str = f.timestamp.map_or_else(
+            || "-".to_string(),
+            |time| time.format("%Y-%m-%d %H:%M:%S").to_string(),
+        );
         let size_str = format_size(f.size);
         let exists_str = if f.exists { "✓" } else { "✗" };
         let synced_str = if f.is_persisted {
@@ -382,6 +376,13 @@ impl Default for FileService {
     }
 }
 
+// Steam 用 0 表示没有时间
+fn steam_time(seconds: i64) -> Option<chrono::DateTime<Local>> {
+    (seconds > 0)
+        .then(|| Local.timestamp_opt(seconds, 0).single())
+        .flatten()
+}
+
 // 从 VDF 条目构建 CloudFile
 fn build_cloud_file_from_vdf(
     entry: VdfFileEntry,
@@ -389,15 +390,6 @@ fn build_cloud_file_from_vdf(
     user_id: &str,
     app_id: u32,
 ) -> CloudFile {
-    let timestamp = if entry.timestamp > 0 {
-        Local
-            .timestamp_opt(entry.timestamp, 0)
-            .single()
-            .unwrap_or_else(Local::now)
-    } else {
-        Local::now()
-    };
-
     let root_desc = get_root_description(entry.root);
 
     // 使用 path_resolver 解析路径
@@ -410,7 +402,7 @@ fn build_cloud_file_from_vdf(
     CloudFile {
         name: entry.filename,
         size: entry.size,
-        timestamp,
+        timestamp: steam_time(entry.timestamp),
         is_persisted,
         root: entry.root,
         root_description: root_desc,
@@ -1483,7 +1475,7 @@ mod tests {
         CloudFile {
             name: name.to_string(),
             size: 1,
-            timestamp: chrono::Local::now(),
+            timestamp: None,
             is_persisted: true,
             exists: false,
             root,

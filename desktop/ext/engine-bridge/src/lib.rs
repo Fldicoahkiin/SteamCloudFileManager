@@ -28,8 +28,8 @@ pub struct CloudFileEntry {
     pub name: String,
     /// In bytes.
     pub size: f64,
-    /// Unix time in milliseconds.
-    pub modified: f64,
+    /// Unix time in milliseconds; `null` when Steam has no time for the file.
+    pub modified: Option<f64>,
     pub in_cloud: bool,
     pub on_disk: bool,
     pub root: u32,
@@ -94,7 +94,7 @@ fn read_files(app_id: u32) -> Result<Vec<CloudFileEntry>, String> {
             root_name: path_resolver::get_root_type_name(file.root).to_string(),
             name: file.name,
             size: file.size as f64,
-            modified: file.timestamp.timestamp_millis() as f64,
+            modified: file.timestamp.map(|time| time.timestamp_millis() as f64),
             in_cloud: file.is_persisted,
             on_disk: file.exists,
             root: file.root,

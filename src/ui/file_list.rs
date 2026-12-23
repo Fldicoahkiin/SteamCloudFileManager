@@ -663,7 +663,10 @@ fn render_tree_body_recursive(
 
                     // 写入日期列
                     row.col(|ui| {
-                        ui.label(file.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                        ui.label(file.timestamp.map_or_else(
+                            || "-".to_string(),
+                            |time| time.format("%Y-%m-%d %H:%M:%S").to_string(),
+                        ));
                     });
 
                     // 本地列
@@ -745,7 +748,7 @@ mod tests {
             file: CloudFile {
                 name: name.to_string(),
                 size: 1,
-                timestamp: chrono::Local::now(),
+                timestamp: None,
                 is_persisted: true,
                 exists: true,
                 root: 0,

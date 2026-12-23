@@ -217,7 +217,7 @@ impl SteamCloudManager {
         let timestamp = Local
             .timestamp_opt(file_handle.timestamp(), 0)
             .single()
-            .unwrap_or_else(Local::now);
+            .filter(|time| time.timestamp() > 0);
 
         CloudFile {
             name: name.to_string(),

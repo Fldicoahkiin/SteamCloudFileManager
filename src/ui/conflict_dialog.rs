@@ -404,7 +404,8 @@ fn render_file_table(
                             .cloud
                             .as_ref()
                             .filter(|c| c.is_persisted)
-                            .map(|c| c.timestamp.format("%m-%d %H:%M").to_string())
+                            .and_then(|c| c.timestamp)
+                            .map(|time| time.format("%m-%d %H:%M").to_string())
                             .unwrap_or_else(|| "-".to_string());
                         ui.label(&cloud_time);
 

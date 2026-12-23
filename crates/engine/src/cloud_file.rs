@@ -4,7 +4,8 @@ use chrono::{DateTime, Local};
 pub struct CloudFile {
     pub name: String,
     pub size: u64,
-    pub timestamp: DateTime<Local>,
+    // Steam 没有记录时间时为 None
+    pub timestamp: Option<DateTime<Local>>,
     pub is_persisted: bool,
     pub exists: bool,
     pub root: u32,
