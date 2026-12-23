@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Local, Utc};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
+use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
 const MANIFEST: &str = "manifest.json";
@@ -124,12 +125,7 @@ pub struct SnapshotWriter {
 impl SnapshotWriter {
     /// 写入一个文件，再读回来核对内容。
     pub fn add(&mut self, cloud_name: &str, data: &[u8], time: Option<i64>) -> Result<()> {
-        let path = stored_path(cloud_name);
-        let target = path_within(&self.path.join("files"), &path)?;
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&target, data).with_context(|| format!("无法写入 {}", target.display()))?;
+        let (path, target) = self.write_new(&stored_path(cloud_name), data)?;
         let sha1 = hex(&Sha1::digest(data));
         anyhow::ensure!(
             crate::game_files::file_sha1(&target)? == sha1,
@@ -144,6 +140,33 @@ impl SnapshotWriter {
             time,
         });
         Ok(())
+    }
+
+    // 从不覆盖已写入的文件：云端区分大小写，这台电脑的磁盘可能不区分，重名时换一个名字
+    fn write_new(&self, path: &str, data: &[u8]) -> Result<(String, PathBuf)> {
+        let folder = self.path.join("files");
+        for copy in 1.. {
+            let path = match copy {
+                1 => path.to_string(),
+                _ => format!("{path}~{copy}"),
+            };
+            let target = path_within(&folder, &path)?;
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            match std::fs::File::create_new(&target) {
+                Ok(mut file) => {
+                    file.write_all(data)
+                        .with_context(|| format!("无法写入 {}", target.display()))?;
+                    return Ok((path, target));
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => {
+                    return Err(e).with_context(|| format!("无法写入 {}", target.display()));
+                }
+            }
+        }
+        unreachable!("总能找到没用过的名字")
     }
 
     pub fn finish(mut self) -> Result<Snapshot> {
@@ -222,6 +245,26 @@ mod tests {
 
         let left = std::fs::read_dir(folder.path().join("7")).unwrap();
         assert_eq!(left.count(), 0);
+    }
+
+    #[test]
+    fn two_cloud_names_for_one_place_on_disk_are_both_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut writer = Snapshots::new(folder.path().to_path_buf())
+            .create(7, "Steam", SnapshotReason::BeforeDelete)
+            .unwrap();
+        writer.add("saves/1.sav", b"one", None).unwrap();
+        writer.add("saves//1.sav", b"two", None).unwrap();
+
+        let snapshot = writer.finish().unwrap();
+
+        let contents: Vec<_> = snapshot
+            .manifest
+            .files
+            .iter()
+            .map(|file| std::fs::read(snapshot.path.join("files").join(&file.path)).unwrap())
+            .collect();
+        assert_eq!(contents, [b"one", b"two"]);
     }
 
     #[test]

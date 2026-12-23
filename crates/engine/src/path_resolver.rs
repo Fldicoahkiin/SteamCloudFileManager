@@ -487,7 +487,7 @@ pub fn resolve_root_base_path(
     }
 }
 
-// 解析云文件的完整路径
+// 解析云文件的完整路径。文件名来自服务器，会离开 Root 目录的一律拒绝
 pub fn resolve_cloud_file_path(
     root: u32,
     filename: &str,
@@ -495,6 +495,8 @@ pub fn resolve_cloud_file_path(
     user_id: &str,
     app_id: u32,
 ) -> Result<PathBuf> {
+    crate::downloader::path_within(Path::new(""), filename)?;
+
     let root_type = RootType::from_u32(root).unwrap_or_else(|| {
         tracing::warn!("未知的 root 值: {}，退回使用 DefaultApi", root);
         RootType::DefaultApi
@@ -1242,4 +1244,17 @@ fn pattern_matches(filename: &str, pattern: &str) -> bool {
 
     // 精确匹配
     filename == pattern
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cloud_name_that_leaves_its_root_has_no_local_path() {
+        let resolve = |name| resolve_cloud_file_path(0, name, Path::new("steam"), "1", 480);
+        assert!(resolve("saves/1.sav").is_ok());
+        assert!(resolve("../../1.sav").is_err());
+        assert!(resolve("\\\\server\\share\\1.sav").is_err());
+    }
 }
