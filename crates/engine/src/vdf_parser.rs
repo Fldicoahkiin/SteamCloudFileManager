@@ -325,8 +325,17 @@ impl VdfParser {
 
     // 获取指定 app_id 的 ufs 云存储配置
     pub fn get_ufs_config(&self, app_id: u32) -> Result<UfsConfig> {
-        let (vdf, strings) = crate::appinfo::find_app(&self.steam_path, app_id)?;
-        Self::extract_ufs_from_binary_vdf(&vdf, &strings)
+        match crate::appinfo::find_app(&self.steam_path, app_id) {
+            Ok((vdf, strings)) => Self::extract_ufs_from_binary_vdf(&vdf, &strings),
+            // 旧格式读不出配置，但自定义规则仍要能编辑，所以不当作失败
+            Err(e) => match e.downcast_ref::<crate::appinfo::LegacyFormat>() {
+                Some(legacy) => Ok(UfsConfig {
+                    raw_text: legacy.to_string(),
+                    ..Default::default()
+                }),
+                None => Err(e),
+            },
+        }
     }
 
     // 从二进制 VDF 数据提取完整的 ufs 配置
@@ -821,7 +830,7 @@ impl VdfParser {
 
 #[cfg(test)]
 mod tests {
-    use super::VdfFileEntry;
+    use super::{VdfFileEntry, VdfParser};
 
     fn entry(sha: &str, sync_state: i32) -> VdfFileEntry {
         VdfFileEntry {
@@ -857,5 +866,22 @@ mod tests {
     #[test]
     fn entry_with_sha_counts_regardless_of_syncstate() {
         assert!(entry("da39a3ee5e6b4b0d3255bfef95601890afd80709", 2).has_cloud_copy());
+    }
+
+    #[test]
+    fn an_older_appinfo_format_still_gives_a_config_to_edit() {
+        let steam = tempfile::tempdir().unwrap();
+        let appcache = steam.path().join("appcache");
+        std::fs::create_dir(&appcache).unwrap();
+        std::fs::write(appcache.join("appinfo.vdf"), 0x0756_4428_u32.to_le_bytes()).unwrap();
+        let parser = VdfParser {
+            steam_path: steam.path().to_path_buf(),
+            user_id: "1".to_string(),
+        };
+
+        let config = parser.get_ufs_config(730).unwrap();
+
+        assert!(config.savefiles.is_empty());
+        assert_eq!(config.raw_text, "不支持的 appinfo.vdf 版本");
     }
 }
