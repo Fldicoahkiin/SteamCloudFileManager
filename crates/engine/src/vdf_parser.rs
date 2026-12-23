@@ -1,9 +1,7 @@
 use anyhow::{Result, anyhow};
 use byteorder::{LittleEndian, ReadBytesExt};
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fs;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Once;
 
@@ -33,14 +31,6 @@ impl VdfFileEntry {
     pub fn has_cloud_copy(&self) -> bool {
         self.persist_state == 0 && (self.sync_state == 1 || self.sha.chars().any(|c| c != '0'))
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AppInfo {
-    pub app_id: u32,
-    pub name: Option<String>,
-    pub developer: Option<String>,
-    pub publisher: Option<String>,
 }
 
 // Steam Cloud 配置 (来自 appinfo.vdf 的 ufs 节)
@@ -333,423 +323,52 @@ impl VdfParser {
         &self.user_id
     }
 
-    // 解析 appinfo.vdf 文件获取游戏名称信息
-    // 注意：此函数已不再使用，游戏名称从 manifest + CDP 获取
-    // appinfo.vdf 仅用于 get_ufs_config() 按需查询单个游戏
-    #[allow(dead_code)]
-    pub fn parse_appinfo_vdf(&self) -> Result<HashMap<u32, AppInfo>> {
-        let appinfo_path = self.steam_path.join("appcache").join("appinfo.vdf");
-
-        if !appinfo_path.exists() {
-            tracing::debug!("appinfo.vdf 不存在，跳过解析");
-            return Ok(HashMap::new());
-        }
-
-        let data = match fs::read(&appinfo_path) {
-            Ok(d) => d,
-            Err(e) => {
-                tracing::warn!("无法读取 appinfo.vdf: {}", e);
-                return Ok(HashMap::new());
-            }
-        };
-
-        let mut cursor = Cursor::new(&data);
-        let mut apps = HashMap::new();
-
-        // 读取 Magic 确定版本
-        let magic = match cursor.read_u32::<LittleEndian>() {
-            Ok(m) => m,
-            Err(_) => {
-                tracing::warn!("appinfo.vdf 格式无效");
-                return Ok(HashMap::new());
-            }
-        };
-
-        let version = match magic {
-            0x07564427 => 27,
-            0x07564428 => 28,
-            0x07564429 => 29,
-            _ => {
-                tracing::warn!("appinfo.vdf 版本不支持: 0x{:X}", magic);
-                return Ok(HashMap::new());
-            }
-        };
-
-        // 读取 Universe
-        let _ = cursor.read_u32::<LittleEndian>();
-
-        // V29+ 需要读取 String Table Offset (8 bytes)
-        let string_table_offset = if version >= 29 {
-            cursor.read_u64::<LittleEndian>().unwrap_or(0)
-        } else {
-            0
-        };
-
-        // 解析字符串表 (V29+)
-        let string_table = if version >= 29 && string_table_offset > 0 {
-            Self::parse_string_table(&data, string_table_offset as usize).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-
-        // 找到 "name" 和 "common" 在字符串表中的索引
-        let name_idx = string_table.iter().position(|s| s == "name");
-        let common_idx = string_table.iter().position(|s| s == "common");
-
-        let mut count = 0;
-        loop {
-            let entry_start = cursor.position();
-            let app_id = match cursor.read_u32::<LittleEndian>() {
-                Ok(id) => id,
-                Err(_) => break,
-            };
-
-            if app_id == 0 || count > 100000 {
-                break;
-            }
-
-            // 读取条目大小
-            let size = match cursor.read_u32::<LittleEndian>() {
-                Ok(s) => s,
-                Err(_) => break,
-            };
-
-            // 头部字段大小
-            let header_size: usize = 4 + 4 + 8 + 20 + 4 + if version >= 28 { 20 } else { 0 };
-            let vdf_size = (size as usize).saturating_sub(header_size);
-
-            // 跳过头部元数据
-            let _ = cursor.read_u32::<LittleEndian>(); // infostate
-            let _ = cursor.read_u32::<LittleEndian>(); // last_updated
-            let _ = cursor.read_u64::<LittleEndian>(); // access_token
-
-            let mut sha = [0u8; 20];
-            if cursor.read_exact(&mut sha).is_err() {
-                break;
-            }
-
-            let _ = cursor.read_u32::<LittleEndian>(); // change_number
-
-            if version >= 28 {
-                let mut binary_sha = [0u8; 20];
-                if cursor.read_exact(&mut binary_sha).is_err() {
-                    break;
-                }
-            }
-
-            // 读取 VDF 数据
-            if vdf_size > 0 && vdf_size < 10_000_000 {
-                let mut vdf_data = vec![0u8; vdf_size];
-                if cursor.read_exact(&mut vdf_data).is_ok() {
-                    // 从 VDF 数据中提取游戏名称
-                    if let Some(name) = Self::extract_name_from_vdf(
-                        &vdf_data,
-                        &string_table,
-                        version,
-                        name_idx,
-                        common_idx,
-                    ) && !name.is_empty()
-                        && name.len() < 200
-                    {
-                        apps.insert(
-                            app_id,
-                            AppInfo {
-                                app_id,
-                                name: Some(name),
-                                developer: None,
-                                publisher: None,
-                            },
-                        );
-                    }
-                }
-            }
-
-            // 移动到下一个条目
-            cursor.set_position(entry_start + 8 + size as u64);
-            count += 1;
-        }
-        // V29 名称提取仍需改进，但名称可从 manifest/CDP 获取
-        if apps.is_empty() && version >= 29 {
-            tracing::debug!(
-                "appinfo.vdf V{} 名称提取尚未完善，使用 manifest/CDP 获取名称",
-                version
-            );
-        } else {
-            tracing::debug!("appinfo.vdf V{} 解析到 {} 个游戏名称", version, apps.len());
-        }
-        Ok(apps)
-    }
-
-    // 从二进制 VDF 数据中提取游戏名称
-    fn extract_name_from_vdf(
-        data: &[u8],
-        string_table: &[String],
-        version: u32,
-        name_idx: Option<usize>,
-        _common_idx: Option<usize>,
-    ) -> Option<String> {
-        if version >= 29 && !string_table.is_empty() {
-            if let Some(name_i) = name_idx {
-                // V29 格式 1: 0x01 (string type) + key_idx (4 bytes) + inline string value
-                // 格式: 0x01 + [name_idx LE] + "Game Name\0"
-                let inline_pattern = [
-                    0x01u8, // string type with inline value
-                    (name_i & 0xFF) as u8,
-                    ((name_i >> 8) & 0xFF) as u8,
-                    ((name_i >> 16) & 0xFF) as u8,
-                    ((name_i >> 24) & 0xFF) as u8,
-                ];
-
-                if let Some(pos) = Self::find_pattern(data, &inline_pattern) {
-                    let start = pos + 5;
-                    if start < data.len()
-                        && let Some(end) = data[start..].iter().position(|&b| b == 0)
-                        && end > 0
-                        && end < 200
-                        && let Ok(name) = String::from_utf8(data[start..start + end].to_vec())
-                        && !name.is_empty()
-                        && name.chars().all(|c| c.is_ascii_graphic() || c == ' ')
-                    {
-                        return Some(name);
-                    }
-                }
-
-                // V29 格式 2: 0x09 (string_idx type) + key_idx + value_idx
-                // 格式: 0x09 + [name_idx LE] + [value_idx LE]
-                let idx_pattern = [
-                    0x09u8, // string_idx type
-                    (name_i & 0xFF) as u8,
-                    ((name_i >> 8) & 0xFF) as u8,
-                    ((name_i >> 16) & 0xFF) as u8,
-                    ((name_i >> 24) & 0xFF) as u8,
-                ];
-
-                if let Some(pos) = Self::find_pattern(data, &idx_pattern)
-                    && pos + 9 <= data.len()
-                {
-                    let value_idx = u32::from_le_bytes([
-                        data[pos + 5],
-                        data[pos + 6],
-                        data[pos + 7],
-                        data[pos + 8],
-                    ]) as usize;
-
-                    if value_idx < string_table.len() {
-                        let name = &string_table[value_idx];
-                        if !name.is_empty() && name.chars().all(|c| !c.is_control()) {
-                            return Some(name.clone());
-                        }
-                    }
-                }
-            }
-        } else {
-            // V27/V28: 直接搜索 "name\0" + 字符串
-            let name_pattern = b"name\0";
-            if let Some(pos) = Self::find_pattern(data, name_pattern) {
-                let start = pos + 5;
-                if start < data.len()
-                    && let Some(end) = data[start..].iter().position(|&b| b == 0)
-                    && end > 0
-                    && end < 200
-                    && let Ok(name) = String::from_utf8(data[start..start + end].to_vec())
-                    && !name.is_empty()
-                    && name.is_ascii()
-                {
-                    return Some(name);
-                }
-            }
-        }
-
-        None
-    }
-
     // 获取指定 app_id 的 ufs 云存储配置
     pub fn get_ufs_config(&self, app_id: u32) -> Result<UfsConfig> {
-        let appinfo_path = self.steam_path.join("appcache").join("appinfo.vdf");
-        if !appinfo_path.exists() {
-            return Err(anyhow!("appinfo.vdf 不存在"));
-        }
-
-        // 检查文件修改时间，确保不是过期缓存
-        if let Ok(metadata) = fs::metadata(&appinfo_path)
-            && let Ok(_modified) = metadata.modified()
-        {}
-
-        let data = fs::read(&appinfo_path)?;
-
-        Self::parse_app_ufs_config(&data, app_id)
-    }
-
-    // 解析 appinfo.vdf 获取指定 app 的 ufs 配置
-    fn parse_app_ufs_config(data: &[u8], target_app_id: u32) -> Result<UfsConfig> {
-        let mut cursor = Cursor::new(data);
-
-        let magic = cursor.read_u32::<LittleEndian>()?;
-        let version = match magic {
-            0x07564427 => 27,
-            0x07564428 => 28,
-            0x07564429 => 29,
-            _ => return Err(anyhow!("不支持的 appinfo.vdf 版本: 0x{:X}", magic)),
-        };
-
-        cursor.read_u32::<LittleEndian>()?; // universe
-
-        // 版本 29+ 有字符串表
-        let string_table_offset = if version >= 29 {
-            cursor.read_u64::<LittleEndian>()?
-        } else {
-            0
-        };
-
-        // 解析字符串表 (版本 29+)
-        let string_table = if version >= 29 && string_table_offset > 0 {
-            Self::parse_string_table(data, string_table_offset as usize)?
-        } else {
-            Vec::new()
-        };
-
-        // 查找 ufs 在字符串表中的索引
-        let _ufs_index = string_table.iter().position(|s| s == "ufs");
-        let _quota_index = string_table.iter().position(|s| s == "quota");
-        let _maxnumfiles_index = string_table.iter().position(|s| s == "maxnumfiles");
-
-        loop {
-            let entry_start = cursor.position();
-            let app_id = cursor.read_u32::<LittleEndian>()?;
-            if app_id == 0 {
-                break;
-            }
-
-            let size = cursor.read_u32::<LittleEndian>()?;
-
-            // size 是 size 字段之后所有数据的大小
-            // 头部字段: infostate(4) + last_updated(4) + access_token(8) + sha(20) + change_number(4) + binary_sha(20 for v28+)
-            let header_size: usize = 4 + 4 + 8 + 20 + 4 + if version >= 28 { 20 } else { 0 };
-            let vdf_size = (size as usize).saturating_sub(header_size);
-
-            if app_id == target_app_id {
-                // 跳过头部字段
-                cursor.read_u32::<LittleEndian>()?; // infostate
-                cursor.read_u32::<LittleEndian>()?; // last_updated
-                cursor.read_u64::<LittleEndian>()?; // access_token
-
-                let mut sha = vec![0u8; 20];
-                cursor.read_exact(&mut sha)?;
-
-                cursor.read_u32::<LittleEndian>()?; // change_number
-
-                if version >= 28 {
-                    let mut binary_sha = vec![0u8; 20];
-                    cursor.read_exact(&mut binary_sha)?;
-                }
-
-                let mut vdf_data = vec![0u8; vdf_size];
-                cursor.read_exact(&mut vdf_data)?;
-
-                // 使用简化的解析方法
-                return Self::extract_ufs_from_binary_vdf(&vdf_data, &string_table, version);
-            } else {
-                // 跳过整个条目: 已读取 app_id(4) + size(4)，剩余 size 字节
-                cursor.set_position(entry_start + 8 + size as u64);
-            }
-        }
-
-        Err(anyhow!("未找到 app_id {} 的配置", target_app_id))
-    }
-
-    // 解析字符串表 (版本 29+)
-    // V29 格式：4 字节字符串数量 + null-terminated strings
-    fn parse_string_table(data: &[u8], offset: usize) -> Result<Vec<String>> {
-        if offset + 4 >= data.len() {
-            return Ok(Vec::new());
-        }
-
-        // 读取字符串数量头部（4 字节 little-endian）
-        let string_count = u32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]) as usize;
-
-        let mut strings = Vec::with_capacity(string_count.min(50000));
-        let mut pos = offset + 4; // 跳过头部
-
-        while pos < data.len() && strings.len() < string_count {
-            let start = pos;
-            while pos < data.len() && data[pos] != 0 {
-                pos += 1;
-            }
-
-            // 跳过空字符串 (与 Python 逻辑一致)
-            if pos == start {
-                pos += 1;
-                continue;
-            }
-
-            if let Ok(s) = String::from_utf8(data[start..pos].to_vec()) {
-                strings.push(s);
-            }
-
-            pos += 1; // 跳过 null
-        }
-
-        tracing::debug!(
-            "解析字符串表: 头部声明 {} 个, 实际解析 {} 个",
-            string_count,
-            strings.len()
-        );
-        Ok(strings)
+        let (vdf, strings) = crate::appinfo::find_app(&self.steam_path, app_id)?;
+        Self::extract_ufs_from_binary_vdf(&vdf, &strings)
     }
 
     // 从二进制 VDF 数据提取完整的 ufs 配置
-    fn extract_ufs_from_binary_vdf(
-        data: &[u8],
-        string_table: &[String],
-        version: u32,
-    ) -> Result<UfsConfig> {
+    fn extract_ufs_from_binary_vdf(data: &[u8], string_table: &[String]) -> Result<UfsConfig> {
         let mut config = UfsConfig::default();
 
-        if version >= 29 && !string_table.is_empty() {
-            // 找到 "ufs" 在字符串表中的索引
-            let ufs_idx = match string_table.iter().position(|s| s == "ufs") {
-                Some(idx) => idx,
-                None => {
-                    config.raw_text = "未找到 ufs 配置 (字符串表中无 ufs)".to_string();
-                    return Ok(config);
-                }
-            };
+        // 找到 "ufs" 在字符串表中的索引
+        let ufs_idx = match string_table.iter().position(|s| s == "ufs") {
+            Some(idx) => idx,
+            None => {
+                config.raw_text = "未找到 ufs 配置 (字符串表中无 ufs)".to_string();
+                return Ok(config);
+            }
+        };
 
-            // 搜索 ufs 节的起始位置: 0x00 (section type) + ufs_idx (4 bytes LE)
-            let ufs_pattern = [
-                0x00u8,
-                (ufs_idx & 0xFF) as u8,
-                ((ufs_idx >> 8) & 0xFF) as u8,
-                ((ufs_idx >> 16) & 0xFF) as u8,
-                ((ufs_idx >> 24) & 0xFF) as u8,
-            ];
+        // 搜索 ufs 节的起始位置: 0x00 (section type) + ufs_idx (4 bytes LE)
+        let ufs_pattern = [
+            0x00u8,
+            (ufs_idx & 0xFF) as u8,
+            ((ufs_idx >> 8) & 0xFF) as u8,
+            ((ufs_idx >> 16) & 0xFF) as u8,
+            ((ufs_idx >> 24) & 0xFF) as u8,
+        ];
 
-            let ufs_start = match Self::find_pattern(data, &ufs_pattern) {
-                Some(pos) => pos + 5,
-                None => {
-                    config.raw_text = format!("未找到 ufs 配置 (模式 {:02x?} 未匹配)", ufs_pattern);
-                    return Ok(config);
-                }
-            };
+        let ufs_start = match Self::find_pattern(data, &ufs_pattern) {
+            Some(pos) => pos + 5,
+            None => {
+                config.raw_text = format!("未找到 ufs 配置 (模式 {:02x?} 未匹配)", ufs_pattern);
+                return Ok(config);
+            }
+        };
 
-            // 解析完整的 ufs 节
-            let mut cursor = Cursor::new(&data[ufs_start..]);
-            let mut lines = Vec::new();
-            lines.push("\"ufs\"".to_string());
-            lines.push("{".to_string());
+        // 解析完整的 ufs 节
+        let mut cursor = Cursor::new(&data[ufs_start..]);
+        let mut lines = Vec::new();
+        lines.push("\"ufs\"".to_string());
+        lines.push("{".to_string());
 
-            Self::parse_vdf_section(&mut cursor, string_table, &mut lines, 1, &mut config);
+        Self::parse_vdf_section(&mut cursor, string_table, &mut lines, 1, &mut config);
 
-            lines.push("}".to_string());
-            config.raw_text = lines.join("\n");
-        } else {
-            config.raw_text = "不支持的 appinfo.vdf 版本".to_string();
-        }
+        lines.push("}".to_string());
+        config.raw_text = lines.join("\n");
 
         Ok(config)
     }

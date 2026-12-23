@@ -1,5 +1,6 @@
 // Steam 云存档引擎：Steam 本地数据、云端文件、Worker 子进程、备份和更新，不含界面
 
+pub mod appinfo;
 pub mod appinfo_writer;
 pub mod backup;
 pub mod cdp_client;
