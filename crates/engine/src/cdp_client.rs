@@ -13,6 +13,7 @@ struct Target {
     websocket_debugger_url: Option<String>,
     #[serde(rename = "type")]
     target_type: String,
+    title: Option<String>,
     url: Option<String>,
     id: Option<String>,
 }
@@ -86,6 +87,28 @@ fn cdp_http_agent() -> ureq::Agent {
         .new_agent()
 }
 
+fn list_targets() -> Result<Vec<Target>> {
+    let text = cdp_http_agent()
+        .get(format!("{}/json", CDP_HTTP_BASE))
+        .call()
+        .map_err(|e| anyhow!("无法连接到 Steam 调试端口: {}", e))?
+        .into_body()
+        .read_to_string()?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+fn open_socket(target: Target) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {
+    let ws_url = target
+        .websocket_debugger_url
+        .ok_or_else(|| anyhow!("CDP 目标缺少 webSocketDebuggerUrl"))?;
+    let (socket, _) = tungstenite::connect(&ws_url)?;
+    if let MaybeTlsStream::Plain(stream) = socket.get_ref() {
+        stream.set_read_timeout(Some(CDP_SOCKET_TIMEOUT))?;
+        stream.set_write_timeout(Some(CDP_SOCKET_TIMEOUT))?;
+    }
+    Ok(socket)
+}
+
 impl CdpClient {
     // 检查 CDP 服务是否可用
     pub fn is_cdp_running() -> bool {
@@ -109,14 +132,7 @@ impl CdpClient {
     // 绝不导航 Steam 自身的页面（SharedJSContext、菜单、弹窗、商店页），否则会破坏 Steam 界面甚至导致闪退。
     // 没有商店页时才新开一个，用完关闭。
     pub fn connect() -> Result<Self> {
-        let agent = cdp_http_agent();
-        let text = agent
-            .get(format!("{}/json", CDP_HTTP_BASE))
-            .call()
-            .map_err(|e| anyhow!("无法连接到 Steam 调试端口: {}", e))?
-            .into_body()
-            .read_to_string()?;
-        let mut targets: Vec<Target> = serde_json::from_str(&text)?;
+        let mut targets = list_targets()?;
         tracing::debug!("CDP 发现 {} 个调试目标", targets.len());
 
         targets.retain(|t| {
@@ -142,7 +158,7 @@ impl CdpClient {
             Some(t) => (t, None),
             None => {
                 let created: Target = serde_json::from_str(
-                    &agent
+                    &cdp_http_agent()
                         .put(format!(
                             "{}/json/new?https://store.steampowered.com/",
                             CDP_HTTP_BASE
@@ -166,12 +182,8 @@ impl CdpClient {
             owned_target_id.is_some()
         );
 
-        let ws_url = target
-            .websocket_debugger_url
-            .ok_or_else(|| anyhow!("CDP 目标缺少 webSocketDebuggerUrl"))?;
-        let connected = tungstenite::connect(&ws_url).map_err(anyhow::Error::from);
-        let socket = match connected {
-            Ok((socket, _)) => socket,
+        let socket = match open_socket(target) {
+            Ok(socket) => socket,
             Err(e) => {
                 if let Some(id) = &owned_target_id {
                     close_target(id);
@@ -179,10 +191,6 @@ impl CdpClient {
                 return Err(e);
             }
         };
-        if let MaybeTlsStream::Plain(stream) = socket.get_ref() {
-            stream.set_read_timeout(Some(CDP_SOCKET_TIMEOUT))?;
-            stream.set_write_timeout(Some(CDP_SOCKET_TIMEOUT))?;
-        }
 
         let mut client = Self {
             socket,
@@ -193,6 +201,19 @@ impl CdpClient {
             client.wait_until_loaded();
         }
         Ok(client)
+    }
+
+    // 连接到 Steam 客户端界面的后台页面，它能使用客户端自己的服务器连接。只执行脚本，绝不导航
+    pub fn connect_to_client_ui() -> Result<Self> {
+        let target = list_targets()?
+            .into_iter()
+            .find(|t| t.title.as_deref() == Some("SharedJSContext"))
+            .ok_or_else(|| anyhow!("Steam 界面还没有准备好，请等 Steam 完全启动后重试"))?;
+        Ok(Self {
+            socket: open_socket(target)?,
+            message_id: 0,
+            owned_target_id: None,
+        })
     }
 
     // 发送命令并等待响应

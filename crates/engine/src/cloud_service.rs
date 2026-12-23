@@ -1,252 +1,191 @@
-//! 以用户扫码登录的身份直接调用 Steam 的云服务（Web API），不经过本机 Steam 客户端。
+//! 借用本机 Steam 客户端已登录的连接，直接调用 Steam 的云服务。
 //! 能删 Steamworks API 拒绝的文件，例如 App 7 和 241100。
+//! 登录凭据始终留在 Steam 里，这里只收发请求和回应。
 
-use anyhow::{Context, Result, bail};
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use crate::cdp_client::CdpClient;
+use anyhow::{Context, Result, anyhow, bail};
+use base64::{Engine, prelude::BASE64_STANDARD};
+use prost::Message;
 use sha1::{Digest, Sha1};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const API: &str = "https://api.steampowered.com";
 const DEVICE_NAME: &str = "Steam Cloud File Manager";
-const PAGE_SIZE: usize = 500;
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(180);
+const PAGE_SIZE: u32 = 500;
+// 列文件不改动任何东西，偶尔等不到回应时可以重发
+const LIST_ATTEMPTS: usize = 3;
 
 // EResult::OK / EResult::Fail
 const RESULT_OK: u32 = 1;
 const RESULT_FAIL: u32 = 2;
-// EAuthTokenPlatformType
-const PLATFORM_STEAM_CLIENT: u32 = 1;
 
-/// 访问令牌。只放在内存里；`Debug` 不显示内容，避免写进日志。
-#[derive(Clone)]
-pub struct AccessToken(String);
+// EMsg::ServiceMethodCallFromClient，最高位表示消息体是 protobuf
+const SERVICE_CALL: u32 = 151 | 0x8000_0000;
 
-impl std::fmt::Debug for AccessToken {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("AccessToken(..)")
+// ---- 消息格式，字段编号见 SteamDatabase/Protobufs 的 steammessages_*.proto ----
+
+#[derive(Message)]
+struct Header {
+    #[prost(string, optional, tag = "12")]
+    target_job_name: Option<String>,
+    #[prost(int32, optional, tag = "13")]
+    eresult: Option<i32>,
+    #[prost(string, optional, tag = "14")]
+    error_message: Option<String>,
+}
+
+#[derive(Message)]
+struct ListRequest {
+    #[prost(uint32, tag = "1")]
+    appid: u32,
+    #[prost(bool, tag = "2")]
+    extended_details: bool,
+    #[prost(uint32, tag = "3")]
+    count: u32,
+    #[prost(uint32, tag = "4")]
+    start_index: u32,
+}
+
+#[derive(Message)]
+struct ListResponse {
+    #[prost(message, repeated, tag = "1")]
+    files: Vec<RemoteFile>,
+    #[prost(uint32, tag = "2")]
+    total_files: u32,
+}
+
+/// 云服务里的一个文件。
+#[derive(Clone, PartialEq, Message)]
+pub struct RemoteFile {
+    #[prost(string, tag = "3")]
+    pub filename: String,
+    #[prost(uint64, tag = "4")]
+    pub timestamp: u64,
+    #[prost(uint32, tag = "5")]
+    pub file_size: u32,
+    #[prost(string, tag = "6")]
+    pub url: String,
+    #[prost(string, tag = "10")]
+    pub file_sha: String,
+}
+
+#[derive(Message)]
+struct BeginBatchRequest {
+    #[prost(uint32, tag = "1")]
+    appid: u32,
+    #[prost(string, tag = "2")]
+    machine_name: String,
+    #[prost(string, repeated, tag = "4")]
+    files_to_delete: Vec<String>,
+}
+
+#[derive(Message)]
+struct BeginBatchResponse {
+    #[prost(uint64, tag = "1")]
+    batch_id: u64,
+}
+
+#[derive(Message)]
+struct DeleteRequest {
+    #[prost(uint32, tag = "1")]
+    appid: u32,
+    #[prost(string, tag = "2")]
+    filename: String,
+    #[prost(bool, tag = "3")]
+    is_explicit_delete: bool,
+    #[prost(uint64, tag = "4")]
+    upload_batch_id: u64,
+}
+
+#[derive(Message)]
+struct CompleteBatchRequest {
+    #[prost(uint32, tag = "1")]
+    appid: u32,
+    #[prost(uint64, tag = "2")]
+    batch_id: u64,
+    #[prost(uint32, tag = "3")]
+    batch_eresult: u32,
+}
+
+// ---- 调用 ----
+
+/// Steam 服务的一次调用，收发 protobuf 消息体。
+pub trait SteamService {
+    fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>>;
+}
+
+/// 经调试端口，由 Steam 客户端转发请求。
+pub struct SteamClientConnection {
+    ui: RefCell<CdpClient>,
+}
+
+impl SteamService for SteamClientConnection {
+    fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>> {
+        let packet = BASE64_STANDARD.encode(pack(method, &body));
+        // 不同版本的客户端返回 base64 或 ArrayBuffer
+        let script = format!(
+            r#"(async () => {{
+                const connection = window.App?.cm?.m_hSharedConnection;
+                const api = window.SteamClient?.SharedConnection;
+                if (!connection || !api) return {{ unsupported: true }};
+                const reply = await Promise.race([
+                    api.SendMsgAndAwaitResponse(connection, "{packet}"),
+                    new Promise(done => setTimeout(done, 15000)),
+                ]);
+                if (reply === undefined) return {{ timeout: true }};
+                if (typeof reply === 'string') return {{ reply }};
+                let bytes = '';
+                for (const byte of new Uint8Array(reply)) bytes += String.fromCharCode(byte);
+                return {{ reply: btoa(bytes) }};
+            }})()"#
+        );
+        let value = self.ui.borrow_mut().evaluate(&script)?;
+        if value["unsupported"] == true {
+            bail!("Steam 没有登录，或这个版本的 Steam 不支持");
+        }
+        let reply = value["reply"]
+            .as_str()
+            .ok_or_else(|| anyhow!("Steam 没有回应 ({method})"))?;
+        unpack(method, &BASE64_STANDARD.decode(reply)?)
     }
 }
 
-/// Steam Web API 的一次调用。
-pub trait SteamApi {
-    fn get(&self, method: &str, input: &Value) -> Result<Value>;
-    fn post(&self, method: &str, input: &Value) -> Result<Value>;
-}
-
-/// 经 HTTPS 调用 Steam Web API。
-pub struct WebApi {
-    agent: ureq::Agent,
-    token: Option<AccessToken>,
-}
-
-impl WebApi {
-    fn new(token: Option<AccessToken>) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .https_only(true)
-            .http_status_as_error(false)
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .timeout_global(Some(Duration::from_secs(60)))
-            .build()
-            .new_agent();
-        Self { agent, token }
+// 包格式：消息类型、消息头长度（都是小端 u32）、消息头、消息体
+fn pack(method: &str, body: &[u8]) -> Vec<u8> {
+    let header = Header {
+        target_job_name: Some(method.to_string()),
+        ..Default::default()
     }
+    .encode_to_vec();
+    let mut packet = SERVICE_CALL.to_le_bytes().to_vec();
+    packet.extend((header.len() as u32).to_le_bytes());
+    packet.extend(header);
+    packet.extend(body);
+    packet
+}
 
-    fn token_param(&self) -> Option<(&str, &str)> {
-        self.token
-            .as_ref()
-            .map(|token| ("access_token", token.0.as_str()))
+fn unpack(method: &str, packet: &[u8]) -> Result<Vec<u8>> {
+    let incomplete = || anyhow!("Steam 的回应不完整 ({method})");
+    let length = packet.get(4..8).ok_or_else(incomplete)?;
+    let length = u32::from_le_bytes(length.try_into()?) as usize;
+    let (header, body) = packet[8..]
+        .split_at_checked(length)
+        .ok_or_else(incomplete)?;
+    let header = Header::decode(header)?;
+    if header.eresult != Some(RESULT_OK as i32) {
+        bail!(
+            "Steam 返回错误 {} {} ({method})",
+            header.eresult.unwrap_or_default(),
+            header.error_message.unwrap_or_default()
+        );
     }
-
-    fn read(method: &str, mut response: ureq::http::Response<ureq::Body>) -> Result<Value> {
-        let status = response.status();
-        if status == 401 {
-            bail!("Steam 拒绝了登录凭据，请重新扫码登录 ({method})");
-        }
-        if !status.is_success() {
-            bail!("Steam 返回 HTTP {status} ({method})");
-        }
-        let header = |name: &str| {
-            response
-                .headers()
-                .get(name)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_string)
-        };
-        let result = header("x-eresult");
-        let message = header("x-error_message").unwrap_or_default();
-        if let Some(code) = result.filter(|code| *code != RESULT_OK.to_string()) {
-            bail!("Steam 返回错误 {code} {message} ({method})");
-        }
-        let body: Value = response
-            .body_mut()
-            .read_json()
-            .with_context(|| format!("无法解析 Steam 的回应 ({method})"))?;
-        Ok(body.get("response").cloned().unwrap_or(Value::Null))
-    }
-}
-
-impl SteamApi for WebApi {
-    fn get(&self, method: &str, input: &Value) -> Result<Value> {
-        let mut request = self
-            .agent
-            .get(format!("{API}/{method}/v1/"))
-            .query("input_json", input.to_string());
-        if let Some((key, value)) = self.token_param() {
-            request = request.query(key, value);
-        }
-        let response = request
-            .call()
-            .with_context(|| format!("无法连接 Steam ({method})"))?;
-        Self::read(method, response)
-    }
-
-    fn post(&self, method: &str, input: &Value) -> Result<Value> {
-        let input = input.to_string();
-        let form = [Some(("input_json", input.as_str())), self.token_param()];
-        let response = self
-            .agent
-            .post(format!("{API}/{method}/v1/"))
-            .send_form(form.into_iter().flatten())
-            .with_context(|| format!("无法连接 Steam ({method})"))?;
-        Self::read(method, response)
-    }
-}
-
-fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
-    serde_json::from_value(value).context("Steam 的回应格式和预期不同")
-}
-
-// ---- 扫码登录 ----
-
-/// 扫码登录成功后的账号。
-#[derive(Debug, Clone)]
-pub struct SignedIn {
-    pub account_name: String,
-    pub token: AccessToken,
-}
-
-#[derive(Deserialize)]
-struct QrStarted {
-    client_id: String,
-    challenge_url: String,
-    request_id: String,
-    interval: f32,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct QrStatus {
-    new_client_id: Option<String>,
-    new_challenge_url: Option<String>,
-    access_token: String,
-    account_name: String,
-}
-
-/// 用 Steam 手机应用扫码登录。`show_code` 收到二维码要显示的地址，地址更换时会再次调用。
-pub fn sign_in_with_qr(
-    mut show_code: impl FnMut(&str),
-    cancelled: &AtomicBool,
-) -> Result<SignedIn> {
-    let api = WebApi::new(None);
-    let started: QrStarted = parse(api.post(
-        "IAuthenticationService/BeginAuthSessionViaQR",
-        &json!({
-            "device_friendly_name": DEVICE_NAME,
-            "platform_type": PLATFORM_STEAM_CLIENT,
-            "device_details": {
-                "device_friendly_name": DEVICE_NAME,
-                "platform_type": PLATFORM_STEAM_CLIENT,
-            },
-        }),
-    )?)?;
-    show_code(&started.challenge_url);
-
-    let mut client_id = started.client_id;
-    let interval = Duration::from_secs_f32(started.interval.clamp(1.0, 30.0));
-    let deadline = Instant::now() + LOGIN_TIMEOUT;
-    while Instant::now() < deadline {
-        if wait(interval, cancelled) {
-            bail!("已取消登录");
-        }
-        let status: QrStatus = parse(api.post(
-            "IAuthenticationService/PollAuthSessionStatus",
-            &json!({ "client_id": client_id, "request_id": started.request_id }),
-        )?)?;
-        if !status.access_token.is_empty() {
-            return Ok(SignedIn {
-                account_name: status.account_name,
-                token: AccessToken(status.access_token),
-            });
-        }
-        if let Some(id) = status.new_client_id {
-            client_id = id;
-        }
-        if let Some(url) = status.new_challenge_url {
-            show_code(&url);
-        }
-    }
-    bail!("二维码已过期，请重新登录")
-}
-
-// 等待一段时间，返回是否被取消
-fn wait(duration: Duration, cancelled: &AtomicBool) -> bool {
-    let until = Instant::now() + duration;
-    while Instant::now() < until {
-        if cancelled.load(Ordering::Relaxed) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    cancelled.load(Ordering::Relaxed)
+    Ok(body.to_vec())
 }
 
 // ---- 云文件 ----
-
-/// 云服务里的一个文件。
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct RemoteFile {
-    pub filename: String,
-    #[serde(default, deserialize_with = "number")]
-    pub timestamp: u64,
-    #[serde(default, deserialize_with = "number")]
-    pub file_size: u64,
-    #[serde(default)]
-    pub file_sha: String,
-    #[serde(default)]
-    pub url: String,
-}
-
-// Steam 的 JSON 把 64 位整数写成字符串，32 位写成数字
-fn number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Number {
-        Integer(u64),
-        Text(String),
-    }
-    match Number::deserialize(deserializer)? {
-        Number::Integer(value) => Ok(value),
-        Number::Text(text) => text.parse().map_err(serde::de::Error::custom),
-    }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct FilePage {
-    files: Vec<RemoteFile>,
-    total_files: usize,
-}
-
-#[derive(Deserialize)]
-struct BatchStarted {
-    #[serde(deserialize_with = "number")]
-    batch_id: u64,
-}
 
 /// 一批删除的结果。
 #[derive(Debug, Default, PartialEq)]
@@ -255,31 +194,43 @@ pub struct RemoteDeleteOutcome {
     pub failed: Vec<(String, String)>,
 }
 
-/// 登录后的云服务。
-pub struct CloudService<A = WebApi> {
-    api: A,
+/// 当前登录账号的云服务。
+pub struct CloudService<S = SteamClientConnection> {
+    steam: S,
 }
 
-impl CloudService<WebApi> {
-    pub fn new(token: AccessToken) -> Self {
-        Self {
-            api: WebApi::new(Some(token)),
-        }
+impl CloudService<SteamClientConnection> {
+    /// Steam 需要在调试模式下运行并已登录。
+    pub fn connect() -> Result<Self> {
+        Ok(Self {
+            steam: SteamClientConnection {
+                ui: RefCell::new(CdpClient::connect_to_client_ui()?),
+            },
+        })
     }
+}
 
+impl<S: SteamService> CloudService<S> {
     /// 下载一个文件到 `target`，内容和 Steam 记录的 SHA-1 一致才算成功。
     pub fn download(&self, file: &RemoteFile, target: &Path) -> Result<()> {
         if file.url.is_empty() {
             bail!("Steam 没有给出下载地址");
         }
-        let mut response = self.api.agent.get(&file.url).call().context("下载失败")?;
+        let agent = ureq::Agent::config_builder()
+            .https_only(true)
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .timeout_global(Some(Duration::from_secs(60)))
+            .build()
+            .new_agent();
+        let mut response = agent.get(&file.url).call().context("下载失败")?;
         if !response.status().is_success() {
             bail!("下载失败: HTTP {}", response.status());
         }
         let data = response
             .body_mut()
             .with_config()
-            .limit(file.file_size.max(1) * 2 + 1024 * 1024)
+            .limit(u64::from(file.file_size) * 2 + 1024 * 1024)
             .read_to_vec()
             .context("下载失败")?;
         if hex(&Sha1::digest(&data)) != file.file_sha.to_lowercase() {
@@ -291,25 +242,42 @@ impl CloudService<WebApi> {
         std::fs::write(target, data)?;
         Ok(())
     }
-}
 
-impl<A: SteamApi> CloudService<A> {
+    fn call<R: Message + Default>(&self, method: &str, request: impl Message) -> Result<R> {
+        let body = self.steam.call(method, request.encode_to_vec())?;
+        R::decode(body.as_slice()).context("Steam 的回应格式和预期不同")
+    }
+
+    fn page(&self, app_id: u32, start: usize) -> Result<ListResponse> {
+        let mut attempt = 1;
+        loop {
+            let page = self.call(
+                "Cloud.EnumerateUserFiles#1",
+                ListRequest {
+                    appid: app_id,
+                    extended_details: true,
+                    count: PAGE_SIZE,
+                    start_index: start as u32,
+                },
+            );
+            match page {
+                Err(e) if attempt < LIST_ATTEMPTS => {
+                    tracing::debug!("第 {attempt} 次读取云端文件列表失败: {e:#}");
+                    attempt += 1;
+                }
+                page => return page,
+            }
+        }
+    }
+
     /// 一个应用在云端的全部文件。
     pub fn files(&self, app_id: u32) -> Result<Vec<RemoteFile>> {
         let mut files: Vec<RemoteFile> = Vec::new();
         loop {
-            let page: FilePage = parse(self.api.get(
-                "ICloudService/EnumerateUserFiles",
-                &json!({
-                    "appid": app_id,
-                    "extended_details": true,
-                    "count": PAGE_SIZE,
-                    "start_index": files.len(),
-                }),
-            )?)?;
+            let page = self.page(app_id, files.len())?;
             let received = page.files.len();
             files.extend(page.files);
-            if received == 0 || files.len() >= page.total_files {
+            if received == 0 || files.len() >= page.total_files as usize {
                 return Ok(files);
             }
         }
@@ -339,62 +307,61 @@ impl<A: SteamApi> CloudService<A> {
             }
         }
 
-        let names: Vec<&str> = confirmed
-            .iter()
-            .map(|file| file.filename.as_str())
-            .collect();
-        let batch: BatchStarted = parse(self.api.post(
-            "ICloudService/BeginAppUploadBatch",
-            &json!({ "appid": app_id, "machine_name": DEVICE_NAME, "files_to_delete": names }),
-        )?)?;
+        let names: Vec<String> = confirmed.iter().map(|file| file.filename.clone()).collect();
+        let batch: BeginBatchResponse = self.call(
+            "Cloud.BeginAppUploadBatch#1",
+            BeginBatchRequest {
+                appid: app_id,
+                machine_name: DEVICE_NAME.to_string(),
+                files_to_delete: names.clone(),
+            },
+        )?;
 
-        let mut outcome = RemoteDeleteOutcome::default();
+        let mut errors: Vec<(String, Option<String>)> = Vec::new();
         for name in names {
             if cancelled.load(Ordering::Relaxed) {
                 break;
             }
-            match self.api.post(
-                "ICloudService/Delete",
-                &json!({
-                    "appid": app_id,
-                    "filename": name,
-                    "upload_batch_id": batch.batch_id.to_string(),
-                }),
-            ) {
-                Ok(_) => outcome.deleted.push(name.to_string()),
-                Err(e) => outcome.failed.push((name.to_string(), format!("{e:#}"))),
-            }
+            let result = self.call::<()>(
+                "Cloud.ClientDeleteFile#1",
+                DeleteRequest {
+                    appid: app_id,
+                    filename: name.clone(),
+                    is_explicit_delete: true,
+                    upload_batch_id: batch.batch_id,
+                },
+            );
+            errors.push((name, result.err().map(|e| format!("{e:#}"))));
         }
 
         // 批次不结束，Steam 会以为这台设备还在同步
-        let complete = outcome.deleted.len() == confirmed.len();
-        self.api
-            .post(
-                "ICloudService/CompleteAppUploadBatchBlocking",
-                &json!({
-                    "appid": app_id,
-                    "batch_id": batch.batch_id.to_string(),
-                    "batch_eresult": if complete { RESULT_OK } else { RESULT_FAIL },
-                }),
-            )
-            .context("文件已处理，但没能结束这次同步")?;
+        let complete =
+            errors.len() == confirmed.len() && errors.iter().all(|(_, error)| error.is_none());
+        self.call::<()>(
+            "Cloud.CompleteAppUploadBatchBlocking#1",
+            CompleteBatchRequest {
+                appid: app_id,
+                batch_id: batch.batch_id,
+                batch_eresult: if complete { RESULT_OK } else { RESULT_FAIL },
+            },
+        )
+        .context("文件已处理，但没能结束这次同步")?;
 
-        // 以云端的实际内容为准
+        // 以云端的实际内容为准：没等到回应的删除可能已经生效，答应了的也可能没删
         let remaining: HashSet<String> = self
             .files(app_id)
             .context("删除请求已发出，但没能确认结果")?
             .into_iter()
             .map(|file| file.filename)
             .collect();
-        let (kept, deleted) = outcome
-            .deleted
-            .into_iter()
-            .partition(|name| remaining.contains(name));
-        outcome.deleted = deleted;
-        for name in kept {
-            outcome
-                .failed
-                .push((name, "Steam 接受了请求，但文件仍在云端".to_string()));
+        let mut outcome = RemoteDeleteOutcome::default();
+        for (name, error) in errors {
+            if remaining.contains(&name) {
+                let error = error.unwrap_or_else(|| "Steam 接受了请求，但文件仍在云端".to_string());
+                outcome.failed.push((name, error));
+            } else {
+                outcome.deleted.push(name);
+            }
         }
         Ok(outcome)
     }
@@ -407,46 +374,70 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
 
-    // 记录调用的假 Steam；`refused` 里的文件拒绝删除，`stuck` 里的答应了但不删
+    // 记录调用的假 Steam；`refused` 里的文件拒绝删除，`stuck` 里的答应了但不删，
+    // `silent` 里的删了但没有回应
     #[derive(Default)]
     struct FakeSteam {
         files: RefCell<Vec<&'static str>>,
         refused: Vec<&'static str>,
         stuck: Vec<&'static str>,
-        calls: RefCell<Vec<(String, Value)>>,
+        silent: Vec<&'static str>,
+        lists_without_reply: RefCell<usize>,
+        calls: RefCell<Vec<(String, Vec<u8>)>>,
     }
 
-    impl SteamApi for FakeSteam {
-        fn get(&self, _: &str, input: &Value) -> Result<Value> {
-            let start = input["start_index"].as_u64().unwrap() as usize;
-            // 一次最多给两个，覆盖分页
+    impl FakeSteam {
+        // 一次最多给两个，覆盖分页
+        fn list(&self, request: ListRequest) -> Result<Vec<u8>> {
+            let mut without_reply = self.lists_without_reply.borrow_mut();
+            if *without_reply > 0 {
+                *without_reply -= 1;
+                bail!("no reply");
+            }
             let all = self.files.borrow();
-            let files: Vec<Value> = all
-                .iter()
-                .skip(start)
-                .take(2)
-                .map(|name| json!({ "filename": name, "file_sha": "aa", "timestamp": "5" }))
-                .collect();
-            Ok(json!({ "files": files, "total_files": all.len() }))
+            Ok(ListResponse {
+                files: all
+                    .iter()
+                    .skip(request.start_index as usize)
+                    .take(2)
+                    .map(|name| file(name))
+                    .collect(),
+                total_files: all.len() as u32,
+            }
+            .encode_to_vec())
         }
 
-        fn post(&self, method: &str, input: &Value) -> Result<Value> {
-            self.calls
-                .borrow_mut()
-                .push((method.to_string(), input.clone()));
-            if self.refused.iter().any(|name| input["filename"] == *name) {
+        fn delete(&self, request: DeleteRequest) -> Result<Vec<u8>> {
+            let name = request.filename.as_str();
+            if self.refused.contains(&name) {
                 bail!("refused");
             }
-            if method.ends_with("/Delete")
-                && !self.stuck.iter().any(|name| input["filename"] == *name)
-            {
-                self.files
-                    .borrow_mut()
-                    .retain(|name| input["filename"] != *name);
+            if !self.stuck.contains(&name) {
+                self.files.borrow_mut().retain(|file| *file != name);
             }
-            Ok(json!({ "batch_id": "42" }))
+            if self.silent.contains(&name) {
+                bail!("no reply");
+            }
+            Ok(Vec::new())
+        }
+    }
+
+    impl SteamService for FakeSteam {
+        fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>> {
+            if method == "Cloud.EnumerateUserFiles#1" {
+                return self.list(ListRequest::decode(body.as_slice())?);
+            }
+            self.calls
+                .borrow_mut()
+                .push((method.to_string(), body.clone()));
+            match method {
+                "Cloud.ClientDeleteFile#1" => self.delete(DeleteRequest::decode(body.as_slice())?),
+                "Cloud.BeginAppUploadBatch#1" => {
+                    Ok(BeginBatchResponse { batch_id: 42 }.encode_to_vec())
+                }
+                _ => Ok(Vec::new()),
+            }
         }
     }
 
@@ -460,12 +451,12 @@ mod tests {
         }
     }
 
-    fn calls_to(service: &CloudService<FakeSteam>, method: &str) -> Vec<Value> {
-        let calls = service.api.calls.borrow();
+    fn calls_to<R: Message + Default>(service: &CloudService<FakeSteam>, method: &str) -> Vec<R> {
+        let calls = service.steam.calls.borrow();
         calls
             .iter()
-            .filter(|(name, _)| name.ends_with(method))
-            .map(|(_, input)| input.clone())
+            .filter(|(name, _)| name == method)
+            .map(|(_, body)| R::decode(body.as_slice()).unwrap())
             .collect()
     }
 
@@ -476,7 +467,7 @@ mod tests {
     #[test]
     fn every_page_of_files_is_listed() {
         let service = CloudService {
-            api: FakeSteam {
+            steam: FakeSteam {
                 files: RefCell::new(vec!["a", "b", "c", "d", "e"]),
                 ..Default::default()
             },
@@ -487,7 +478,7 @@ mod tests {
     #[test]
     fn only_the_confirmed_files_are_deleted() {
         let service = CloudService {
-            api: FakeSteam {
+            steam: FakeSteam {
                 files: RefCell::new(vec!["a", "b", "c"]),
                 ..Default::default()
             },
@@ -496,15 +487,17 @@ mod tests {
         let outcome = service.delete(7, &[file("b")], &running()).unwrap();
 
         assert_eq!(outcome.deleted, ["b"]);
-        let batches = calls_to(&service, "BeginAppUploadBatch");
-        assert_eq!(batches[0]["files_to_delete"], json!(["b"]));
-        assert_eq!(calls_to(&service, "/Delete").len(), 1);
+        let batches: Vec<BeginBatchRequest> = calls_to(&service, "Cloud.BeginAppUploadBatch#1");
+        assert_eq!(batches[0].files_to_delete, ["b"]);
+        let deletes: Vec<DeleteRequest> = calls_to(&service, "Cloud.ClientDeleteFile#1");
+        assert_eq!(deletes.len(), 1);
+        assert_eq!(deletes[0].upload_batch_id, 42);
     }
 
     #[test]
     fn nothing_is_deleted_when_the_cloud_changed_after_confirmation() {
         let service = CloudService {
-            api: FakeSteam {
+            steam: FakeSteam {
                 files: RefCell::new(vec!["a", "b"]),
                 ..Default::default()
             },
@@ -518,13 +511,13 @@ mod tests {
                 .is_err()
         );
 
-        assert!(service.api.calls.borrow().is_empty());
+        assert!(service.steam.calls.borrow().is_empty());
     }
 
     #[test]
     fn the_batch_is_closed_as_failed_when_a_delete_is_refused() {
         let service = CloudService {
-            api: FakeSteam {
+            steam: FakeSteam {
                 files: RefCell::new(vec!["a", "b"]),
                 refused: vec!["a"],
                 ..Default::default()
@@ -537,14 +530,15 @@ mod tests {
 
         assert_eq!(outcome.deleted, ["b"]);
         assert_eq!(outcome.failed[0].0, "a");
-        let closed = calls_to(&service, "CompleteAppUploadBatchBlocking");
-        assert_eq!(closed[0]["batch_eresult"], RESULT_FAIL);
+        let closed: Vec<CompleteBatchRequest> =
+            calls_to(&service, "Cloud.CompleteAppUploadBatchBlocking#1");
+        assert_eq!(closed[0].batch_eresult, RESULT_FAIL);
     }
 
     #[test]
     fn a_file_still_in_the_cloud_afterwards_is_not_called_deleted() {
         let service = CloudService {
-            api: FakeSteam {
+            steam: FakeSteam {
                 files: RefCell::new(vec!["a"]),
                 stuck: vec!["a"],
                 ..Default::default()
@@ -560,7 +554,7 @@ mod tests {
     #[test]
     fn the_batch_is_closed_when_the_user_cancels() {
         let service = CloudService {
-            api: FakeSteam {
+            steam: FakeSteam {
                 files: RefCell::new(vec!["a"]),
                 ..Default::default()
             },
@@ -571,18 +565,57 @@ mod tests {
             .unwrap();
 
         assert!(outcome.deleted.is_empty());
-        assert_eq!(
-            calls_to(&service, "CompleteAppUploadBatchBlocking").len(),
-            1
-        );
+        let closed: Vec<CompleteBatchRequest> =
+            calls_to(&service, "Cloud.CompleteAppUploadBatchBlocking#1");
+        assert_eq!(closed.len(), 1);
     }
 
     #[test]
-    fn the_token_is_not_shown_in_debug_output() {
-        let signed_in = SignedIn {
-            account_name: "me".to_string(),
-            token: AccessToken("secret".to_string()),
+    fn a_file_deleted_without_a_reply_is_reported_as_deleted() {
+        let service = CloudService {
+            steam: FakeSteam {
+                files: RefCell::new(vec!["a"]),
+                silent: vec!["a"],
+                ..Default::default()
+            },
         };
-        assert!(!format!("{signed_in:?}").contains("secret"));
+
+        let outcome = service.delete(7, &[file("a")], &running()).unwrap();
+
+        assert_eq!(outcome.deleted, ["a"]);
+        assert!(outcome.failed.is_empty());
+    }
+
+    #[test]
+    fn listing_is_retried_when_steam_does_not_reply() {
+        let service = CloudService {
+            steam: FakeSteam {
+                files: RefCell::new(vec!["a"]),
+                lists_without_reply: RefCell::new(2),
+                ..Default::default()
+            },
+        };
+        assert_eq!(service.files(7).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_reply_with_an_error_code_is_an_error() {
+        let header = Header {
+            eresult: Some(15),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let mut packet = vec![0; 4];
+        packet.extend((header.len() as u32).to_le_bytes());
+        packet.extend(header);
+
+        let error = unpack("Cloud.ClientDeleteFile#1", &packet).unwrap_err();
+
+        assert!(error.to_string().contains("15"));
+    }
+
+    #[test]
+    fn a_truncated_reply_is_an_error() {
+        assert!(unpack("Cloud.ClientDeleteFile#1", &[0, 0, 0, 0, 9, 0, 0, 0, 1]).is_err());
     }
 }
