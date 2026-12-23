@@ -97,6 +97,16 @@ fn list_targets() -> Result<Vec<Target>> {
     Ok(serde_json::from_str(&text)?)
 }
 
+// Steam 客户端界面的后台页面。网页能随意改标题，所以还要核对来源
+fn is_client_ui(target: &Target) -> bool {
+    target.target_type == "page"
+        && target.title.as_deref() == Some("SharedJSContext")
+        && target
+            .url
+            .as_deref()
+            .is_some_and(|url| url.starts_with("https://steamloopback.host/"))
+}
+
 fn open_socket(target: Target) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {
     let ws_url = target
         .websocket_debugger_url
@@ -207,7 +217,7 @@ impl CdpClient {
     pub fn connect_to_client_ui() -> Result<Self> {
         let target = list_targets()?
             .into_iter()
-            .find(|t| t.title.as_deref() == Some("SharedJSContext"))
+            .find(is_client_ui)
             .ok_or_else(|| anyhow!("Steam 界面还没有准备好，请等 Steam 完全启动后重试"))?;
         Ok(Self {
             socket: open_socket(target)?,
@@ -563,4 +573,26 @@ fn parse_steam_time(s: &str) -> Option<chrono::DateTime<Local>> {
     Local
         .with_ymd_and_hms(year, month, day, hour, minute, 0)
         .single()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_web_page_with_the_same_title_is_not_the_client_ui() {
+        let target = |url: &str| -> Target {
+            serde_json::from_value(serde_json::json!({
+                "type": "page", "title": "SharedJSContext", "url": url,
+            }))
+            .unwrap()
+        };
+        assert!(is_client_ui(&target(
+            "https://steamloopback.host/index.html?LANGUAGE=schinese"
+        )));
+        assert!(!is_client_ui(&target(
+            "https://steamloopback.host.example.com/index.html"
+        )));
+        assert!(!is_client_ui(&target("https://store.steampowered.com/")));
+    }
 }
