@@ -1,4 +1,4 @@
-use crate::conflict::{FileComparison, SyncStatus};
+use crate::conflict::{FileComparison, HashStatus, SyncStatus};
 use crate::i18n::I18n;
 use crate::icons;
 use egui;
@@ -437,7 +437,7 @@ fn render_detail_panel(
 
         ui.horizontal(|ui| {
             ui.label(i18n.status_label());
-            ui.label(comparison.status_display(i18n));
+            ui.label(sync_status_text(comparison.status, i18n));
 
             let time_diff_minutes = comparison.time_diff_secs / 60;
             if time_diff_minutes != 0 {
@@ -486,7 +486,7 @@ fn render_detail_panel(
         // 显示 hash 信息
         ui.horizontal(|ui| {
             ui.label(i18n.hash_status_label());
-            ui.label(comparison.hash_status_display(i18n));
+            ui.label(hash_status_text(comparison.hash_status, i18n));
             // 重新检测按钮
             if ui
                 .small_button(icons::REFRESH)
@@ -539,6 +539,29 @@ fn get_status_display(status: SyncStatus, ctx: &egui::Context) -> (&'static str,
         SyncStatus::LocalOnly => (icons::FILE, crate::ui::theme::muted_color(ctx)),
         SyncStatus::CloudOnly => (icons::CLOUD, crate::ui::theme::muted_color(ctx)),
         SyncStatus::Unknown => (icons::QUESTION, crate::ui::theme::muted_color(ctx)),
+    }
+}
+
+fn sync_status_text(status: SyncStatus, i18n: &I18n) -> String {
+    match status {
+        SyncStatus::Synced => i18n.sync_status_synced(),
+        SyncStatus::LocalNewer => i18n.sync_status_local_newer(),
+        SyncStatus::CloudNewer => i18n.sync_status_cloud_newer(),
+        SyncStatus::Conflict => i18n.sync_status_conflict(),
+        SyncStatus::LocalOnly => i18n.sync_status_local_only(),
+        SyncStatus::CloudOnly => i18n.sync_status_cloud_only(),
+        SyncStatus::Unknown => i18n.sync_status_unknown(),
+    }
+}
+
+fn hash_status_text(status: HashStatus, i18n: &I18n) -> String {
+    match status {
+        HashStatus::Pending => i18n.hash_status_pending(),
+        HashStatus::Skipped => i18n.hash_status_skipped(),
+        HashStatus::Checking => i18n.hash_status_checking(),
+        HashStatus::Match => i18n.hash_status_match(),
+        HashStatus::Mismatch => i18n.hash_status_mismatch(),
+        HashStatus::Error => i18n.hash_status_error(),
     }
 }
 

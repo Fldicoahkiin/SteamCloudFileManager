@@ -1,8 +1,8 @@
+use crate::cloud_file::CloudFile;
 use crate::conflict::SyncStatus;
 use crate::file_tree::{FileTree, FileTreeNode};
 use crate::i18n::I18n;
 use crate::icons;
-use crate::steam_api::CloudFile;
 use egui;
 use egui_extras::{Column, TableBuilder};
 use regex::Regex;
@@ -735,8 +735,8 @@ fn render_tree_body_recursive(
 #[cfg(test)]
 mod tests {
     use super::collect_visible_file_indices;
+    use crate::cloud_file::CloudFile;
     use crate::file_tree::FileTreeNode;
-    use crate::steam_api::CloudFile;
 
     fn file(index: usize, name: &str) -> FileTreeNode {
         FileTreeNode::File {

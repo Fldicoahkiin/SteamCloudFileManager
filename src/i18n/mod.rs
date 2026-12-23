@@ -2958,4 +2958,62 @@ impl I18n {
             Language::Chinese => zh::theme_system(),
         }
     }
+
+    // ========== 文件操作失败原因 ==========
+
+    pub fn failure_delete_refused(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::failure_delete_refused(),
+            Language::Chinese => zh::failure_delete_refused(),
+        }
+    }
+
+    pub fn failure_forget_refused(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::failure_forget_refused(),
+            Language::Chinese => zh::failure_forget_refused(),
+        }
+    }
+
+    pub fn failure_steam(&self, error: &str) -> String {
+        match self.lang {
+            Language::English => en::failure_steam(error),
+            Language::Chinese => zh::failure_steam(error),
+        }
+    }
+
+    pub fn failure_remove_local(&self, error: &str) -> String {
+        match self.lang {
+            Language::English => en::failure_remove_local(error),
+            Language::Chinese => zh::failure_remove_local(error),
+        }
+    }
+
+    pub fn failure_read_local(&self, error: &str) -> String {
+        match self.lang {
+            Language::English => en::failure_read_local(error),
+            Language::Chinese => zh::failure_read_local(error),
+        }
+    }
+
+    pub fn failure_write_cloud(&self, error: &str) -> String {
+        match self.lang {
+            Language::English => en::failure_write_cloud(error),
+            Language::Chinese => zh::failure_write_cloud(error),
+        }
+    }
+
+    pub fn failure_local_missing(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::failure_local_missing(),
+            Language::Chinese => zh::failure_local_missing(),
+        }
+    }
+
+    pub fn failure_unresolved_path(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::failure_unresolved_path(),
+            Language::Chinese => zh::failure_unresolved_path(),
+        }
+    }
 }

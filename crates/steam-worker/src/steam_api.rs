@@ -1,25 +1,15 @@
 use anyhow::{Result, anyhow};
-use chrono::{DateTime, Local, TimeZone};
+use chrono::{Local, TimeZone};
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use steam_cloud_engine::cloud_file::CloudFile;
 use steamworks::Client;
 
 #[derive(Default)]
 pub struct SteamCloudManager {
     client: Arc<Mutex<Option<Client>>>,
     app_id: u32,
-}
-
-#[derive(Debug, Clone)]
-pub struct CloudFile {
-    pub name: String,
-    pub size: u64,
-    pub timestamp: DateTime<Local>,
-    pub is_persisted: bool,
-    pub exists: bool,
-    pub root: u32,
-    pub root_description: String,
 }
 
 impl SteamCloudManager {
@@ -236,7 +226,7 @@ impl SteamCloudManager {
             is_persisted: file_handle.is_persisted(),
             exists: file_handle.exists(),
             root: 0,
-            root_description: crate::path_resolver::get_root_description(0),
+            root_description: steam_cloud_engine::path_resolver::get_root_description(0),
         }
     }
 
@@ -272,7 +262,7 @@ impl SteamCloudManager {
         // root 0 的本地副本就是 Steam 的写入目标。实测（App 480，配额不足）写入失败后
         // Steam 会删除这个本地文件，即使调用了 FileWriteStreamCancel；所以先备份，失败时写回。
         let account_id = client.user().steam_id().account_id().raw();
-        let local_copy = crate::vdf_parser::VdfParser::find_steam_path()?
+        let local_copy = steam_cloud_engine::vdf_parser::VdfParser::find_steam_path()?
             .join("userdata")
             .join(account_id.to_string())
             .join(self.app_id.to_string())
@@ -295,7 +285,7 @@ impl SteamCloudManager {
         }
 
         written.map_err(|e| {
-            let size_str = crate::file_manager::format_size(data.len() as u64);
+            let size_str = steam_cloud_engine::file_manager::format_size(data.len() as u64);
 
             // 检查云同步状态，辅助诊断
             let cloud_account = remote_storage.is_cloud_enabled_for_account();

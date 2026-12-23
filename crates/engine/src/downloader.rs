@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
-use crate::steam_api::CloudFile;
+use crate::cloud_file::CloudFile;
 
 // 下载进度
 #[derive(Debug, Clone)]

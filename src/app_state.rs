@@ -1,7 +1,7 @@
+use crate::cloud_file::CloudFile;
 use crate::conflict::{AsyncHashChecker, DiffFlags, HashStatus, SyncStatus};
 use crate::game_scanner::CloudGameInfo;
 use crate::i18n::{I18n, Language};
-use crate::steam_api::CloudFile;
 use crate::vdf_parser::UserInfo;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -177,6 +177,20 @@ impl DialogState {
     pub fn show_result(&mut self, message: &str) {
         self.result_message = message.to_string();
         self.show_result = true;
+    }
+
+    // 显示文件操作的结果，返回文件列表是否需要刷新
+    pub fn show_file_result(&mut self, message: crate::file_results::Message) -> bool {
+        match message {
+            Ok(message) => {
+                self.show_result(&message);
+                true
+            }
+            Err(message) => {
+                self.show_error(&message);
+                false
+            }
+        }
     }
 }
 

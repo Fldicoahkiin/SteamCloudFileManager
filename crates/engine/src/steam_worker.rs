@@ -2,9 +2,11 @@
 //在独立子进程中运行 Steam API，断开时杀死子进程，
 //使 Steam 客户端立即识别游戏已退出。
 
+use crate::remote_storage::RemoteStorage;
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
@@ -60,21 +62,17 @@ const STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 // Worker 子进程管理器
 pub struct SteamWorkerManager {
+    program: PathBuf, // 带 --steam-worker 参数启动后提供 Steam API 服务的可执行文件
     child: Option<Child>,
     stdin: Option<ChildStdin>,
     response_rx: Option<Receiver<WorkerResponse>>,
     app_id: u32,
 }
 
-impl Default for SteamWorkerManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl SteamWorkerManager {
-    pub fn new() -> Self {
+    pub fn new(program: PathBuf) -> Self {
         Self {
+            program,
             child: None,
             stdin: None,
             response_rx: None,
@@ -88,10 +86,9 @@ impl SteamWorkerManager {
             return Ok(());
         }
 
-        let exe_path = std::env::current_exe()?;
-        tracing::info!("启动 Steam Worker 子进程: {:?}", exe_path);
+        tracing::info!("启动 Steam Worker 子进程: {:?}", self.program);
 
-        let mut child = Command::new(&exe_path)
+        let mut child = Command::new(&self.program)
             .arg("--steam-worker")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -370,7 +367,20 @@ impl SteamWorkerManager {
         )
     }
 
-    pub fn write_file(&mut self, filename: &str, data: &[u8]) -> Result<bool> {
+    pub fn is_cloud_enabled_for_account(&mut self) -> Result<bool> {
+        self.request_with_timeout(
+            &WorkerRequest::IsCloudEnabledForAccount,
+            STATUS_TIMEOUT,
+            |r| match r {
+                WorkerResponse::Bool { value } => Ok(value),
+                other => Err(anyhow!("意外响应: {:?}", other)),
+            },
+        )
+    }
+}
+
+impl RemoteStorage for SteamWorkerManager {
+    fn write_file(&mut self, filename: &str, data: &[u8]) -> Result<bool> {
         self.request(
             &WorkerRequest::WriteFile {
                 filename: filename.to_string(),
@@ -383,7 +393,7 @@ impl SteamWorkerManager {
         )
     }
 
-    pub fn delete_file(&mut self, filename: &str) -> Result<bool> {
+    fn delete_file(&mut self, filename: &str) -> Result<bool> {
         self.request(
             &WorkerRequest::DeleteFile {
                 filename: filename.to_string(),
@@ -395,7 +405,7 @@ impl SteamWorkerManager {
         )
     }
 
-    pub fn forget_file(&mut self, filename: &str) -> Result<bool> {
+    fn forget_file(&mut self, filename: &str) -> Result<bool> {
         self.request(
             &WorkerRequest::ForgetFile {
                 filename: filename.to_string(),
@@ -407,18 +417,7 @@ impl SteamWorkerManager {
         )
     }
 
-    pub fn is_cloud_enabled_for_account(&mut self) -> Result<bool> {
-        self.request_with_timeout(
-            &WorkerRequest::IsCloudEnabledForAccount,
-            STATUS_TIMEOUT,
-            |r| match r {
-                WorkerResponse::Bool { value } => Ok(value),
-                other => Err(anyhow!("意外响应: {:?}", other)),
-            },
-        )
-    }
-
-    pub fn is_cloud_enabled_for_app(&mut self) -> Result<bool> {
+    fn is_cloud_enabled_for_app(&mut self) -> Result<bool> {
         self.request_with_timeout(
             &WorkerRequest::IsCloudEnabledForApp,
             STATUS_TIMEOUT,
@@ -429,7 +428,7 @@ impl SteamWorkerManager {
         )
     }
 
-    pub fn set_cloud_enabled_for_app(&mut self, enabled: bool) -> Result<()> {
+    fn set_cloud_enabled_for_app(&mut self, enabled: bool) -> Result<()> {
         self.request(
             &WorkerRequest::SetCloudEnabledForApp { enabled },
             |r| match r {
@@ -439,7 +438,7 @@ impl SteamWorkerManager {
         )
     }
 
-    pub fn sync_cloud_files(&mut self) -> Result<()> {
+    fn sync_cloud_files(&mut self) -> Result<()> {
         self.request(&WorkerRequest::SyncCloudFiles, |r| match r {
             WorkerResponse::Ok => Ok(()),
             other => Err(anyhow!("意外响应: {:?}", other)),
@@ -450,155 +449,5 @@ impl SteamWorkerManager {
 impl Drop for SteamWorkerManager {
     fn drop(&mut self) {
         self.disconnect();
-    }
-}
-
-// Worker 子进程主循环
-pub fn run_worker() {
-    use std::io::stdin;
-
-    let mut steam_manager = crate::steam_api::SteamCloudManager::new();
-    let reader = BufReader::new(stdin());
-
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => break,
-        };
-
-        if line.trim().is_empty() {
-            continue;
-        }
-
-        let request: WorkerRequest = match serde_json::from_str(&line) {
-            Ok(r) => r,
-            Err(e) => {
-                let response = WorkerResponse::Error {
-                    message: format!("解析请求失败: {}", e),
-                };
-                println!("{}", serde_json::to_string(&response).unwrap());
-                continue;
-            }
-        };
-
-        let response = handle_worker_request(&mut steam_manager, request);
-        println!("{}", serde_json::to_string(&response).unwrap());
-
-        // 如果是 Exit 请求，退出循环
-        if matches!(response, WorkerResponse::Ok) {
-            // 检查是否是 Exit 响应（通过之前的请求）
-        }
-    }
-}
-
-fn handle_worker_request(
-    manager: &mut crate::steam_api::SteamCloudManager,
-    request: WorkerRequest,
-) -> WorkerResponse {
-    match request {
-        WorkerRequest::Ping => WorkerResponse::Pong,
-
-        WorkerRequest::Exit => {
-            manager.disconnect();
-            std::process::exit(0);
-        }
-
-        WorkerRequest::Connect { app_id } => {
-            match manager
-                .connect(app_id)
-                .and_then(|_| manager.session_account_id())
-            {
-                Ok(account_id) => WorkerResponse::Connected { app_id, account_id },
-                Err(e) => WorkerResponse::Error {
-                    message: e.to_string(),
-                },
-            }
-        }
-
-        WorkerRequest::Disconnect => {
-            manager.disconnect();
-            WorkerResponse::Ok
-        }
-
-        WorkerRequest::GetFiles => match manager.get_files_from_api() {
-            Ok(files) => {
-                let worker_files: Vec<WorkerCloudFile> = files
-                    .into_iter()
-                    .map(|f| WorkerCloudFile {
-                        name: f.name,
-                        size: f.size,
-                        timestamp: f.timestamp.timestamp(),
-                        is_persisted: f.is_persisted,
-                        exists: f.exists,
-                        root: f.root,
-                        root_description: f.root_description,
-                    })
-                    .collect();
-                WorkerResponse::Files {
-                    files: worker_files,
-                }
-            }
-            Err(e) => WorkerResponse::Error {
-                message: e.to_string(),
-            },
-        },
-
-        WorkerRequest::ReadFile { filename } => match manager.read_file(&filename) {
-            Ok(data) => WorkerResponse::FileData { data },
-            Err(e) => WorkerResponse::Error {
-                message: e.to_string(),
-            },
-        },
-
-        WorkerRequest::WriteFile { filename, data } => match manager.write_file(&filename, &data) {
-            Ok(_) => WorkerResponse::Ok,
-            Err(e) => WorkerResponse::Error {
-                message: e.to_string(),
-            },
-        },
-
-        WorkerRequest::DeleteFile { filename } => match manager.delete_file(&filename) {
-            Ok(result) => WorkerResponse::Bool { value: result },
-            Err(e) => WorkerResponse::Error {
-                message: e.to_string(),
-            },
-        },
-
-        WorkerRequest::ForgetFile { filename } => match manager.forget_file(&filename) {
-            Ok(result) => WorkerResponse::Bool { value: result },
-            Err(e) => WorkerResponse::Error {
-                message: e.to_string(),
-            },
-        },
-
-        WorkerRequest::IsCloudEnabledForAccount => match manager.is_cloud_enabled_for_account() {
-            Ok(enabled) => WorkerResponse::Bool { value: enabled },
-            Err(e) => WorkerResponse::Error {
-                message: e.to_string(),
-            },
-        },
-
-        WorkerRequest::IsCloudEnabledForApp => match manager.is_cloud_enabled_for_app() {
-            Ok(enabled) => WorkerResponse::Bool { value: enabled },
-            Err(e) => WorkerResponse::Error {
-                message: e.to_string(),
-            },
-        },
-
-        WorkerRequest::SetCloudEnabledForApp { enabled } => {
-            match manager.set_cloud_enabled_for_app(enabled) {
-                Ok(_) => WorkerResponse::Ok,
-                Err(e) => WorkerResponse::Error {
-                    message: e.to_string(),
-                },
-            }
-        }
-
-        WorkerRequest::SyncCloudFiles => match manager.sync_cloud_files() {
-            Ok(_) => WorkerResponse::Ok,
-            Err(e) => WorkerResponse::Error {
-                message: e.to_string(),
-            },
-        },
     }
 }

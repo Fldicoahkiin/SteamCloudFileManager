@@ -185,7 +185,7 @@ pub fn set_ufs_injection_enabled(enabled: bool) -> Result<()> {
 impl AppConfig {
     // 生成默认配置文件内容
     pub fn default_toml_with_comments() -> String {
-        include_str!("../assets/config_template.toml").to_string()
+        include_str!("../../../assets/config_template.toml").to_string()
     }
 }
 

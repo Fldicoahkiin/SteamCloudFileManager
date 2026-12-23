@@ -41,7 +41,8 @@ pub enum UpdateStatus {
     Downloading(f32), // 下载进度 0.0-1.0
     Installing,
     ReadyToInstall(std::path::PathBuf), // 已下载，等用户确认重启安装
-    Error(String),
+    CheckFailed(String),                // 检查更新失败
+    Error(String),                      // 下载或安装失败
 }
 
 // 更新管理器
@@ -52,10 +53,10 @@ pub struct UpdateManager {
 }
 
 impl UpdateManager {
-    pub fn new() -> Self {
+    pub fn new(current_version: &str) -> Self {
         Self {
             status: UpdateStatus::Idle,
-            current_version: env!("CARGO_PKG_VERSION").to_string(),
+            current_version: current_version.to_string(),
             progress_rx: None,
         }
     }
@@ -135,7 +136,7 @@ impl UpdateManager {
     }
 
     // 检查更新
-    pub fn check_update(&mut self, i18n: &crate::i18n::I18n) -> Result<()> {
+    pub fn check_update(&mut self) -> Result<()> {
         self.status = UpdateStatus::Checking;
         tracing::debug!("检查更新...");
 
@@ -158,10 +159,9 @@ impl UpdateManager {
                 Ok(())
             }
             Err(e) => {
-                let err_msg = i18n.check_update_failed(&e.to_string());
-                tracing::error!("{}", err_msg);
-                self.status = UpdateStatus::Error(err_msg.clone());
-                Err(anyhow!(err_msg))
+                tracing::error!("检查更新失败: {}", e);
+                self.status = UpdateStatus::CheckFailed(e.to_string());
+                Err(e)
             }
         }
     }
@@ -466,7 +466,7 @@ impl UpdateManager {
         let update_script = exe_dir.join("update.ps1");
 
         // 使用模板脚本并替换占位符
-        let ps_content = include_str!("../scripts/update_windows.ps1")
+        let ps_content = include_str!("../../../scripts/update_windows.ps1")
             .replace("{{NEW_EXE}}", &new_exe.display().to_string())
             .replace("{{CURRENT_EXE}}", &current_exe.display().to_string())
             .replace("{{NEW_DLL}}", &new_dll.display().to_string())
@@ -554,7 +554,7 @@ impl UpdateManager {
 
         // 使用模板脚本并替换占位符
         let update_script = temp_extract_dir.join("update.sh");
-        let sh_content = include_str!("../scripts/update_macos.sh")
+        let sh_content = include_str!("../../../scripts/update_macos.sh")
             .replace("{{CURRENT_APP}}", &current_app.display().to_string())
             .replace("{{NEW_APP}}", &new_app.display().to_string())
             .replace("{{TEMP_DIR}}", &temp_extract_dir.display().to_string())
@@ -608,7 +608,7 @@ impl UpdateManager {
 
         // 使用模板脚本并替换占位符
         let update_script = temp_extract_dir.join("update.sh");
-        let sh_content = include_str!("../scripts/update_linux.sh")
+        let sh_content = include_str!("../../../scripts/update_linux.sh")
             .replace("{{NEW_EXE}}", &new_exe.display().to_string())
             .replace("{{CURRENT_EXE}}", &current_exe.display().to_string())
             .replace("{{NEW_SO}}", &new_so.display().to_string())
@@ -651,11 +651,5 @@ impl UpdateManager {
         if let Err(e) = open::that(&url) {
             tracing::error!("打开浏览器失败: {}", e);
         }
-    }
-}
-
-impl Default for UpdateManager {
-    fn default() -> Self {
-        Self::new()
     }
 }

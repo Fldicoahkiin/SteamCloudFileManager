@@ -1,4 +1,4 @@
-use crate::steam_api::CloudFile;
+use crate::cloud_file::CloudFile;
 
 #[derive(Debug, Clone)]
 pub enum FileTreeNode {

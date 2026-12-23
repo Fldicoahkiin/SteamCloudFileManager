@@ -753,7 +753,7 @@ fn draw_about_content(
             .add_enabled(!checking, egui::Button::new(button_text))
             .clicked()
         {
-            let _ = update_manager.check_update(i18n);
+            let _ = update_manager.check_update();
         }
 
         // 更新状态显示
@@ -771,6 +771,17 @@ fn draw_about_content(
                     egui::RichText::new(i18n.new_version_found(&release.tag_name))
                         .size(11.0)
                         .color(crate::ui::theme::warning_color(ui.ctx())),
+                );
+            }
+            crate::update::UpdateStatus::CheckFailed(err) => {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} {}",
+                        icons::ERROR,
+                        i18n.check_update_failed(err)
+                    ))
+                    .size(10.0)
+                    .color(crate::ui::theme::error_color(ui.ctx())),
                 );
             }
             crate::update::UpdateStatus::Error(err) => {

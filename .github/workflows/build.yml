@@ -36,9 +36,9 @@ jobs:
             - name: Check if formatting changed files
               run: git diff --exit-code || (echo "❌ Files are not formatted. Run 'just fmt' locally." && exit 1)
             - name: Run Clippy
-              run: cargo clippy --all-targets --all-features -- -D warnings
+              run: cargo clippy --workspace --all-targets --all-features -- -D warnings
             - name: Run tests
-              run: cargo test --all-features
+              run: cargo test --workspace --all-features
     build:
         name: Build ${{ matrix.name }}
         needs: check

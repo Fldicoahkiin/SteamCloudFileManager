@@ -1,5 +1,5 @@
+use crate::cloud_file::CloudFile;
 use crate::path_resolver::ScannedLocalFile;
-use crate::steam_api::CloudFile;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

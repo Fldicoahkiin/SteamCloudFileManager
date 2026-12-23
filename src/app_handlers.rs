@@ -111,7 +111,7 @@ impl AppHandlers {
         std::thread::spawn(move || {
             let file_service = crate::file_manager::FileService::with_steam_manager(steam_manager);
 
-            let result: Result<Vec<crate::steam_api::CloudFile>, String> =
+            let result: Result<Vec<crate::cloud_file::CloudFile>, String> =
                 if is_system_app_id(app_id) {
                     file_service
                         .get_files_from_cdp_only(app_id)
@@ -218,10 +218,10 @@ impl AppHandlers {
         }
 
         // 选择下载目录
-        let base_dir = crate::file_manager::FileOperations::pick_download_folder()?;
+        let base_dir = rfd::FileDialog::new().pick_folder()?;
 
         // 准备下载任务
-        let tasks = crate::file_manager::FileOperations::prepare_download_tasks(
+        let tasks = crate::file_manager::prepare_download_tasks(
             &file_list.files,
             &file_list.selected_files,
             &base_dir,
@@ -303,22 +303,13 @@ impl AppHandlers {
         misc: &mut MiscState,
         dialogs: &mut DialogState,
     ) -> bool {
-        use crate::file_manager::FileOperationResult;
-
-        let file_ops = crate::file_manager::FileOperations::new(self.steam_manager.clone());
-        let result =
-            file_ops.forget_by_indices(&file_list.files, &file_list.selected_files, &misc.i18n);
-
-        match result {
-            FileOperationResult::SuccessWithRefresh(msg) => {
-                dialogs.show_result(&msg);
-                true
-            }
-            FileOperationResult::Error(msg) => {
-                dialogs.show_error(&msg);
-                false
-            }
+        if file_list.selected_files.is_empty() {
+            dialogs.show_error(misc.i18n.error_select_files_to_forget());
+            return false;
         }
+        let file_ops = crate::file_manager::FileOperations::new(self.steam_manager.clone());
+        let outcome = file_ops.forget_by_indices(&file_list.files, &file_list.selected_files);
+        dialogs.show_file_result(crate::file_results::forget_message(&outcome, &misc.i18n))
     }
 
     pub fn sync_to_cloud(
@@ -328,27 +319,18 @@ impl AppHandlers {
         dialogs: &mut DialogState,
         app_id: u32,
     ) -> bool {
-        use crate::file_manager::FileOperationResult;
-
+        if file_list.selected_files.is_empty() {
+            dialogs.show_error(misc.i18n.error_select_files_to_sync());
+            return false;
+        }
         let file_ops = crate::file_manager::FileOperations::new(self.steam_manager.clone());
-        let result = file_ops.sync_to_cloud_by_indices(
+        let outcome = file_ops.sync_to_cloud_by_indices(
             app_id,
             &file_list.files,
             &file_list.selected_files,
             &file_list.local_save_paths,
-            &misc.i18n,
         );
-
-        match result {
-            FileOperationResult::SuccessWithRefresh(msg) => {
-                dialogs.show_result(&msg);
-                true
-            }
-            FileOperationResult::Error(msg) => {
-                dialogs.show_error(&msg);
-                false
-            }
-        }
+        dialogs.show_file_result(crate::file_results::sync_message(&outcome, &misc.i18n))
     }
 
     pub fn delete_files(
@@ -358,27 +340,18 @@ impl AppHandlers {
         dialogs: &mut DialogState,
         app_id: u32,
     ) -> bool {
-        use crate::file_manager::FileOperationResult;
-
+        if file_list.selected_files.is_empty() {
+            dialogs.show_error(misc.i18n.error_select_files_to_delete());
+            return false;
+        }
         let file_ops = crate::file_manager::FileOperations::new(self.steam_manager.clone());
-        let result = file_ops.delete_by_indices(
+        let outcome = file_ops.delete_by_indices(
             app_id,
             &file_list.files,
             &file_list.selected_files,
             &file_list.local_save_paths,
-            &misc.i18n,
         );
-
-        match result {
-            FileOperationResult::SuccessWithRefresh(msg) => {
-                dialogs.show_result(&msg);
-                true
-            }
-            FileOperationResult::Error(msg) => {
-                dialogs.show_error(&msg);
-                false
-            }
-        }
+        dialogs.show_file_result(crate::file_results::delete_message(&outcome, &misc.i18n))
     }
 
     pub fn scan_cloud_games(
@@ -465,7 +438,7 @@ impl AppHandlers {
 
     pub fn handle_loader_result(
         &mut self,
-        result: Result<Vec<crate::steam_api::CloudFile>, String>,
+        result: Result<Vec<crate::cloud_file::CloudFile>, String>,
         connection: &mut ConnectionState,
         file_list: &mut FileListState,
         misc: &mut MiscState,
@@ -586,7 +559,7 @@ impl AppHandlers {
                     .map(|d| d.as_secs() as i64)
                     .unwrap_or(0);
 
-                let cloud_file = crate::steam_api::CloudFile {
+                let cloud_file = crate::cloud_file::CloudFile {
                     name: local_file.relative_path,
                     size: local_file.size,
                     timestamp: chrono::Local
@@ -898,7 +871,7 @@ impl AppHandlers {
         &self,
         app_id: u32,
         game_name: String,
-        files: Vec<crate::steam_api::CloudFile>,
+        files: Vec<crate::cloud_file::CloudFile>,
         dialogs: &mut DialogState,
         async_handlers: &mut AsyncHandlers,
     ) {

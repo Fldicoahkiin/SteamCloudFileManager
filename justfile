@@ -10,8 +10,8 @@ fmt-check:
 
 # Run all checks (format, clippy, tests)
 check: fmt-check
-	cargo clippy --all-targets --all-features -- -D warnings
-	cargo test --all-features
+	cargo clippy --workspace --all-targets --all-features -- -D warnings
+	cargo test --workspace --all-features
 
 # Build release version
 build:

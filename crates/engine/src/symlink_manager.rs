@@ -38,15 +38,6 @@ pub enum LinkStatus {
 }
 
 impl LinkStatus {
-    pub fn icon(&self) -> &'static str {
-        match self {
-            LinkStatus::Valid => crate::icons::CHECK,
-            LinkStatus::Broken => crate::icons::WARNING,
-            LinkStatus::NotExists => crate::icons::CLOSE,
-            LinkStatus::Conflict => crate::icons::ERROR,
-        }
-    }
-
     pub fn description(&self) -> &'static str {
         match self {
             LinkStatus::Valid => "链接有效",

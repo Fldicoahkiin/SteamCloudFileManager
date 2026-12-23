@@ -1,5 +1,6 @@
+use crate::cloud_file::CloudFile;
 use crate::path_resolver::{get_root_description, resolve_cloud_file_path};
-use crate::steam_api::CloudFile;
+use crate::remote_storage::RemoteStorage;
 use crate::vdf_parser::{VdfFileEntry, VdfParser};
 use anyhow::{Result, anyhow};
 use chrono::{Local, TimeZone};
@@ -417,13 +418,31 @@ fn build_cloud_file_from_vdf(
     }
 }
 
-// 文件操作结构体
-pub struct FileOperations {
-    steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
+// 准备下载任务（用于异步下载）
+pub fn prepare_download_tasks(
+    files: &[CloudFile],
+    selected_indices: &[usize],
+    base_dir: &std::path::Path,
+    local_save_paths: &[(String, PathBuf)],
+) -> Vec<crate::downloader::DownloadTask> {
+    selected_indices
+        .iter()
+        .filter_map(|&index| files.get(index))
+        .map(|file| crate::downloader::DownloadTask {
+            file: file.clone(),
+            target_path: base_dir.join(&file.name),
+            local_save_paths: local_save_paths.to_vec(),
+        })
+        .collect()
 }
 
-impl FileOperations {
-    pub fn new(steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>) -> Self {
+// 文件操作结构体
+pub struct FileOperations<S> {
+    steam_manager: Arc<Mutex<S>>,
+}
+
+impl<S: RemoteStorage> FileOperations<S> {
+    pub fn new(steam_manager: Arc<Mutex<S>>) -> Self {
         Self { steam_manager }
     }
 
@@ -480,12 +499,12 @@ impl FileOperations {
         manager.write_file(filename, data)
     }
 
-    pub fn batch_operation<F>(
+    fn batch_operation<F>(
         &self,
         filenames: &[String],
         operation: F,
-        false_reason: &str,
-    ) -> (usize, Vec<String>)
+        refused: FailureReason,
+    ) -> (usize, Vec<FileFailure>)
     where
         F: Fn(&str) -> anyhow::Result<bool>,
     {
@@ -493,59 +512,30 @@ impl FileOperations {
         let mut failed_files = Vec::new();
 
         for filename in filenames {
-            match operation(filename) {
-                Ok(true) => success_count += 1,
-                Ok(false) => {
-                    tracing::debug!("{}: {}", false_reason, filename);
-                    failed_files.push(format!("{} ({})", filename, false_reason));
+            let reason = match operation(filename) {
+                Ok(true) => {
+                    success_count += 1;
+                    continue;
                 }
-                Err(e) => failed_files.push(format!("{} (错误: {})", filename, e)),
-            }
+                Ok(false) => refused.clone(),
+                Err(e) => FailureReason::Steam(e.to_string()),
+            };
+            tracing::debug!("操作失败: {} ({:?})", filename, reason);
+            failed_files.push(FileFailure::new(filename, reason));
         }
 
         (success_count, failed_files)
     }
 
-    // 从 batch_operation 返回的带原因失败条目中提取纯文件名
-    fn extract_filename(entry: &str) -> &str {
-        entry.split(" (").next().unwrap_or(entry)
-    }
-
-    // 准备下载任务（用于异步下载）
-    pub fn prepare_download_tasks(
-        files: &[CloudFile],
-        selected_indices: &[usize],
-        base_dir: &std::path::Path,
-        local_save_paths: &[(String, PathBuf)],
-    ) -> Vec<crate::downloader::DownloadTask> {
-        selected_indices
-            .iter()
-            .filter_map(|&index| {
-                files
-                    .get(index)
-                    .map(|file| crate::downloader::DownloadTask {
-                        file: file.clone(),
-                        target_path: base_dir.join(&file.name),
-                        local_save_paths: local_save_paths.to_vec(),
-                    })
-            })
-            .collect()
-    }
-
-    // 选择下载目录
-    pub fn pick_download_folder() -> Option<PathBuf> {
-        rfd::FileDialog::new().pick_folder()
-    }
-
     // 批量移出云端
-    pub fn forget_files(&self, filenames: &[String]) -> (usize, Vec<String>) {
+    pub fn forget_files(&self, filenames: &[String]) -> (usize, Vec<FileFailure>) {
         // 确保云同步已启用（未安装的游戏可能被禁用）
         self.ensure_cloud_enabled();
 
         let (success_count, failed_files) = self.batch_operation(
             filenames,
             |filename| self.forget_file(filename),
-            "Steam API 返回 false（文件不存在或自动云同步文件不支持 API 移出）",
+            FailureReason::ForgetRefused,
         );
 
         if success_count > 0 {
@@ -561,14 +551,14 @@ impl FileOperations {
     }
 
     // 批量删除文件
-    pub fn delete_files(&self, filenames: &[String]) -> (usize, Vec<String>) {
+    pub fn delete_files(&self, filenames: &[String]) -> (usize, Vec<FileFailure>) {
         // 确保云同步已启用（未安装的游戏可能被禁用）
         self.ensure_cloud_enabled();
 
         let (success_count, failed_files) = self.batch_operation(
             filenames,
             |filename| self.delete_file(filename),
-            "Steam API 返回 false（文件不存在或自动云同步文件不支持 API 删除）",
+            FailureReason::DeleteRefused,
         );
 
         if success_count > 0 {
@@ -588,12 +578,7 @@ impl FileOperations {
         &self,
         files: &[CloudFile],
         selected_files: &[usize],
-        i18n: &crate::i18n::I18n,
-    ) -> FileOperationResult {
-        if selected_files.is_empty() {
-            return FileOperationResult::Error(i18n.error_select_files_to_forget().to_string());
-        }
-
+    ) -> ForgetOutcome {
         // 分类文件
         let mut api_cloud_files = Vec::new(); // root=0, 云端已同步
         let mut ufs_cloud_files = Vec::new(); // root!=0, 云端已同步
@@ -612,16 +597,6 @@ impl FileOperations {
                     api_cloud_files.push(file.name.clone());
                 }
             }
-        }
-
-        let has_any_cloud = !api_cloud_files.is_empty() || !ufs_cloud_files.is_empty();
-        if !has_any_cloud {
-            if skipped_local_only > 0 {
-                return FileOperationResult::Error(
-                    i18n.error_local_only_no_forget(skipped_local_only),
-                );
-            }
-            return FileOperationResult::Error(i18n.error_select_files_to_forget().to_string());
         }
 
         let mut total_forgotten = 0;
@@ -656,32 +631,11 @@ impl FileOperations {
             }
         }
 
-        // 构建结果消息
-        let mut messages = Vec::new();
-
-        if total_forgotten > 0 {
-            messages.push(i18n.forgotten_files(total_forgotten));
-        }
-        if ufs_api_failed > 0 {
-            messages.push(i18n.ufs_forget_failed(ufs_api_failed));
-        }
-        if !all_failed.is_empty() {
-            messages.push(i18n.forget_failed_files(all_failed.len(), &all_failed.join(", ")));
-        }
-        if skipped_local_only > 0 {
-            messages.push(i18n.skipped_local_only_files(skipped_local_only));
-        }
-
-        if messages.is_empty() {
-            return FileOperationResult::Error(i18n.no_files_forgotten().to_string());
-        }
-
-        let msg = messages.join("，");
-
-        if total_forgotten > 0 {
-            FileOperationResult::SuccessWithRefresh(msg)
-        } else {
-            FileOperationResult::Error(msg)
+        ForgetOutcome {
+            forgotten: total_forgotten,
+            auto_cloud_refused: ufs_api_failed,
+            failed: all_failed,
+            skipped_local_only,
         }
     }
 
@@ -692,12 +646,7 @@ impl FileOperations {
         files: &[CloudFile],
         selected_files: &[usize],
         local_save_paths: &[(String, PathBuf)],
-        i18n: &crate::i18n::I18n,
-    ) -> FileOperationResult {
-        if selected_files.is_empty() {
-            return FileOperationResult::Error(i18n.error_select_files_to_delete().to_string());
-        }
-
+    ) -> DeleteOutcome {
         // 按 root 类型分类文件
         let mut api_cloud_files = Vec::new(); // root=0, 云端已同步，用 API 删除
         let mut ufs_files = Vec::new(); // root!=0, 自动云同步文件
@@ -731,13 +680,9 @@ impl FileOperations {
             let (deleted_cloud, failed_cloud) = self.forget_files(&api_cloud_files);
             total_deleted += deleted_local.max(deleted_cloud);
             // 只收集两个操作都失败的文件
-            let failed_local_names: std::collections::HashSet<_> = failed_local
-                .iter()
-                .map(|s| Self::extract_filename(s))
-                .collect();
-            let both_failed: Vec<String> = failed_cloud
+            let both_failed: Vec<FileFailure> = failed_cloud
                 .into_iter()
-                .filter(|f| failed_local_names.contains(Self::extract_filename(f)))
+                .filter(|f| failed_local.iter().any(|l| l.name == f.name))
                 .collect();
             all_failed.extend(both_failed);
         }
@@ -818,7 +763,10 @@ impl FileOperations {
                                     path.display(),
                                     e
                                 );
-                                all_failed.push(file.name.clone());
+                                all_failed.push(FileFailure::new(
+                                    &file.name,
+                                    FailureReason::RemoveLocal(e.to_string()),
+                                ));
                             }
                         }
                     } else {
@@ -870,20 +818,7 @@ impl FileOperations {
             }
 
             // API 也失败的文件
-            let delete_failed_names: std::collections::HashSet<_> = delete_failed
-                .iter()
-                .map(|s| Self::extract_filename(s))
-                .collect();
-            let api_success_names: std::collections::HashSet<_> = ufs_no_local
-                .iter()
-                .filter(|name| !delete_failed_names.contains(name.as_str()))
-                .cloned()
-                .collect();
-            for name in &ufs_no_local {
-                if !api_success_names.contains(name) {
-                    ufs_failed.push(name.clone());
-                }
-            }
+            ufs_failed = delete_failed;
 
             if !ufs_failed.is_empty() {
                 ufs_game_installed = steam_info.as_ref().is_some_and(|(steam_path, _)| {
@@ -928,14 +863,17 @@ impl FileOperations {
                         }
                         Err(e) => {
                             tracing::error!("删除本地文件失败: {} - {}", path.display(), e);
-                            all_failed.push(format!("{} (删除本地文件失败: {})", file.name, e));
+                            all_failed.push(FileFailure::new(
+                                &file.name,
+                                FailureReason::RemoveLocal(e.to_string()),
+                            ));
                         }
                     }
                 } else {
                     total_deleted += 1;
                 }
             } else {
-                all_failed.push(format!("{} (无法解析本地路径)", file.name));
+                all_failed.push(FileFailure::new(&file.name, FailureReason::UnresolvedPath));
             }
         }
 
@@ -944,11 +882,7 @@ impl FileOperations {
             - ufs_no_local.len()
             - all_failed
                 .iter()
-                .filter(|f| {
-                    ufs_files
-                        .iter()
-                        .any(|u| u.name == Self::extract_filename(f))
-                })
+                .filter(|f| ufs_files.iter().any(|u| u.name == f.name))
                 .count();
         if ufs_local_deleted > 0 || ufs_api_success > 0 {
             tracing::info!(
@@ -963,37 +897,12 @@ impl FileOperations {
             }
         }
 
-        // 构建结果消息
-        let mut messages = Vec::new();
-
-        if total_deleted > 0 {
-            messages.push(i18n.deleted_files(total_deleted));
-        }
-        // 通过删除本地文件触发云端同步删除，提醒等待
-        if ufs_local_deleted > 0 {
-            messages.push(i18n.ufs_cloud_sync_hint().to_string());
-        }
-        if !ufs_failed.is_empty() {
-            messages.push(if ufs_game_installed {
-                i18n.ufs_delete_failed_no_local_copy(ufs_failed.len())
-            } else {
-                i18n.ufs_delete_failed(ufs_failed.len())
-            });
-        }
-        if !all_failed.is_empty() {
-            messages.push(i18n.delete_failed_files(all_failed.len(), &all_failed.join(", ")));
-        }
-
-        if messages.is_empty() {
-            return FileOperationResult::Error(i18n.no_files_deleted().to_string());
-        }
-
-        let msg = messages.join("，");
-
-        if total_deleted > 0 {
-            FileOperationResult::SuccessWithRefresh(msg)
-        } else {
-            FileOperationResult::Error(msg)
+        DeleteOutcome {
+            deleted: total_deleted,
+            waiting_for_sync: ufs_local_deleted > 0,
+            unreachable: ufs_failed.len(),
+            game_installed: ufs_game_installed,
+            failed: all_failed,
         }
     }
 
@@ -1004,12 +913,7 @@ impl FileOperations {
         files: &[CloudFile],
         selected_files: &[usize],
         local_save_paths: &[(String, PathBuf)],
-        i18n: &crate::i18n::I18n,
-    ) -> FileOperationResult {
-        if selected_files.is_empty() {
-            return FileOperationResult::Error(i18n.error_select_files_to_sync().to_string());
-        }
-
+    ) -> SyncOutcome {
         let mut synced_count = 0;
         let mut skipped_count = 0;
         let mut failed_files = Vec::new();
@@ -1052,48 +956,99 @@ impl FileOperations {
                                 }
                                 Err(e) => {
                                     tracing::error!("同步失败: {} - {}", file.name, e);
-                                    failed_files
-                                        .push(format!("{} (写入云端失败: {})", file.name, e));
+                                    failed_files.push(FileFailure::new(
+                                        &file.name,
+                                        FailureReason::WriteCloud(e.to_string()),
+                                    ));
                                 }
                             },
                             Err(e) => {
                                 tracing::error!("读取文件失败: {} - {}", path.display(), e);
-                                failed_files
-                                    .push(format!("{} (读取本地文件失败: {})", file.name, e));
+                                failed_files.push(FileFailure::new(
+                                    &file.name,
+                                    FailureReason::ReadLocal(e.to_string()),
+                                ));
                             }
                         }
                     } else {
-                        failed_files.push(format!("{} (本地文件不存在)", file.name));
+                        failed_files
+                            .push(FileFailure::new(&file.name, FailureReason::LocalMissing));
                     }
                 } else {
-                    failed_files.push(format!("{} (无法解析本地路径)", file.name));
+                    failed_files.push(FileFailure::new(&file.name, FailureReason::UnresolvedPath));
                 }
             }
         }
 
-        if !failed_files.is_empty() {
-            return FileOperationResult::Error(i18n.partial_sync_failed(&failed_files.join(", ")));
+        if synced_count > 0
+            && failed_files.is_empty()
+            && let Ok(mut manager) = self.steam_manager.lock()
+            && let Err(e) = manager.sync_cloud_files()
+        {
+            tracing::warn!("触发云同步失败: {}", e);
         }
 
-        if synced_count > 0 {
-            if let Ok(mut manager) = self.steam_manager.lock()
-                && let Err(e) = manager.sync_cloud_files()
-            {
-                tracing::warn!("触发云同步失败: {}", e);
-            }
-            FileOperationResult::SuccessWithRefresh(i18n.synced_files_to_cloud(synced_count))
-        } else if skipped_count > 0 {
-            FileOperationResult::Error(i18n.all_files_in_cloud(skipped_count))
-        } else {
-            FileOperationResult::Error(i18n.no_files_synced().to_string())
+        SyncOutcome {
+            synced: synced_count,
+            already_in_cloud: skipped_count,
+            failed: failed_files,
         }
     }
 }
 
-// 文件操作结果
-pub enum FileOperationResult {
-    Error(String),              // 错误消息
-    SuccessWithRefresh(String), // 成功消息 + 需要刷新
+// 文件操作失败的原因
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FailureReason {
+    DeleteRefused, // FileDelete 返回 false：文件不存在，或自动云同步文件不支持 API 删除
+    ForgetRefused, // FileForget 返回 false：文件不存在，或自动云同步文件不支持 API 移出
+    Steam(String), // Steam 调用出错
+    RemoveLocal(String), // 删除本地文件出错
+    ReadLocal(String), // 读取本地文件出错
+    WriteCloud(String), // 写入云端出错
+    LocalMissing,  // 本地文件不存在
+    UnresolvedPath, // 无法解析本地路径
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileFailure {
+    pub name: String,
+    pub reason: FailureReason,
+}
+
+impl FileFailure {
+    fn new(name: &str, reason: FailureReason) -> Self {
+        Self {
+            name: name.to_string(),
+            reason,
+        }
+    }
+}
+
+// 移出云端的结果
+#[derive(Debug, Default)]
+pub struct ForgetOutcome {
+    pub forgotten: usize,
+    pub auto_cloud_refused: usize, // Steam 拒绝移出的自动云同步文件
+    pub failed: Vec<FileFailure>,
+    pub skipped_local_only: usize,
+}
+
+// 删除的结果
+#[derive(Debug, Default)]
+pub struct DeleteOutcome {
+    pub deleted: usize,
+    pub waiting_for_sync: bool, // 删的是本地副本，云端要等 Steam 同步
+    pub unreachable: usize,     // 没有本地副本、API 也删不掉的自动云同步文件
+    pub game_installed: bool,   // unreachable > 0 时有意义
+    pub failed: Vec<FileFailure>,
+}
+
+// 同步到云端的结果
+#[derive(Debug, Default)]
+pub struct SyncOutcome {
+    pub synced: usize,
+    pub already_in_cloud: usize,
+    pub failed: Vec<FileFailure>,
 }
 
 use std::path::Path;
@@ -1124,6 +1079,7 @@ pub enum TaskStatus {
 }
 
 // 上传队列
+#[derive(Default)]
 pub struct UploadQueue {
     pub tasks: Vec<UploadTask>,
     pub virtual_root: Option<String>,
@@ -1131,10 +1087,7 @@ pub struct UploadQueue {
 
 impl UploadQueue {
     pub fn new() -> Self {
-        Self {
-            tasks: Vec::new(),
-            virtual_root: None,
-        }
+        Self::default()
     }
 
     // 添加单个文件
@@ -1493,9 +1446,80 @@ pub fn parse_size(s: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{TaskStatus, UploadExecutor, UploadQueue, UploadTask};
+    use super::{
+        FailureReason, FileFailure, FileOperations, TaskStatus, UploadExecutor, UploadQueue,
+        UploadTask,
+    };
+    use crate::cloud_file::CloudFile;
+    use crate::remote_storage::RemoteStorage;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
+
+    // 拒绝一切删除和移出的云存储
+    struct RefusingStorage;
+
+    impl RemoteStorage for RefusingStorage {
+        fn write_file(&mut self, _: &str, _: &[u8]) -> anyhow::Result<bool> {
+            Ok(false)
+        }
+        fn delete_file(&mut self, _: &str) -> anyhow::Result<bool> {
+            Ok(false)
+        }
+        fn forget_file(&mut self, _: &str) -> anyhow::Result<bool> {
+            Ok(false)
+        }
+        fn sync_cloud_files(&mut self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn is_cloud_enabled_for_app(&mut self) -> anyhow::Result<bool> {
+            Ok(true)
+        }
+        fn set_cloud_enabled_for_app(&mut self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn cloud_only_file(name: &str, root: u32) -> CloudFile {
+        CloudFile {
+            name: name.to_string(),
+            size: 1,
+            timestamp: chrono::Local::now(),
+            is_persisted: true,
+            exists: false,
+            root,
+            root_description: String::new(),
+        }
+    }
+
+    fn refusing_operations() -> FileOperations<RefusingStorage> {
+        FileOperations::new(Arc::new(Mutex::new(RefusingStorage)))
+    }
+
+    // 文件名里的括号不能影响失败判断
+    #[test]
+    fn refused_auto_cloud_delete_is_reported_for_names_with_parentheses() {
+        let files = [cloud_only_file("scfm-test/save (1).dat", 1)];
+
+        let outcome = refusing_operations().delete_by_indices(0, &files, &[0], &[]);
+
+        assert_eq!(outcome.deleted, 0);
+        assert_eq!(outcome.unreachable, 1);
+    }
+
+    #[test]
+    fn refused_delete_names_the_file_and_the_reason() {
+        let files = [cloud_only_file("save (1).dat", 0)];
+
+        let outcome = refusing_operations().delete_by_indices(0, &files, &[0], &[]);
+
+        assert_eq!(
+            outcome.failed,
+            [FileFailure::new(
+                "save (1).dat",
+                FailureReason::ForgetRefused
+            )]
+        );
+    }
 
     fn task(name: &str) -> UploadTask {
         UploadTask {
@@ -1510,7 +1534,9 @@ mod tests {
 
     #[test]
     fn cancelled_upload_stops_before_the_next_file() {
-        let manager = Arc::new(Mutex::new(crate::steam_worker::SteamWorkerManager::new()));
+        let manager = Arc::new(Mutex::new(crate::steam_worker::SteamWorkerManager::new(
+            std::path::PathBuf::new(),
+        )));
         let mut queue = UploadQueue::new();
         queue.tasks = vec![task("a.sav"), task("b.sav")];
         let cancel = AtomicBool::new(true);

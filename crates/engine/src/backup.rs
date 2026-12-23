@@ -1,6 +1,6 @@
+use crate::cloud_file::CloudFile;
 use crate::downloader::download_single_file;
 use crate::path_resolver::get_root_type_name;
-use crate::steam_api::CloudFile;
 use anyhow::{Result, anyhow};
 use chrono::Local;
 use serde::{Deserialize, Serialize};

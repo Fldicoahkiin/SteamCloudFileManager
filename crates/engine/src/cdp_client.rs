@@ -1,5 +1,5 @@
+use crate::cloud_file::CloudFile;
 use crate::game_scanner::CloudGameInfo;
-use crate::steam_api::CloudFile;
 use anyhow::{Result, anyhow};
 use chrono::{Datelike, Local};
 use serde::{Deserialize, Serialize};

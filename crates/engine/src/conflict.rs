@@ -180,34 +180,11 @@ impl FileComparison {
             _ => (SyncStatus::Unknown, 0, 0, flags),
         }
     }
-
-    pub fn status_display(&self, i18n: &crate::i18n::I18n) -> String {
-        match self.status {
-            SyncStatus::Synced => i18n.sync_status_synced(),
-            SyncStatus::LocalNewer => i18n.sync_status_local_newer(),
-            SyncStatus::CloudNewer => i18n.sync_status_cloud_newer(),
-            SyncStatus::Conflict => i18n.sync_status_conflict(),
-            SyncStatus::LocalOnly => i18n.sync_status_local_only(),
-            SyncStatus::CloudOnly => i18n.sync_status_cloud_only(),
-            SyncStatus::Unknown => i18n.sync_status_unknown(),
-        }
-    }
-
-    pub fn hash_status_display(&self, i18n: &crate::i18n::I18n) -> String {
-        match self.hash_status {
-            HashStatus::Pending => i18n.hash_status_pending(),
-            HashStatus::Skipped => i18n.hash_status_skipped(),
-            HashStatus::Checking => i18n.hash_status_checking(),
-            HashStatus::Match => i18n.hash_status_match(),
-            HashStatus::Mismatch => i18n.hash_status_mismatch(),
-            HashStatus::Error => i18n.hash_status_error(),
-        }
-    }
 }
 
 // 批量检测文件同步状态
 pub fn detect_all(
-    cloud_files: &[crate::steam_api::CloudFile],
+    cloud_files: &[crate::cloud_file::CloudFile],
     local_save_paths: &[(String, PathBuf)],
     app_id: u32,
 ) -> Vec<FileComparison> {
@@ -296,7 +273,7 @@ pub fn detect_all(
 }
 
 pub fn find_local_path_for_file(
-    cloud_file: &crate::steam_api::CloudFile,
+    cloud_file: &crate::cloud_file::CloudFile,
     local_save_paths: &[(String, PathBuf)],
 ) -> Option<PathBuf> {
     // 通过 root ID 精确匹配 (desc 格式: "TypeName (ID)")

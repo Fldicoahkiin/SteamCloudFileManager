@@ -4871,26 +4871,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
-name = "steam-cloud-file-manager"
-version = "1.3.9"
+name = "steam-cloud-engine"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "byteorder",
  "chrono",
- "eframe",
- "egui 0.37.0",
- "egui-phosphor",
- "egui_extras",
- "image",
  "open",
- "regex",
- "rfd",
  "self_update",
  "serde",
  "serde_json",
  "sha1",
- "steamworks",
- "steamworks-sys",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
  "tracing",
@@ -4900,7 +4891,44 @@ dependencies = [
  "uuid",
  "walkdir",
  "winapi",
+]
+
+[[package]]
+name = "steam-cloud-file-manager"
+version = "1.3.9"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "eframe",
+ "egui 0.37.0",
+ "egui-phosphor",
+ "egui_extras",
+ "image",
+ "open",
+ "regex",
+ "rfd",
+ "serde",
+ "serde_json",
+ "steam-cloud-engine",
+ "steam-cloud-worker",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "winapi",
  "winres",
+]
+
+[[package]]
+name = "steam-cloud-worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde_json",
+ "steam-cloud-engine",
+ "steamworks",
+ "steamworks-sys",
+ "tracing",
 ]
 
 [[package]]

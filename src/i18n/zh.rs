@@ -1620,3 +1620,37 @@ pub fn theme_dark() -> &'static str {
 pub fn theme_system() -> &'static str {
     "跟随系统"
 }
+
+// ========== 文件操作失败原因 ==========
+
+pub fn failure_delete_refused() -> &'static str {
+    "Steam 拒绝删除：文件不存在，或自动云同步文件不支持 API 删除"
+}
+
+pub fn failure_forget_refused() -> &'static str {
+    "Steam 拒绝移出：文件不存在，或自动云同步文件不支持 API 移出"
+}
+
+pub fn failure_steam(error: &str) -> String {
+    format!("Steam 出错: {}", error)
+}
+
+pub fn failure_remove_local(error: &str) -> String {
+    format!("删除本地文件失败: {}", error)
+}
+
+pub fn failure_read_local(error: &str) -> String {
+    format!("读取本地文件失败: {}", error)
+}
+
+pub fn failure_write_cloud(error: &str) -> String {
+    format!("写入云端失败: {}", error)
+}
+
+pub fn failure_local_missing() -> &'static str {
+    "本地文件不存在"
+}
+
+pub fn failure_unresolved_path() -> &'static str {
+    "无法解析本地路径"
+}

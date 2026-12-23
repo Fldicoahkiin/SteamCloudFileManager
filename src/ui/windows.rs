@@ -268,7 +268,7 @@ pub enum FileRemoval {
 pub fn draw_file_removal_confirm(
     ctx: &egui::Context,
     removal: FileRemoval,
-    files: &[&crate::steam_api::CloudFile],
+    files: &[&crate::cloud_file::CloudFile],
     i18n: &I18n,
 ) -> Option<bool> {
     let in_cloud = files.iter().filter(|f| f.is_persisted).count();

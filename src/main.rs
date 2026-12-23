@@ -3,41 +3,27 @@
 mod app;
 mod app_handlers;
 mod app_state;
-mod appinfo_writer;
 mod async_handlers;
-mod backup;
-mod cdp_client;
-mod config;
-mod conflict;
-mod downloader;
-mod file_manager;
-mod file_tree;
-mod game_scanner;
+mod file_results;
 mod i18n;
 mod icons;
-mod logger;
-mod path_resolver;
-mod steam_api;
-mod steam_process;
-mod steam_worker;
-mod symlink_manager;
-mod ufs_dump;
-mod ufs_text;
 mod ui;
-mod update;
-mod user_manager;
-mod vdf_parser;
 mod version;
 
 use app::SteamCloudApp;
 use eframe::egui;
+use steam_cloud_engine::{
+    appinfo_writer, backup, cdp_client, cloud_file, config, conflict, downloader, file_manager,
+    file_tree, game_scanner, logger, path_resolver, remote_storage, steam_process, steam_worker,
+    symlink_manager, ufs_dump, ufs_text, update, user_manager, vdf_parser,
+};
 
 fn main() -> Result<(), eframe::Error> {
     // 检查是否以 Worker 模式启动
     let args: Vec<String> = std::env::args().collect();
     if args.contains(&"--steam-worker".to_string()) {
         // Worker 模式：不初始化 GUI，只运行 Steam API 服务
-        steam_worker::run_worker();
+        steam_cloud_worker::run();
         return Ok(());
     }
 
@@ -64,7 +50,7 @@ fn main() -> Result<(), eframe::Error> {
         tracing_subscriber::fmt()
             .with_env_filter(
                 tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-                    "info,SteamCloudFileManager=debug,ureq=warn,rustls=warn,tungstenite=warn".into()
+                    "info,SteamCloudFileManager=debug,steam_cloud_engine=debug,ureq=warn,rustls=warn,tungstenite=warn".into()
                 }),
             )
             .with_target(true)

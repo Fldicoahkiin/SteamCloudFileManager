@@ -1707,3 +1707,37 @@ pub fn theme_dark() -> &'static str {
 pub fn theme_system() -> &'static str {
     "System"
 }
+
+// ========== File operation failure reasons ==========
+
+pub fn failure_delete_refused() -> &'static str {
+    "Steam refused to delete it: the file does not exist, or it is an Auto-Cloud file the API cannot delete"
+}
+
+pub fn failure_forget_refused() -> &'static str {
+    "Steam refused to forget it: the file does not exist, or it is an Auto-Cloud file the API cannot forget"
+}
+
+pub fn failure_steam(error: &str) -> String {
+    format!("Steam error: {}", error)
+}
+
+pub fn failure_remove_local(error: &str) -> String {
+    format!("failed to delete the local file: {}", error)
+}
+
+pub fn failure_read_local(error: &str) -> String {
+    format!("failed to read the local file: {}", error)
+}
+
+pub fn failure_write_cloud(error: &str) -> String {
+    format!("failed to write to the cloud: {}", error)
+}
+
+pub fn failure_local_missing() -> &'static str {
+    "the local file does not exist"
+}
+
+pub fn failure_unresolved_path() -> &'static str {
+    "the local path could not be resolved"
+}

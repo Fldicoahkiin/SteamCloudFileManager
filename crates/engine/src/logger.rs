@@ -143,7 +143,7 @@ pub fn init_logger() -> Result<()> {
 
     // 环境过滤器
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        "info,SteamCloudFileManager=debug,ureq=warn,rustls=warn,tungstenite=warn".into()
+        "info,SteamCloudFileManager=debug,steam_cloud_engine=debug,ureq=warn,rustls=warn,tungstenite=warn".into()
     });
 
     // 控制台输出层

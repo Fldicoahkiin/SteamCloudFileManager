@@ -1,5 +1,6 @@
 use crate::i18n::I18n;
 use crate::icons;
+use crate::remote_storage::RemoteStorage;
 use crate::steam_worker::SteamWorkerManager;
 use crate::symlink_manager::{LinkDirection, LinkStatus, SymlinkConfig, SymlinkManager};
 use egui::RichText;
@@ -390,7 +391,7 @@ impl SymlinkDialog {
 
                                 ui.horizontal(|ui| {
                                     // 状态图标，hover 显示状态描述
-                                    ui.label(RichText::new(status.icon()))
+                                    ui.label(RichText::new(link_status_icon(status)))
                                         .on_hover_text(status.description());
 
                                     // 方向图标，hover 显示方向描述
@@ -623,5 +624,14 @@ impl SymlinkDialog {
         self.execute_pending(pending, i18n);
 
         action
+    }
+}
+
+fn link_status_icon(status: &LinkStatus) -> &'static str {
+    match status {
+        LinkStatus::Valid => icons::CHECK,
+        LinkStatus::Broken => icons::WARNING,
+        LinkStatus::NotExists => icons::CLOSE,
+        LinkStatus::Conflict => icons::ERROR,
     }
 }

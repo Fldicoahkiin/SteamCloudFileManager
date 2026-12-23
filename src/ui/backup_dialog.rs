@@ -1,8 +1,8 @@
 use crate::backup::{BackupProgress, BackupResult};
+use crate::cloud_file::CloudFile;
 use crate::file_manager::format_size;
 use crate::i18n::I18n;
 use crate::icons;
-use crate::steam_api::CloudFile;
 use egui::RichText;
 
 #[derive(Debug, Clone, Copy, PartialEq)]

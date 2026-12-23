@@ -1,3 +1,4 @@
+use crate::remote_storage::RemoteStorage;
 use crate::steam_worker::SteamWorkerManager;
 use crate::vdf_parser::VdfParser;
 use eframe::egui;
@@ -25,14 +26,14 @@ pub struct SteamCloudApp {
 
 impl Default for SteamCloudApp {
     fn default() -> Self {
-        let steam_manager = Arc::new(Mutex::new(SteamWorkerManager::new()));
+        let steam_manager = Arc::new(Mutex::new(SteamWorkerManager::new(worker_program())));
         let vdf_parser = VdfParser::new().ok();
         let handlers =
             crate::app_handlers::AppHandlers::new(steam_manager.clone(), vdf_parser.clone());
 
         Self {
             steam_manager,
-            update_manager: crate::update::UpdateManager::new(),
+            update_manager: crate::update::UpdateManager::new(crate::version::version()),
             handlers,
             connection: Default::default(),
             file_list: Default::default(),
@@ -956,7 +957,7 @@ impl eframe::App for SteamCloudApp {
 
         // 删除和移出云端：执行前确认
         if let Some(removal) = self.dialogs.pending_removal {
-            let files: Vec<&crate::steam_api::CloudFile> = self
+            let files: Vec<&crate::cloud_file::CloudFile> = self
                 .file_list
                 .selected_files
                 .iter()
@@ -1148,4 +1149,12 @@ impl eframe::App for SteamCloudApp {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(100));
     }
+}
+
+// Steam Worker 是带 --steam-worker 参数的本程序
+fn worker_program() -> std::path::PathBuf {
+    std::env::current_exe().unwrap_or_else(|e| {
+        tracing::error!("无法获取程序路径，Steam Worker 将无法启动: {}", e);
+        std::path::PathBuf::new()
+    })
 }
