@@ -22,6 +22,8 @@ enabled = true
 auto_open_cloud_page = true
 # 实验功能：允许把 UFS 配置注入 Steam 的 appinfo.vdf（会修改 Steam 的本地文件），默认关闭
 ufs_injection_enabled = false
+# 实验功能：通过正在运行的 Steam 客户端，从云端删除文件（每次先备份），默认关闭
+cloud_delete_enabled = false
 
 # 软链接配置
 # [[symlinks]]

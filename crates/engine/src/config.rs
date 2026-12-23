@@ -155,6 +155,9 @@ pub struct SteamConfig {
     // 实验功能：允许把 UFS 配置注入 appinfo.vdf，默认关闭
     #[serde(default)]
     pub ufs_injection_enabled: bool,
+    // 实验功能：借用 Steam 客户端的连接，从云端删除文件，默认关闭
+    #[serde(default)]
+    pub cloud_delete_enabled: bool,
 }
 
 fn default_auto_open_cloud_page() -> bool {
@@ -166,6 +169,7 @@ impl Default for SteamConfig {
         Self {
             auto_open_cloud_page: default_auto_open_cloud_page(),
             ufs_injection_enabled: false,
+            cloud_delete_enabled: false,
         }
     }
 }
