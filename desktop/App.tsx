@@ -1,9 +1,9 @@
 import { mount } from "nsh";
 import { Window } from "nsh/desktop";
-import { LibraryScreen } from "./src/LibraryScreen";
+import { Shell } from "./src/Shell";
 
 mount(() => (
   <Window id="main">
-    <LibraryScreen />
+    <Shell />
   </Window>
 ));

@@ -1,65 +1,587 @@
 _version: 2
 
+listSeparator:
+  en: ", "
+  zh: "，"
+experimental:
+  en: "Experimental"
+  zh: "实验功能"
+sidebar.resize:
+  en: "Resize the game list"
+  zh: "调整游戏列表宽度"
 search.placeholder:
-  en: Search games or App ID
-  zh: 搜索游戏或 App ID
+  en: "Search games or App ID"
+  zh: "搜索游戏或 App ID"
 games.loading:
-  en: Reading your Steam library…
-  zh: 正在读取 Steam 游戏库…
+  en: "Reading your Steam library…"
+  zh: "正在读取 Steam 游戏库…"
+games.refresh:
+  en: "Refresh games"
+  zh: "刷新游戏列表"
+games.failed:
+  en: "Could not read your Steam library"
+  zh: "读不到 Steam 游戏库"
 games.empty:
-  en: No games with cloud saves found
-  zh: 未发现云存档的游戏
+  en: "No games with cloud saves found"
+  zh: "没有找到有云存档的游戏"
 games.noMatch:
-  en: No matching games
-  zh: 没有匹配的游戏
+  en: "No matching games"
+  zh: "没有匹配的游戏"
 games.select:
-  en: Select a game to see its cloud files
-  zh: 选择一个游戏，查看它的云文件
+  en: "Select a game to see its cloud files"
+  zh: "选择一个游戏，查看它的云文件"
+games.selectText:
+  en: "Press %{key} to find a game or run an action."
+  zh: "按 %{key} 可以快速找游戏或执行操作。"
 game.summary:
   en: "%{count} files · %{size}"
   zh: "%{count} 个文件 · %{size}"
-game.summaryOne:
+game.summary.one:
   en: "1 file · %{size}"
   zh: "1 个文件 · %{size}"
 game.installed:
-  en: Installed
-  zh: 已安装
+  en: "Installed"
+  zh: "已安装"
 game.notInstalled:
-  en: Not Installed
-  zh: 未安装
+  en: "Not installed"
+  zh: "未安装"
+game.sections:
+  en: "Sections of this game"
+  zh: "游戏的内容"
+section.files:
+  en: "Files"
+  zh: "文件"
+section.syncs:
+  en: "Sync history"
+  zh: "同步记录"
+section.backups:
+  en: "Backups"
+  zh: "备份"
 files.loading:
-  en: Loading files…
-  zh: 正在加载文件列表…
+  en: "Loading files…"
+  zh: "正在加载文件列表…"
+files.failed:
+  en: "Could not load the files"
+  zh: "读不到文件列表"
 files.empty:
-  en: No cloud files found
-  zh: 没有找到云文件
-files.search:
-  en: Search files or folders
-  zh: 搜索文件或文件夹
+  en: "No cloud files found"
+  zh: "没有找到云文件"
 files.noMatch:
-  en: No matching files
-  zh: 没有匹配的文件
+  en: "No matching files"
+  zh: "没有匹配的文件"
+files.search:
+  en: "Search files or folders"
+  zh: "搜索文件或文件夹"
+files.refresh:
+  en: "Refresh files"
+  zh: "刷新文件列表"
+files.table:
+  en: "Cloud files"
+  zh: "云文件"
+files.check:
+  en: "Select %{name}"
+  zh: "选中 %{name}"
+files.checkAll:
+  en: "Select all files shown"
+  zh: "选中列出的全部文件"
+files.checked:
+  en: "%{count} files · %{size}"
+  zh: "%{count} 个文件 · %{size}"
 file.name:
-  en: File Name
-  zh: 文件名
+  en: "Name"
+  zh: "文件名"
 file.folder:
-  en: Folder
-  zh: 文件夹
-file.root:
-  en: Root
-  zh: Root
+  en: "Folder"
+  zh: "文件夹"
 file.size:
-  en: Size
-  zh: 大小
+  en: "Size"
+  zh: "大小"
 file.modified:
-  en: Modified
-  zh: 修改时间
-file.local:
-  en: Local
-  zh: 本地
-file.cloud:
-  en: Cloud
-  zh: 云端
+  en: "Modified"
+  zh: "修改时间"
+file.status:
+  en: "Status"
+  zh: "状态"
 file.noLocalPath:
-  en: No local path on this computer
-  zh: 这台电脑上没有对应的本地路径
+  en: "This root has no location on this computer"
+  zh: "这个 Root 在这台电脑上没有对应位置"
+side.cloud:
+  en: "Cloud"
+  zh: "云端"
+side.local:
+  en: "Local"
+  zh: "本地"
+side.backup:
+  en: "Backup"
+  zh: "备份"
+status.synced:
+  en: "Synced"
+  zh: "已同步"
+status.localNewer:
+  en: "Local newer"
+  zh: "本地较新"
+status.cloudNewer:
+  en: "Cloud newer"
+  zh: "云端较新"
+status.different:
+  en: "Different"
+  zh: "内容不同"
+status.cloudOnly:
+  en: "Cloud only"
+  zh: "仅云端"
+status.localOnly:
+  en: "Local only"
+  zh: "仅本地"
+status.recordOnly:
+  en: "Record only"
+  zh: "仅有记录"
+statusMeaning.synced:
+  en: "The cloud and this computer hold the same content."
+  zh: "云端和本地的内容完全一样。"
+statusMeaning.localNewer:
+  en: "This computer has a newer version that is not in the cloud yet."
+  zh: "本地的版本更新，还没有上传到云端。"
+statusMeaning.cloudNewer:
+  en: "The cloud has a newer version. Steam downloads it before the game starts."
+  zh: "云端的版本更新，Steam 会在启动游戏前下载。"
+statusMeaning.different:
+  en: "The two contents differ, and the times do not tell which is newer."
+  zh: "两边内容不同，从时间上看不出哪边更新。"
+statusMeaning.cloudOnly:
+  en: "The file is in the cloud but not on this computer."
+  zh: "文件在云端，这台电脑上没有。"
+statusMeaning.localOnly:
+  en: "The file is on this computer but not in the cloud."
+  zh: "文件在这台电脑上，云端没有。"
+statusMeaning.recordOnly:
+  en: "Steam's local record lists the file, but its content was found on neither side."
+  zh: "Steam 的本地记录里有这个文件，但两边都没有找到内容。"
+source.live:
+  en: "Cloud files read from Steam's servers"
+  zh: "云端内容来自 Steam 服务器"
+source.recorded:
+  en: "Showing Steam's record of its last sync"
+  zh: "显示的是 Steam 上次同步时的记录"
+source.connect:
+  en: "Get live data"
+  zh: "获取实时内容"
+inspector.resize:
+  en: "Resize the details"
+  zh: "调整详情宽度"
+inspector.notInCloud:
+  en: "Not in the cloud"
+  zh: "云端没有"
+inspector.notOnDisk:
+  en: "Not on this computer"
+  zh: "本地没有"
+inspector.history:
+  en: "History"
+  zh: "经历"
+inspector.noHistory:
+  en: "Nothing recorded in Steam's log"
+  zh: "Steam 的日志里没有记录"
+inspector.technical:
+  en: "Technical details"
+  zh: "技术细节"
+inspector.cloudName:
+  en: "Cloud name"
+  zh: "云端名称"
+inspector.path:
+  en: "Path"
+  zh: "路径"
+fileMoment.backup:
+  en: "Backed up"
+  zh: "已备份"
+fileMoment.cloudDelete:
+  en: "Deleted from the cloud with this app"
+  zh: "用本程序从云端删除"
+syncAction.uploaded:
+  en: "Uploaded"
+  zh: "上传"
+syncAction.downloaded:
+  en: "Downloaded"
+  zh: "下载"
+syncAction.deletedInCloud:
+  en: "Deleted in the cloud"
+  zh: "从云端删除"
+syncAction.deletedLocally:
+  en: "Deleted locally"
+  zh: "删除本地文件"
+syncAction.forgotten:
+  en: "Removed from the cloud"
+  zh: "移出云端"
+syncCount.uploaded:
+  en: "Uploaded %{count} files"
+  zh: "上传 %{count} 个文件"
+syncCount.downloaded:
+  en: "Downloaded %{count} files"
+  zh: "下载 %{count} 个文件"
+syncCount.deletedInCloud:
+  en: "Deleted %{count} files in the cloud"
+  zh: "从云端删除 %{count} 个文件"
+syncCount.deletedLocally:
+  en: "Deleted %{count} files locally"
+  zh: "删除 %{count} 个本地文件"
+syncCount.forgotten:
+  en: "Removed %{count} files from the cloud"
+  zh: "%{count} 个文件移出云端"
+sync.source:
+  en: "What Steam did, read from cloud_log.txt"
+  zh: "Steam 做过的同步，来自 cloud_log.txt"
+sync.showRoutine:
+  en: "Show %{count} without changes"
+  zh: "显示 %{count} 次没有改动的同步"
+sync.loading:
+  en: "Reading Steam's log…"
+  zh: "正在读取 Steam 日志…"
+sync.unreadable:
+  en: "Could not read Steam's log"
+  zh: "读不到 Steam 日志"
+sync.empty:
+  en: "No syncs in Steam's log"
+  zh: "Steam 日志里没有这个游戏的同步"
+sync.unchanged:
+  en: "The last %{count} syncs changed no files"
+  zh: "最近 %{count} 次同步都没有改动文件"
+sync.emptyText:
+  en: "Steam keeps only recent entries in this log."
+  zh: "这份日志里只保留最近的记录。"
+sync.synced:
+  en: "Already the same on both sides"
+  zh: "两边已经一致"
+sync.checked:
+  en: "Compared the two sides"
+  zh: "只比较了两边"
+sync.unfinished:
+  en: "The log ends before this sync does"
+  zh: "日志里没有写到这次同步结束"
+sync.failed:
+  en: "Sync failed"
+  zh: "同步失败"
+sync.conflict:
+  en: "Sync stopped by a conflict"
+  zh: "发生冲突，同步停止"
+sync.log:
+  en: "Log lines"
+  zh: "日志原文"
+backups.loading:
+  en: "Reading backups…"
+  zh: "正在读取备份…"
+backups.failed:
+  en: "Could not read the backups"
+  zh: "读不到备份"
+backups.empty:
+  en: "No backups yet"
+  zh: "还没有备份"
+backups.emptyText:
+  en: "A backup copies this game's cloud files to this computer and checks each one."
+  zh: "备份会把这个游戏的云文件存到这台电脑上，并逐个核对内容。"
+backupReason.manual:
+  en: "Made by you"
+  zh: "手动备份"
+backupReason.beforeDelete:
+  en: "Before deleting"
+  zh: "删除前自动备份"
+activity.title:
+  en: "Activity"
+  zh: "操作记录"
+activity.empty:
+  en: "Nothing here yet"
+  zh: "还没有操作"
+activity.emptyText:
+  en: "Backups and deletions show up here, step by step, and stay after they finish."
+  zh: "备份和删除会显示在这里，能看到每一步，结束后也会保留。"
+step.check:
+  en: "Check the files"
+  zh: "核对文件"
+step.backup:
+  en: "Back up and compare SHA-1"
+  zh: "备份并核对 SHA-1"
+step.beginBatch:
+  en: "Announce the change to Steam"
+  zh: "向 Steam 登记这批改动"
+step.delete:
+  en: "Delete from the cloud"
+  zh: "从云端删除"
+step.completeBatch:
+  en: "Close the change"
+  zh: "结束这批改动"
+step.verify:
+  en: "List the cloud again to confirm"
+  zh: "重新列出云端文件，确认结果"
+step.requests:
+  en: "%{count} requests"
+  zh: "%{count} 次请求"
+call.failed:
+  en: "Failed"
+  zh: "失败"
+outcome.backup.running:
+  en: "Backing up…"
+  zh: "正在备份…"
+outcome.backup.done:
+  en: "Backed up %{count} files"
+  zh: "已备份 %{count} 个文件"
+outcome.backup.partial:
+  en: "Backed up %{count} of %{total} files"
+  zh: "备份了 %{total} 个文件中的 %{count} 个"
+outcome.backup.failed:
+  en: "The backup failed. Nothing was changed."
+  zh: "备份失败，没有改动任何文件"
+outcome.backup.cancelled:
+  en: "Backup stopped"
+  zh: "备份已停止"
+outcome.backup.interrupted:
+  en: "The app quit during this backup"
+  zh: "备份过程中程序退出了"
+outcome.cloudDelete.running:
+  en: "Deleting from Steam Cloud…"
+  zh: "正在从 Steam 云端删除…"
+outcome.cloudDelete.done:
+  en: "Deleted %{count} files from Steam Cloud. The cloud was checked again."
+  zh: "已从 Steam 云端删除 %{count} 个文件，并重新核对过云端"
+outcome.cloudDelete.partial:
+  en: "Deleted %{count} of %{total} files from Steam Cloud"
+  zh: "从 Steam 云端删除了 %{total} 个文件中的 %{count} 个"
+outcome.cloudDelete.failed:
+  en: "Steam did not delete the files. They are still in the cloud."
+  zh: "Steam 没有删除，文件仍在云端"
+outcome.cloudDelete.cancelled:
+  en: "Stopped before anything was deleted"
+  zh: "已停止，没有删除任何文件"
+outcome.cloudDelete.interrupted:
+  en: "The app quit during this deletion. Refresh the file list to see what is left."
+  zh: "删除过程中程序退出了，请刷新文件列表查看还剩什么"
+outcome.cloudDelete.failedAt.check:
+  en: "The files changed or could not be read. Nothing was deleted."
+  zh: "文件有变化或读不到，没有删除任何文件"
+outcome.cloudDelete.failedAt.backup:
+  en: "The backup did not succeed, so nothing was deleted."
+  zh: "备份没有成功，所以没有删除任何文件"
+outcome.cloudDelete.failedAt.beginBatch:
+  en: "Steam did not accept the change. Nothing was deleted."
+  zh: "Steam 没有接受这批改动，没有删除任何文件"
+outcome.cloudDelete.failedAt.verify:
+  en: "The requests were sent, but the result could not be confirmed. Refresh the file list to check."
+  zh: "删除请求已发出，但没能确认结果，请刷新文件列表查看"
+delete.title:
+  en: "Delete %{count} files from Steam Cloud"
+  zh: "从 Steam 云端删除 %{count} 个文件"
+delete.cloudEffect:
+  en: "Deletes %{count} files (%{size}). No computer can download them afterwards."
+  zh: "删除 %{count} 个文件（%{size}），之后任何电脑都下载不到。"
+delete.localEffect:
+  en: "Not touched now. At its next sync Steam may delete the same files on this and your other computers."
+  zh: "现在不改动。下次同步时，Steam 可能会把这台和其他电脑上的同名文件也删掉。"
+delete.backupEffect:
+  en: "First saves every file to %{path} and compares its SHA-1. If one fails, nothing is deleted."
+  zh: "先把每个文件存到 %{path} 并核对 SHA-1。有一个不成功，就一个都不删。"
+delete.how:
+  en: "Requests this sends"
+  zh: "会发送哪些请求"
+delete.howText:
+  en: "They go through your running Steam client. Your sign-in never leaves Steam."
+  zh: "请求由正在运行的 Steam 客户端转发，登录信息不会离开 Steam。"
+delete.verified:
+  en: "Tested with test files on macOS. Not yet tested with App 7 and 241100, or on Windows and Linux."
+  zh: "在 macOS 上用测试文件验证过；App 7、241100，以及 Windows 和 Linux 上还没有验证。"
+delete.confirm:
+  en: "Back Up and Delete"
+  zh: "备份并删除"
+steam.checking:
+  en: "Checking…"
+  zh: "正在检查…"
+steam.notFound:
+  en: "Steam not found"
+  zh: "没有找到 Steam"
+steam.notRunning:
+  en: "Steam is not running"
+  zh: "Steam 没有运行"
+steam.live:
+  en: "Live cloud data"
+  zh: "云端内容实时"
+steam.recorded:
+  en: "Last sync only"
+  zh: "只有上次同步的记录"
+setup.title:
+  en: "Steam connection"
+  zh: "Steam 连接"
+setup.text:
+  en: "With all three in place, the app shows what is in the cloud right now, and can download and delete it."
+  zh: "三项都满足后，可以看到云端现在的内容，也能下载和删除。"
+setup.found:
+  en: "Steam is installed"
+  zh: "已安装 Steam"
+setup.foundHelp:
+  en: "Install Steam and sign in once, then come back."
+  zh: "请先安装 Steam 并登录一次。"
+setup.running:
+  en: "Steam is running"
+  zh: "Steam 正在运行"
+setup.runningHelp:
+  en: "The app uses the account signed in there."
+  zh: "使用其中已登录的账号，不需要再登录。"
+setup.debug:
+  en: "Steam runs in debug mode"
+  zh: "Steam 以调试模式运行"
+setup.debugHelp:
+  en: "It opens port 8080 for programs on this computer until Steam restarts normally."
+  zh: "会为这台电脑上的程序打开 8080 端口，直到 Steam 正常重启。"
+setup.restartEffect:
+  en: "Steam will close and open again. Running games and downloads are interrupted."
+  zh: "Steam 会关闭再重新打开，正在运行的游戏和下载会中断。"
+setup.startEffect:
+  en: "Steam will start in debug mode."
+  zh: "会以调试模式启动 Steam。"
+setup.restart:
+  en: "Restart Steam"
+  zh: "重启 Steam"
+setup.start:
+  en: "Start Steam"
+  zh: "启动 Steam"
+setup.later:
+  en: "Later"
+  zh: "稍后"
+settings.title:
+  en: "Settings"
+  zh: "设置"
+settings.theme:
+  en: "Appearance"
+  zh: "外观"
+settings.language:
+  en: "Language"
+  zh: "语言"
+settings.system:
+  en: "System"
+  zh: "跟随系统"
+settings.light:
+  en: "Light"
+  zh: "浅色"
+settings.dark:
+  en: "Dark"
+  zh: "深色"
+settings.backups:
+  en: "Backups"
+  zh: "备份位置"
+settings.logs:
+  en: "Logs"
+  zh: "日志"
+settings.cloudDelete:
+  en: "Delete files from Steam Cloud"
+  zh: "从 Steam 云端删除文件"
+settings.cloudDeleteText:
+  en: "Works for files that games do not let you delete, such as Steam Input layouts. Always makes a backup first."
+  zh: "可以删除游戏里删不掉的文件，例如 Steam 输入的手柄配置。每次都会先备份。"
+commands.title:
+  en: "Commands"
+  zh: "命令"
+commands.open:
+  en: "Find anything (%{key})"
+  zh: "快速查找（%{key}）"
+commands.placeholder:
+  en: "Find a game or an action"
+  zh: "找游戏，或执行操作"
+commands.empty:
+  en: "Nothing found"
+  zh: "没有找到"
+commands.actions:
+  en: "Actions"
+  zh: "操作"
+commands.games:
+  en: "Games"
+  zh: "游戏"
+commands.backup:
+  en: "Back up %{name}"
+  zh: "备份 %{name}"
+action.cancel:
+  en: "Cancel"
+  zh: "取消"
+action.close:
+  en: "Close"
+  zh: "关闭"
+action.done:
+  en: "Done"
+  zh: "完成"
+action.stop:
+  en: "Stop"
+  zh: "停止"
+action.background:
+  en: "Continue in Background"
+  zh: "在后台继续"
+action.retry:
+  en: "Try Again"
+  zh: "重试"
+action.open:
+  en: "Open"
+  zh: "打开"
+action.details:
+  en: "Details"
+  zh: "详情"
+action.copy:
+  en: "Copy"
+  zh: "复制"
+action.copyReport:
+  en: "Copy Report"
+  zh: "复制诊断信息"
+action.reveal:
+  en: "Show in Folder"
+  zh: "在文件夹中显示"
+action.showBackup:
+  en: "Show Backup"
+  zh: "查看备份"
+action.uncheck:
+  en: "Clear Selection"
+  zh: "取消选择"
+action.backup:
+  en: "Back Up"
+  zh: "备份"
+action.backupAll:
+  en: "Back Up All"
+  zh: "备份全部"
+action.deleteFromCloud:
+  en: "Delete from Cloud…"
+  zh: "从云端删除…"
+files.selected:
+  en: "%{count} files selected · %{size}"
+  zh: "已选 %{count} 个文件 · %{size}"
+files.selected.one:
+  en: "1 file selected · %{size}"
+  zh: "已选 1 个文件 · %{size}"
+game.count:
+  en: "%{count} files"
+  zh: "%{count} 个文件"
+game.count.one:
+  en: "1 file"
+  zh: "1 个文件"
+files.checked.one:
+  en: "1 file · %{size}"
+  zh: "1 个文件 · %{size}"
+syncCount.uploaded.one:
+  en: "Uploaded 1 file"
+  zh: "上传 1 个文件"
+syncCount.downloaded.one:
+  en: "Downloaded 1 file"
+  zh: "下载 1 个文件"
+syncCount.deletedInCloud.one:
+  en: "Deleted 1 file in the cloud"
+  zh: "从云端删除 1 个文件"
+syncCount.deletedLocally.one:
+  en: "Deleted 1 file locally"
+  zh: "删除 1 个本地文件"
+syncCount.forgotten.one:
+  en: "Removed 1 file from the cloud"
+  zh: "1 个文件移出云端"
+step.requests.one:
+  en: "1 request"
+  zh: "1 次请求"
+outcome.backup.done.one:
+  en: "Backed up 1 file"
+  zh: "已备份 1 个文件"
+outcome.cloudDelete.done.one:
+  en: "Deleted 1 file from Steam Cloud. The cloud was checked again."
+  zh: "已从 Steam 云端删除 1 个文件，并重新核对过云端"
+delete.title.one:
+  en: "Delete 1 file from Steam Cloud"
+  zh: "从 Steam 云端删除 1 个文件"
+delete.cloudEffect.one:
+  en: "Deletes 1 file (%{size}). No computer can download it afterwards."
+  zh: "删除 1 个文件（%{size}），之后任何电脑都下载不到。"

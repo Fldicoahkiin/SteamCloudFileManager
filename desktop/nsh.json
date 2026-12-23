@@ -5,12 +5,27 @@
 	"build": 1,
 	"nsh": ">=0.10, <0.11",
 	"icon": "../assets/steam_cloud-macOS-Default-1024x1024@1x.png",
+	"theme": "theme.json",
 	"window": {
 		"title": "Steam Cloud File Manager",
-		"defaultSize": { "width": 1200, "height": 800 },
-		"minSize": { "width": 800, "height": 600 }
+		"defaultSize": {
+			"width": 1200,
+			"height": 800
+		},
+		"minSize": {
+			"width": 980,
+			"height": 600
+		},
+		"restoreBounds": true,
+		"titleBar": {
+			"style": "hidden",
+			"height": 48
+		},
+		"backdrop": "sidebar"
 	},
 	"dependencies": {
-		"engine-bridge": { "path": "ext/engine-bridge" }
+		"engine-bridge": {
+			"path": "ext/engine-bridge"
+		}
 	}
 }

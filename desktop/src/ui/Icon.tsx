@@ -1,0 +1,76 @@
+import { Image, token } from "nsh";
+import activity from "./icons/activity.svg";
+import archive from "./icons/archive.svg";
+import arrowDown from "./icons/arrow-down.svg";
+import arrowUp from "./icons/arrow-up.svg";
+import check from "./icons/check.svg";
+import chevronDown from "./icons/chevron-down.svg";
+import chevronRight from "./icons/chevron-right.svg";
+import circleAlert from "./icons/circle-alert.svg";
+import circleCheck from "./icons/circle-check.svg";
+import circleDashed from "./icons/circle-dashed.svg";
+import circleSlash from "./icons/circle-slash.svg";
+import circleX from "./icons/circle-x.svg";
+import clock from "./icons/clock.svg";
+import cloud from "./icons/cloud.svg";
+import cloudOff from "./icons/cloud-off.svg";
+import copy from "./icons/copy.svg";
+import equal from "./icons/equal.svg";
+import file from "./icons/file.svg";
+import flaskConical from "./icons/flask-conical.svg";
+import folderOpen from "./icons/folder-open.svg";
+import hardDrive from "./icons/hard-drive.svg";
+import loaderCircle from "./icons/loader-circle.svg";
+import minus from "./icons/minus.svg";
+import refreshCw from "./icons/refresh-cw.svg";
+import search from "./icons/search.svg";
+import settings from "./icons/settings.svg";
+import trash2 from "./icons/trash-2.svg";
+import triangleAlert from "./icons/triangle-alert.svg";
+import x from "./icons/x.svg";
+
+const icons = {
+  activity: activity,
+  archive: archive,
+  "arrow-down": arrowDown,
+  "arrow-up": arrowUp,
+  check: check,
+  "chevron-down": chevronDown,
+  "chevron-right": chevronRight,
+  "circle-alert": circleAlert,
+  "circle-check": circleCheck,
+  "circle-dashed": circleDashed,
+  "circle-slash": circleSlash,
+  "circle-x": circleX,
+  clock: clock,
+  cloud: cloud,
+  "cloud-off": cloudOff,
+  copy: copy,
+  equal: equal,
+  file: file,
+  "flask-conical": flaskConical,
+  "folder-open": folderOpen,
+  "hard-drive": hardDrive,
+  "loader-circle": loaderCircle,
+  minus: minus,
+  "refresh-cw": refreshCw,
+  search: search,
+  settings: settings,
+  "trash-2": trash2,
+  "triangle-alert": triangleAlert,
+  x: x,
+};
+
+export type IconName = keyof typeof icons;
+export type Tone = "foreground" | "muted-foreground" | "primary-foreground" | "destructive" | "synced" | "local" | "cloud";
+
+/** A Lucide icon in one of the theme's colors. */
+export function Icon(props: { name: IconName; tone?: Tone; size?: number; spin?: boolean }) {
+  return (
+    <Image
+      src={icons[props.name]}
+      class={props.spin ? "animate-spin" : ""}
+      style={{ width: props.size ?? 16, height: props.size ?? 16, tintColor: token(props.tone ?? "foreground") }}
+    />
+  );
+}

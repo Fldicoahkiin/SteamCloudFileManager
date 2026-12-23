@@ -1,0 +1,132 @@
+import { List, Text, View, computed, resource, signal } from "nsh";
+import { Collapsible } from "nsh/base";
+import { t } from "nsh/i18n";
+import { History, type SyncAction, type SyncSession } from "engine-bridge";
+import { Disclosure, DisclosureRow } from "../ui/Disclosure";
+import { Icon, type IconName, type Tone } from "../ui/Icon";
+import { Empty, Loading, Switch } from "../ui/controls";
+import { counted } from "../ui/counted";
+import { formatClock, formatDuration, formatTime } from "../ui/format";
+
+const actions: SyncAction[] = ["uploaded", "downloaded", "deletedInCloud", "deletedLocally", "forgotten"];
+
+function isRoutine(session: SyncSession): boolean {
+  return session.events.length === 0 && (session.outcome === "synced" || session.outcome === "checked");
+}
+
+function headline(session: SyncSession): string {
+  if (session.conflict) return t("sync.conflict");
+  if (session.outcome === "failed") return t("sync.failed");
+  const parts = actions
+    .map((action) => ({ action, count: session.events.filter((event) => event.action === action).length }))
+    .filter(({ count }) => count > 0)
+    .map(({ action, count }) => counted(`syncCount.${action}`, count));
+  if (parts.length > 0) return parts.join(t("listSeparator"));
+  return t(`sync.${session.outcome}`);
+}
+
+function look(session: SyncSession): { name: IconName; tone: Tone } {
+  if (session.outcome === "failed") return { name: "circle-x", tone: "destructive" };
+  if (session.events.some((event) => event.action === "deletedLocally" || event.action === "deletedInCloud")) {
+    return { name: "trash-2", tone: "destructive" };
+  }
+  if (session.events.some((event) => event.action === "uploaded")) return { name: "arrow-up", tone: "local" };
+  if (session.events.some((event) => event.action === "downloaded")) return { name: "arrow-down", tone: "cloud" };
+  if (session.outcome === "unfinished") return { name: "circle-dashed", tone: "muted-foreground" };
+  return { name: "check", tone: "muted-foreground" };
+}
+
+/** What Steam itself did with this game's files, read from its log. */
+export function SyncHistory(props: { appId: number }) {
+  const sessions = resource(
+    () => props.appId,
+    (appId) => History.syncs(appId),
+  );
+  const showsRoutine = signal(false);
+  const visible = computed(() => (sessions() ?? []).filter((session) => showsRoutine() || !isRoutine(session)));
+  const hidden = computed(() => (sessions() ?? []).filter(isRoutine).length);
+  return (
+    <View class="flex-1 pt-3">
+      <View class="flex-row items-center gap-3 border-b border-border px-4 pb-3">
+        <Text class="flex-1 text-sm text-muted-foreground">{t("sync.source")}</Text>
+        <Text class="text-sm text-foreground">{t("sync.showRoutine", { count: hidden() })}</Text>
+        <Switch checked={showsRoutine()} label={t("sync.showRoutine", { count: hidden() })} onChange={(on) => showsRoutine.set(on)} />
+      </View>
+      {sessions.error() ? (
+        <Empty icon="circle-alert" title={t("sync.unreadable")} text={String(sessions.error())} />
+      ) : !sessions() ? (
+        <Loading text={t("sync.loading")} />
+      ) : visible().length === 0 ? (
+        <Empty
+          icon="clock"
+          title={sessions()!.length > 0 ? t("sync.unchanged", { count: sessions()!.length }) : t("sync.empty")}
+          text={t("sync.emptyText")}
+        />
+      ) : (
+        <List each={visible()} estimatedItemSize={60} class="flex-1">
+          {(session) => <SessionRow session={session()} />}
+        </List>
+      )}
+    </View>
+  );
+}
+
+function SessionRow(props: { session: SyncSession }) {
+  const open = signal(false);
+  return (
+    <View class="border-b border-border p-1">
+      <Collapsible open={open()} reveal content={<SessionDetails session={props.session} />}>
+        <DisclosureRow open={open()} onChange={(next) => open.set(next)} class="gap-3 px-3 py-2">
+          <Icon {...look(props.session)} />
+          <View class="flex-1 gap-0.5">
+            <Text class="text-sm text-foreground">{headline(props.session)}</Text>
+            <Text class="text-xs text-muted-foreground">{formatTime(props.session.startedAt)}</Text>
+          </View>
+          <Text class="font-mono text-xs text-muted-foreground">
+            {formatDuration(props.session.finishedAt - props.session.startedAt)}
+          </Text>
+        </DisclosureRow>
+      </Collapsible>
+    </View>
+  );
+}
+
+function SessionDetails(props: { session: SyncSession }) {
+  const facts = () =>
+    [
+      `trigger = ${props.session.trigger}`,
+      props.session.fromChange != null
+        ? `change = ${props.session.fromChange} → ${props.session.toChange ?? "?"}${props.session.mode ? ` (${props.session.mode})` : ""}`
+        : null,
+      props.session.batchId ? `batch_id = ${props.session.batchId}` : null,
+    ].filter((fact) => fact !== null);
+  const showsLog = signal(false);
+  return (
+    <View class="gap-3 pb-3 pl-10 pr-3 pt-2">
+      {props.session.events.map((event) => (
+        <View class="flex-row gap-3">
+          <Text class="w-28 text-xs text-muted-foreground">{t(`syncAction.${event.action}`)}</Text>
+          <Text class="flex-1 select-text font-mono text-xs text-foreground">{event.file}</Text>
+        </View>
+      ))}
+      <View class="gap-1 rounded-(--radius) bg-muted px-3 py-2">
+        {facts().map((fact) => (
+          <Text class="select-text font-mono text-xs text-foreground">{fact}</Text>
+        ))}
+      </View>
+      <Collapsible
+        open={showsLog()}
+        reveal
+        content={
+          <View class="mt-2 gap-0.5 rounded-(--radius) bg-muted px-3 py-2">
+            {props.session.lines.map((line) => (
+              <Text class="select-text font-mono text-xs text-foreground">{`${formatClock(line.time)}  ${line.text}`}</Text>
+            ))}
+          </View>
+        }
+      >
+        <Disclosure open={showsLog()} onChange={(next) => showsLog.set(next)} label={t("sync.log")} />
+      </Collapsible>
+    </View>
+  );
+}

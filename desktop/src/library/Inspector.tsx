@@ -1,0 +1,155 @@
+import { Clipboard, Scroll, Text, View, resource, signal } from "nsh";
+import { Collapsible } from "nsh/base";
+import { revealPath } from "nsh/desktop";
+import { t } from "nsh/i18n";
+import { History, type CloudFile, type SyncAction, type Version } from "engine-bridge";
+import { operations } from "../state";
+import { Disclosure } from "../ui/Disclosure";
+import { Icon, type IconName, type Tone } from "../ui/Icon";
+import { Button, Field, IconButton } from "../ui/controls";
+import { baseName, folderOf, formatSize, formatTime } from "../ui/format";
+import { statusIcons } from "./status";
+
+/** Everything known about one file: what its state means, both versions, the path it maps to and what happened to it. */
+export function Inspector(props: { appId: number; file: CloudFile; onClose: () => void }) {
+  return (
+    <View class="flex-1 border-l border-border bg-background">
+      <View class="flex-row items-start gap-2 px-4 pt-3">
+        <View class="flex-1 gap-0.5 pt-1">
+          <Text role="header" class="select-text text-sm font-semibold text-foreground">{baseName(props.file.name)}</Text>
+          {folderOf(props.file.name) ? (
+            <Text class="select-text text-xs text-muted-foreground">{folderOf(props.file.name)}</Text>
+          ) : null}
+        </View>
+        <IconButton icon="x" label={t("action.close")} onPress={props.onClose} />
+      </View>
+      <Scroll class="flex-1">
+        <View class="gap-5 px-4 pb-6 pt-1">
+          <View class="gap-1">
+            <View class="flex-row items-center gap-1.5">
+              <Icon size={14} {...statusIcons[props.file.status]} />
+              <Text class="text-sm font-medium text-foreground">{t(`status.${props.file.status}`)}</Text>
+            </View>
+            <Text class="text-sm text-muted-foreground">{t(`statusMeaning.${props.file.status}`)}</Text>
+          </View>
+          <VersionBlock icon="cloud" title={t("side.cloud")} version={props.file.cloud ?? null} missing={t("inspector.notInCloud")} />
+          <VersionBlock icon="hard-drive" title={t("side.local")} version={props.file.local ?? null} missing={t("inspector.notOnDisk")} />
+          {props.file.local && props.file.localPath ? (
+            <View class="flex-row">
+              <Button icon="folder-open" label={t("action.reveal")} onPress={() => void revealPath(props.file.localPath!)} />
+            </View>
+          ) : null}
+          <FileHistory appId={props.appId} file={props.file} />
+          <Technical file={props.file} />
+        </View>
+      </Scroll>
+    </View>
+  );
+}
+
+function VersionBlock(props: { icon: IconName; title: string; version: Version | null; missing: string }) {
+  return (
+    <View class="gap-1.5">
+      <View class="flex-row items-center gap-1.5">
+        <Icon name={props.icon} size={14} tone="muted-foreground" />
+        <Text class="text-xs font-medium text-muted-foreground">{props.title}</Text>
+      </View>
+      {props.version ? (
+        <View class="gap-1">
+          <Text class="text-sm text-foreground">{`${formatSize(props.version.size)} · ${formatTime(props.version.time)}`}</Text>
+          {props.version.sha1 ? (
+            <Text class="select-text font-mono text-xs text-muted-foreground">{props.version.sha1}</Text>
+          ) : null}
+        </View>
+      ) : (
+        <Text class="text-sm text-muted-foreground">{props.missing}</Text>
+      )}
+    </View>
+  );
+}
+
+const actionIcons: Record<SyncAction, { name: IconName; tone: Tone }> = {
+  uploaded: { name: "arrow-up", tone: "local" },
+  downloaded: { name: "arrow-down", tone: "cloud" },
+  deletedInCloud: { name: "trash-2", tone: "destructive" },
+  deletedLocally: { name: "trash-2", tone: "destructive" },
+  forgotten: { name: "cloud-off", tone: "muted-foreground" },
+};
+
+interface Moment {
+  time: number;
+  text: string;
+  icon: { name: IconName; tone: Tone };
+}
+
+function FileHistory(props: { appId: number; file: CloudFile }) {
+  const syncs = resource(
+    () => props.appId,
+    (appId) => History.syncs(appId),
+  );
+  const moments = (): Moment[] => {
+    const fromSteam = (syncs() ?? [])
+      .flatMap((session) => session.events)
+      .filter((event) => event.file === props.file.name || event.file === props.file.cloudName)
+      .map((event) => ({ time: event.time, text: t(`syncAction.${event.action}`), icon: actionIcons[event.action] }));
+    const fromApp = operations()
+      .filter((operation) => operation.appId === props.appId)
+      .filter((operation) => operation.files.some((file) => file.cloudName === props.file.cloudName && file.state === "done"))
+      .map((operation) => ({
+        time: operation.id,
+        text: t(`fileMoment.${operation.kind}`),
+        icon:
+          operation.kind === "backup"
+            ? { name: "archive" as const, tone: "synced" as const }
+            : { name: "trash-2" as const, tone: "destructive" as const },
+      }));
+    return [...fromSteam, ...fromApp].sort((a, b) => b.time - a.time).slice(0, 12);
+  };
+  return (
+    <View class="gap-2">
+      <Text role="header" class="text-xs font-medium text-muted-foreground">{t("inspector.history")}</Text>
+      {moments().length === 0 ? <Text class="text-sm text-muted-foreground">{t("inspector.noHistory")}</Text> : null}
+      {moments().map((moment) => (
+        <View class="flex-row items-center gap-2">
+          <Icon size={14} {...moment.icon} />
+          <Text class="flex-1 text-sm text-foreground">{moment.text}</Text>
+          <Text class="text-xs text-muted-foreground">{formatTime(moment.time)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Technical(props: { file: CloudFile }) {
+  const open = signal(false);
+  const fields = (): [string, string][] => [
+    [t("inspector.cloudName"), props.file.cloudName],
+    ["Root", `${props.file.root} · ${props.file.rootName}`],
+    [t("inspector.path"), props.file.localPath ?? t("file.noLocalPath")],
+    ["syncstate", props.file.syncState == null ? "–" : String(props.file.syncState)],
+    ["persiststate", props.file.persistState == null ? "–" : String(props.file.persistState)],
+  ];
+  return (
+    <Collapsible
+      open={open()}
+      reveal
+      content={
+        <View class="mt-2 gap-2">
+          {fields().map(([label, value]) => (
+            <Field label={label} value={value} mono />
+          ))}
+          <View class="flex-row">
+            <Button
+              variant="ghost"
+              icon="copy"
+              label={t("action.copy")}
+              onPress={() => void Clipboard.writeText(fields().map(([label, value]) => `${label}: ${value}`).join("\n"))}
+            />
+          </View>
+        </View>
+      }
+    >
+      <Disclosure open={open()} onChange={(next) => open.set(next)} label={t("inspector.technical")} />
+    </Collapsible>
+  );
+}

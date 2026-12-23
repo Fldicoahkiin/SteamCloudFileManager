@@ -8,5 +8,6 @@ publish = false
 [workspace]
 
 [dependencies]
+anyhow = "1.0.104"
 nsh-core = "0.10.0"
 steam-cloud-engine = { path = "../../../crates/engine" }
