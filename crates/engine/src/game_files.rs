@@ -2,7 +2,9 @@
 
 use crate::cloud_service::RemoteFile;
 use crate::downloader::path_within;
-use crate::path_resolver::{RootType, SaveFileConfig, get_root_type_name, resolve_cloud_file_path};
+use crate::path_resolver::{
+    RootType, SaveFileConfig, get_root_type_name, leaves_sandbox, resolve_cloud_file_path,
+};
 use crate::vdf_parser::VdfParser;
 use anyhow::Result;
 use sha1::{Digest, Sha1};
@@ -152,6 +154,7 @@ pub fn local_path(steam: &VdfParser, app_id: u32, cloud_name: &str) -> Option<Pa
         app_id,
     )
     .ok()
+    .filter(|path| !leaves_sandbox(steam.get_steam_path(), path))
 }
 
 /// 这个名字是不是这个应用的存档：在 Steam 的记录里，或符合应用的存档规则。

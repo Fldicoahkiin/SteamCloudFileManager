@@ -510,6 +510,27 @@ fn linux_home(steam_path: &Path) -> Result<PathBuf> {
     }
 }
 
+/// Flatpak 版 Steam 里的游戏出不了沙箱，但能放一个指向外面的链接，让本程序替它读写。
+/// 路径的真实位置离开沙箱和游戏库时返回 true；其他安装方式的游戏本来就有用户的全部权限，不用查。
+pub fn leaves_sandbox(steam_path: &Path, path: &Path) -> bool {
+    let Some(home) = steam_path
+        .ancestors()
+        .find(|path| path.ends_with(FLATPAK_STEAM))
+    else {
+        return false;
+    };
+    // 文件可能还不存在，看最近的、已经存在的上级；悬空的链接也算链接
+    let real = path
+        .ancestors()
+        .find(|path| path.symlink_metadata().is_ok())
+        .and_then(|path| path.canonicalize().ok());
+    let libraries = crate::game_scanner::discover_library_steamapps(steam_path);
+    let allowed = std::iter::once(home)
+        .chain(libraries.iter().map(PathBuf::as_path))
+        .filter_map(|folder| folder.canonicalize().ok());
+    real.is_none_or(|real| !allowed.into_iter().any(|folder| real.starts_with(folder)))
+}
+
 // 用 Proton 运行的 Windows 游戏有自己的 C 盘；没用 Proton 跑过时没有
 fn proton_drive(steam_path: &Path, app_id: u32) -> Option<PathBuf> {
     crate::game_scanner::discover_library_steamapps(steam_path)
@@ -1397,5 +1418,28 @@ mod tests {
             linux_base_path(RootType::LinuxXdgDataHome, &home, None),
             Some(app.join(".local/share"))
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_flatpak_steam_is_noticed() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().join(FLATPAK_STEAM);
+        let steam = home.join(".local/share/Steam");
+        std::fs::create_dir_all(&steam).unwrap();
+        std::fs::write(folder.path().join("secret"), b"x").unwrap();
+        let link = |to: &Path, name: &str| {
+            std::os::unix::fs::symlink(to, home.join(name)).unwrap();
+        };
+        link(&folder.path().join("secret"), "file");
+        link(folder.path(), "folder");
+        link(&folder.path().join("missing"), "dangling");
+
+        for name in ["file", "folder/new.sav", "dangling"] {
+            assert!(leaves_sandbox(&steam, &home.join(name)), "{name}");
+        }
+        assert!(!leaves_sandbox(&steam, &home.join("saves/new.sav")));
+        // 不是 Flatpak 时不限制
+        assert!(!leaves_sandbox(folder.path(), &home.join("file")));
     }
 }

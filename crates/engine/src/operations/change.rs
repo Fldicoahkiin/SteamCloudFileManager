@@ -397,6 +397,14 @@ impl<S: SteamService> Runner<'_, S> {
         let (Some(path), Some(change)) = (&file.local_path, file.local) else {
             return Ok(());
         };
+        // 传输期间链接可能被换掉，动手前再看一次
+        ensure!(
+            (self.place)(self.app.id, file.name()).as_ref() == Some(path),
+            say!(
+                "文件的位置在操作期间变了，没有改动",
+                "The file's location changed meanwhile, so it was left alone"
+            )
+        );
         match change {
             LocalChange::Write(source) => {
                 let data = source.read()?;
