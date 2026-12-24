@@ -13,7 +13,7 @@ const columns = (compact: boolean): DataTableColumn[] => [
   { key: "status", title: t("file.status"), width: compact ? 124 : 130, sortable: true },
   { key: "folder", title: t("file.folder"), width: 160, grow: 1, resizable: true, sortable: true, hidden: compact },
   { key: "size", title: t("file.size"), width: 90, align: "end", sortable: true },
-  { key: "time", title: t("file.modified"), width: 180, sortable: true, hidden: compact },
+  { key: "time", title: t("file.modified"), width: 196, sortable: true, hidden: compact },
 ];
 
 const compare: Record<string, (a: CloudFile, b: CloudFile) => number> = {

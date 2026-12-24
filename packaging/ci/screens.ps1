@@ -15,14 +15,18 @@ New-Item $Out -ItemType Directory -Force | Out-Null
 $Out = Resolve-Path $Out
 
 function Start-App {
-    $script:app = Start-Process $Exe -PassThru
+    $script:app = Start-Process $Exe -PassThru -RedirectStandardError (Join-Path $Out 'app.log')
     foreach ($try in 1..40) {
         Start-Sleep -Milliseconds 500
         $app.Refresh()
         if ($app.HasExited) { throw "the app ended with code $($app.ExitCode)" }
         if ($app.MainWindowHandle -ne 0) { break }
     }
-    if ($app.MainWindowHandle -eq 0) { throw 'the app opened no window' }
+    if ($app.MainWindowHandle -eq 0) {
+        Save-Screen '0-no-window'
+        Get-Content (Join-Path $Out 'app.log') | Select-Object -First 40
+        throw 'the app opened no window'
+    }
     [Native.Mouse]::MoveWindow($app.MainWindowHandle, 0, 0, 1000, 700, $true) | Out-Null
     [Native.Mouse]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
     Start-Sleep 6

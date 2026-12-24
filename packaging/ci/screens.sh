@@ -42,7 +42,7 @@ printf '[ui]\nwelcomed = true\n' > "$HOME/.config/SteamCloudFileManager/config.t
 start
 xdotool mousemove 150 112 click 1
 shot 2-files
-xdotool mousemove 600 260 click 1
+xdotool mousemove 500 201 click 1
 shot 3-details
 xdotool key ctrl+comma
 shot 4-settings
