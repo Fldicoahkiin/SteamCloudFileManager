@@ -76,6 +76,8 @@ struct CdpResponse {
 }
 
 const CDP_HTTP_BASE: &str = "http://127.0.0.1:8080";
+const CDP_ADDRESS: (std::net::Ipv4Addr, u16) = (std::net::Ipv4Addr::LOCALHOST, 8080);
+const CDP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(300);
 const CDP_HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 const CDP_SOCKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -89,15 +91,19 @@ fn cdp_http_agent() -> ureq::Agent {
 }
 
 fn list_targets() -> Result<Vec<Target>> {
+    let unreachable = |e: &dyn std::fmt::Display| {
+        anyhow!(say!(
+            "无法连接到 Steam 调试端口: {e}",
+            "Cannot reach Steam's debugging port: {e}"
+        ))
+    };
+    // Windows 会对没开的本地端口反复重试，约 2 秒才报失败；开着的端口立刻就能连上
+    std::net::TcpStream::connect_timeout(&CDP_ADDRESS.into(), CDP_CONNECT_TIMEOUT)
+        .map_err(|e| unreachable(&e))?;
     let text = cdp_http_agent()
         .get(format!("{}/json", CDP_HTTP_BASE))
         .call()
-        .map_err(|e| {
-            anyhow!(say!(
-                "无法连接到 Steam 调试端口: {e}",
-                "Cannot reach Steam's debugging port: {e}"
-            ))
-        })?
+        .map_err(|e| unreachable(&e))?
         .into_body()
         .read_to_string()?;
     Ok(serde_json::from_str(&text)?)

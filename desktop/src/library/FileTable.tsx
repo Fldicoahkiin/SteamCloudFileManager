@@ -9,11 +9,11 @@ import { shownVersion, statusIcons } from "./status";
 
 const columns = (compact: boolean): DataTableColumn[] => [
   { key: "check", title: "", width: 40, selectable: false, resizable: false, align: "center" },
-  { key: "name", title: t("file.name"), width: compact ? 130 : 240, grow: 2, resizable: true, sortable: true },
-  { key: "status", title: t("file.status"), width: compact ? 124 : 130, sortable: true },
-  { key: "folder", title: t("file.folder"), width: 160, grow: 1, resizable: true, sortable: true, hidden: compact },
-  { key: "size", title: t("file.size"), width: 90, align: "end", sortable: true },
-  { key: "time", title: t("file.modified"), width: 196, sortable: true, hidden: compact },
+  { key: "name", title: t("file.name"), width: compact ? 130 : 180, grow: 3, resizable: true, sortable: true },
+  { key: "status", title: t("file.status"), width: compact ? 124 : 112, sortable: true },
+  { key: "folder", title: t("file.folder"), width: 120, grow: 2, resizable: true, sortable: true, hidden: compact },
+  { key: "size", title: t("file.size"), width: 80, align: "end", sortable: true },
+  { key: "time", title: t("file.modified"), width: 176, sortable: true, hidden: compact },
 ];
 
 const compare: Record<string, (a: CloudFile, b: CloudFile) => number> = {
