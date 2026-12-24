@@ -23,7 +23,8 @@ import type { SelectionKind } from "./operations/plan";
 /** A change the user asked for, before they saw what it does. */
 export type ChangeRequest =
   | { kind: SelectionKind; files: CloudFile[] }
-  | { kind: "upload"; picked: LocalFile[] }
+  /** `folder` is where in the cloud the files go; the usual place without it. */
+  | { kind: "upload"; picked: LocalFile[]; folder?: string }
   | { kind: "restore"; snapshot: Snapshot };
 
 export type SettingsSection = "general" | "steam" | "backups" | "experiments" | "about";
@@ -34,6 +35,7 @@ export type Dialog =
   /** `then` opens once Steam is connected. */
   | { kind: "setup"; then?: Dialog }
   | { kind: "welcome" }
+  | { kind: "locations"; game: Game }
   | { kind: "change"; game: Game; request: ChangeRequest };
 
 export const games = signal<Game[] | null>(null);
@@ -150,7 +152,7 @@ function leaveAccount() {
   selectedGame.set(null);
   games.set(null);
   const open = dialog();
-  if (open?.kind === "change" || (open?.kind === "setup" && open.then)) dialog.set(null);
+  if (open?.kind === "change" || open?.kind === "locations" || (open?.kind === "setup" && open.then)) dialog.set(null);
   void loadGames();
 }
 

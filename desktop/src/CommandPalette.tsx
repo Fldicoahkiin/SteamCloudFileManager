@@ -11,6 +11,7 @@ export function CommandPalette() {
     ...(selectedGame()
       ? [
           { id: "backup", label: t("commands.backup", { name: gameTitle(selectedGame()!) }), group },
+          { id: "locations", label: t("commands.locations", { name: gameTitle(selectedGame()!) }), group },
           { id: "saveCopies", label: t("commands.saveCopies", { name: gameTitle(selectedGame()!) }), group },
           ...(preferences().cloudChanges
             ? [{ id: "upload", label: t("commands.upload", { name: gameTitle(selectedGame()!) }), group }]
@@ -34,6 +35,7 @@ export function CommandPalette() {
     const game = games()?.find((item) => `game:${item.appId}` === id);
     if (game) openGame(game);
     else if (id === "backup") void backUp(selectedGame()!);
+    else if (id === "locations") dialog.set({ kind: "locations", game: selectedGame()! });
     else if (id === "saveCopies") void saveCopies(selectedGame()!);
     else if (id === "upload") void pickAndUpload(selectedGame()!);
     else if (id === "backupAccount") void backUpAccount();

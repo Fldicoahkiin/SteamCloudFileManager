@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-const STEAM_ID64_BASE: u64 = 76561197960265728;
+pub(crate) const STEAM_ID64_BASE: u64 = 76561197960265728;
 
 // loginusers.vdf 中的一个账号
 #[derive(Debug, Clone, PartialEq)]

@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import type {
   CloudFile,
+  FolderLink,
   Game,
   GameFiles,
   LocalFile,
@@ -49,6 +50,8 @@ interface Setup {
   places?: Place[];
   picked?: LocalFile[];
   accounts?: SteamAccount[];
+  links?: FolderLink[];
+  folder?: LocalFile[];
   /** The operation a change turns into. */
   result?: Partial<Operation>;
 }
@@ -99,6 +102,19 @@ async function openApp(setup: Setup = {}) {
         "Settings.folders": async () => ({ backups: "/backups", customBackups: false, logs: "/logs", config: "/config" }),
         "Support.about": async () => ({ version: "1.0.0", managed: false }),
         "Support.newerRelease": async () => null,
+        "Dialogs.filesIn": async () => setup.folder ?? [],
+        "Locations.read": async () => ({
+          remoteFolder: "/steam/480/remote",
+          remoteExists: true,
+          rules: [
+            { root: "MacHome", path: "Saves", pattern: "*.sav", recursive: false, platforms: ["macos"], applies: true, folder: "/Users/ada/Saves", exists: true },
+            { root: "WinMyDocuments", path: "Saves", pattern: "*", recursive: true, platforms: ["windows"], applies: false, exists: false },
+          ],
+          quota: 1024 * 1024,
+          maxFiles: 10,
+          raw: '"ufs" {}',
+        }),
+        "Locations.links": async () => setup.links ?? [],
         "Dialogs.pickFiles": async () => setup.picked ?? [],
         "History.syncs": async () => [],
         "History.snapshots": async () => [snapshot],
@@ -300,4 +316,26 @@ test("another account is switched to only after saying that Steam restarts, and 
   expect(switched).toEqual(["2"]);
   expect(app.shows("Files")).toBe(false);
   expect(app.shows("Spacewar")).toBe(true);
+});
+
+test("the save locations name this computer's folders, and other systems' rules only in the details", async () => {
+  const { app } = await openGame();
+  await app.press("label:Save Locations");
+  expect(app.shows("/Users/ada/Saves")).toBe(true);
+  expect(app.shows("Files named *.sav in a folder")).toBe(true);
+  expect(app.shows("WinMyDocuments")).toBe(false);
+  await app.press("Technical details");
+  expect(app.shows("WinMyDocuments")).toBe(true);
+});
+
+test("the files of a linked folder are uploaded under its name in the cloud, after the preview", async () => {
+  const { app, asked } = await openGame({
+    links: [{ id: "1", localFolder: "/Users/ada/mods", cloudFolder: "mods", filesInSteam: false, state: "linked" }],
+    folder: [{ path: "/Users/ada/mods/a/1.sav", name: "a/1.sav", size: 5, time: TIME }],
+  });
+  await app.press("label:Save Locations");
+  await app.press("Upload…");
+  expect(asked).toEqual([]);
+  await app.press("Upload");
+  expect(asked[0].changes).toMatchObject([{ cloudName: "mods/a/1.sav", cloudSeen: null, cloud: "upload", source: "/Users/ada/mods/a/1.sav" }]);
 });

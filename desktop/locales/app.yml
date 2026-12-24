@@ -1065,6 +1065,27 @@ step.notNeeded:
 step.notDone:
   en: "Not done"
   zh: "没有执行"
+accounts.title:
+  en: "Accounts on this computer"
+  zh: "这台电脑上的账号"
+accounts.current:
+  en: "Signed in"
+  zh: "当前账号"
+accounts.switch:
+  en: "Switch…"
+  zh: "切换…"
+accounts.confirm:
+  en: "Restart and Switch"
+  zh: "重启并切换"
+accounts.effect:
+  en: "Steam closes and starts again as %{name}. Running games and downloads stop."
+  zh: "Steam 会关闭，再以 %{name} 启动。正在运行的游戏和下载会中断。"
+accounts.effectPassword:
+  en: "Steam closes and starts again. Running games and downloads stop. Steam asks for %{name}'s password, because it was not saved."
+  zh: "Steam 会关闭再启动，正在运行的游戏和下载会中断。%{name} 没有保存密码，要在 Steam 里输入一次。"
+accounts.wait:
+  en: "Wait until the running operation ends."
+  zh: "先等正在进行的操作结束。"
 outcome.cloudNotRead:
   en: ". The cloud could not be read, so newer versions there are not included."
   zh: "。没能读取云端，那边如果有更新的版本，不在其中"
@@ -1092,27 +1113,102 @@ outcome.failedAt.verify:
 settings.backups:
   en: "Backups"
   zh: "备份"
-accounts.title:
-  en: "Accounts on this computer"
-  zh: "这台电脑上的账号"
-accounts.current:
-  en: "Signed in"
-  zh: "当前账号"
-accounts.switch:
-  en: "Switch…"
-  zh: "切换…"
-accounts.confirm:
-  en: "Restart and Switch"
-  zh: "重启并切换"
-accounts.effect:
-  en: "Steam closes and starts again as %{name}. Running games and downloads stop."
-  zh: "Steam 会关闭，再以 %{name} 启动。正在运行的游戏和下载会中断。"
-accounts.effectPassword:
-  en: "Steam closes and starts again. Running games and downloads stop. Steam asks for %{name}'s password, because it was not saved."
-  zh: "Steam 会关闭再启动，正在运行的游戏和下载会中断。%{name} 没有保存密码，要在 Steam 里输入一次。"
-accounts.wait:
-  en: "Wait until the running operation ends."
-  zh: "先等正在进行的操作结束。"
+commands.locations:
+  en: "Save locations of %{name}"
+  zh: "查看“%{name}”的存档位置"
+locations.title:
+  en: "Save Locations"
+  zh: "存档位置"
+locations.loading:
+  en: "Reading Steam's rules…"
+  zh: "正在读取 Steam 的规则…"
+locations.remote:
+  en: "Files the game hands to Steam"
+  zh: "游戏直接交给 Steam 的文件"
+locations.all:
+  en: "All files in a folder"
+  zh: "一个文件夹里的所有文件"
+locations.allBelow:
+  en: "All files in a folder and the folders in it"
+  zh: "一个文件夹和子文件夹里的所有文件"
+locations.pattern:
+  en: "Files named %{pattern} in a folder"
+  zh: "一个文件夹里名为 %{pattern} 的文件"
+locations.patternBelow:
+  en: "Files named %{pattern} in a folder and the folders in it"
+  zh: "一个文件夹和子文件夹里名为 %{pattern} 的文件"
+locations.noPlace:
+  en: "No place on this computer. The game may not be installed."
+  zh: "这台电脑上没有对应的位置，游戏可能没有安装"
+locations.notYet:
+  en: "%{folder} (not there yet)"
+  zh: "%{folder}（还没有这个文件夹）"
+locations.quota:
+  en: "Steam keeps up to %{size} for this game."
+  zh: "Steam 给这个游戏的空间上限是 %{size}。"
+locations.quotaFiles:
+  en: "Steam keeps up to %{size} in %{count} files for this game."
+  zh: "Steam 给这个游戏的上限是 %{size}、%{count} 个文件。"
+locations.otherSystems:
+  en: "%{count} rules are for other systems."
+  zh: "有 %{count} 条规则用于其他系统。"
+links.title:
+  en: "Linked folders"
+  zh: "链接的文件夹"
+links.text:
+  en: "Makes a folder of this computer appear inside the game's cloud folder. Steam does not upload what is in it by itself."
+  zh: "让这台电脑上的一个文件夹出现在游戏的云端文件夹里。Steam 不会自己上传里面的内容。"
+links.cloudFolder:
+  en: "In the cloud: %{folder}/"
+  zh: "云端：%{folder}/"
+links.linked:
+  en: "Linked"
+  zh: "已链接"
+links.broken:
+  en: "Leads somewhere else, or the folder is gone"
+  zh: "指向别处，或文件夹不见了"
+links.missing:
+  en: "The link is gone"
+  zh: "链接不见了"
+links.blocked:
+  en: "Something else is in its place"
+  zh: "位置被别的内容占了"
+links.add:
+  en: "Link a Folder…"
+  zh: "链接文件夹…"
+links.pick:
+  en: "Choose a folder"
+  zh: "选择文件夹"
+links.name:
+  en: "Name in the cloud"
+  zh: "在云端的名字"
+links.where:
+  en: "The files stay"
+  zh: "文件放在"
+links.here:
+  en: "In This Folder"
+  zh: "这个文件夹"
+links.steam:
+  en: "In Steam's Folder"
+  zh: "Steam 的文件夹"
+links.steamText:
+  en: "The folder you chose has to be empty. It becomes a link to Steam's folder."
+  zh: "选的文件夹要是空的，它会变成指向 Steam 文件夹的链接。"
+links.confirm:
+  en: "Link"
+  zh: "建立链接"
+links.again:
+  en: "Link Again"
+  zh: "重新链接"
+links.upload:
+  en: "Upload…"
+  zh: "上传…"
+links.remove:
+  en: "Remove the link. The files stay."
+  zh: "去掉链接，文件不动"
+links.nothing:
+  en: "The folder has no files."
+  zh: "这个文件夹里没有文件。"
 outcome.backup.running:
   en: "Backing up…"
   zh: "正在备份…"

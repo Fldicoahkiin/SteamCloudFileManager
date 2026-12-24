@@ -3,6 +3,7 @@ import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { CommandPalette } from "./CommandPalette";
 import { GameView } from "./library/GameView";
+import { LocationsDialog } from "./library/LocationsDialog";
 import { Sidebar } from "./library/Sidebar";
 import { followMenu } from "./menu";
 import { ActivityPage } from "./operations/ActivityPage";
@@ -74,6 +75,7 @@ function OpenDialog() {
       {opened("settings") ? <SettingsDialog section={opened("settings")!.section ?? "general"} /> : null}
       {opened("setup") ? <SetupDialog then={opened("setup")!.then ?? null} /> : null}
       {opened("welcome") ? <WelcomeDialog /> : null}
+      {opened("locations") ? <LocationsDialog game={opened("locations")!.game} /> : null}
       {opened("change") ? <ChangeDialog game={opened("change")!.game} request={opened("change")!.request} /> : null}
     </>
   );

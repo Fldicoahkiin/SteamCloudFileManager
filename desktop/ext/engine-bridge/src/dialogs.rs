@@ -42,6 +42,19 @@ impl Dialogs {
             .collect())
     }
 
+    /// Everything inside `folder`, named from there.
+    pub async fn files_in(folder: String) -> Result<Vec<LocalFile>, String> {
+        crate::off_ui(move || {
+            let mut files = Vec::new();
+            // The folder itself may be a link; the ones in it are not followed.
+            let folder = PathBuf::from(folder).canonicalize()?;
+            collect(&folder, &folder, &mut files);
+            files.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(files)
+        })
+        .await
+    }
+
     /// The files at `paths`, with everything inside the folders among them.
     pub async fn files_at(paths: Vec<String>) -> Result<Vec<LocalFile>, String> {
         crate::off_ui(move || {

@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button as BaseButton, Checkbox as BaseCheckbox, Input, Switch as BaseSwitch, Tab, Tabs, Tooltip } from "nsh/base";
+import { t } from "nsh/i18n";
 import { Icon, type IconName, type Tone } from "./Icon";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -130,6 +131,16 @@ export function Segments<Id extends string>(props: {
         </Tab>
       ))}
     </Tabs>
+  );
+}
+
+/** Marks what is off by default and not proven yet. */
+export function ExperimentTag() {
+  return (
+    <View class="flex-row items-center gap-1 rounded-md bg-muted px-2 py-0.5">
+      <Icon name="flask-conical" size={12} tone="muted-foreground" />
+      <Text class="text-xs text-muted-foreground">{t("experimental")}</Text>
+    </View>
   );
 }
 

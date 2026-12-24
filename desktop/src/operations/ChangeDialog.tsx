@@ -6,7 +6,7 @@ import { Library, Operations, Settings, type CloudFile, type Game, type LocalFil
 import { dialog, gameTitle, operations, preferences, type ChangeRequest } from "../state";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName } from "../ui/Icon";
-import { Button, Checkbox, Loading, Segments } from "../ui/controls";
+import { Button, Checkbox, ExperimentTag, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatExactTime, formatSize } from "../ui/format";
 import { FailedFiles, OperationActions, outcomeText } from "./OperationResult";
@@ -33,7 +33,7 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
     const next = await Operations.retry(id()!);
     id.set(next);
   };
-  const picked = () => ("picked" in props.request ? props.request.picked : null);
+  const added = () => ("picked" in props.request ? props.request : null);
   const snapshot = () => ("snapshot" in props.request ? props.request.snapshot : null);
   const selection = () => ("files" in props.request ? props.request : null);
   const shared = { error: startError, onCancel: close, onConfirm: start };
@@ -71,23 +71,14 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
             />
           </View>
         </View>
-      ) : picked() ? (
-        <UploadPreview game={props.game} picked={picked()!} {...shared} />
+      ) : added() ? (
+        <UploadPreview game={props.game} picked={added()!.picked} folder={added()!.folder ?? null} {...shared} />
       ) : snapshot() ? (
         <RestorePreview game={props.game} snapshot={snapshot()!} {...shared} />
       ) : selection() ? (
         <SelectionPreview kind={selection()!.kind} files={selection()!.files} {...shared} />
       ) : null}
     </Dialog>
-  );
-}
-
-function ExperimentTag() {
-  return (
-    <View class="flex-row items-center gap-1 rounded-md bg-muted px-2 py-0.5">
-      <Icon name="flask-conical" size={12} tone="muted-foreground" />
-      <Text class="text-xs text-muted-foreground">{t("experimental")}</Text>
-    </View>
   );
 }
 
@@ -122,7 +113,7 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
   );
 }
 
-function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[] }) {
+function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[]; folder: string | null }) {
   const now = resource(() => Library.files(props.game.appId));
   const folders = computed(() => {
     const counts = new Map<string, number>();
@@ -132,7 +123,7 @@ function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[] }
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([folder]) => folder);
   });
-  const typed = signal<string | null>(null);
+  const typed = signal<string | null>(props.folder);
   const folder = () => typed() ?? folders()[0] ?? "";
   const plan = computed(() => planUpload(props.picked, folder(), now()?.files ?? []));
   const replaced = () => plan().filter((file) => file.replaces).length;

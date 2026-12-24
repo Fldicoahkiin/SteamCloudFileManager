@@ -27,6 +27,7 @@ export function GameView(props: { game: Game }) {
             {`App ${props.game.appId} · ${t(props.game.installed ? "game.installed" : "game.notInstalled")}`}
           </Text>
           <IconButton icon="search" label={t("commands.open", { key: keymap.label("mod+k") })} onPress={() => dialog.set({ kind: "commands" })} />
+          <IconButton icon="folder-open" label={t("locations.title")} onPress={() => dialog.set({ kind: "locations", game: props.game })} />
           <Button icon="archive" variant="primary" label={t("action.backupAll")} onPress={() => void backUp(props.game)} />
         </View>
       </TitleBar>

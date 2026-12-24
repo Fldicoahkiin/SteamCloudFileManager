@@ -3,7 +3,8 @@
 use crate::cloud_service::RemoteFile;
 use crate::downloader::path_within;
 use crate::path_resolver::{
-    RootType, SaveFileConfig, get_root_type_name, leaves_sandbox, resolve_cloud_file_path,
+    RootType, SaveFileConfig, get_root_type_name, leaves_sandbox, platform_matches_current,
+    resolve_cloud_file_path,
 };
 use crate::vdf_parser::VdfParser;
 use anyhow::Result;
@@ -189,6 +190,60 @@ pub fn is_save(steam: &VdfParser, app_id: u32, cloud_name: &str) -> bool {
 }
 
 // 不含 `..` 和绝对路径；`%名字%` 开头却不认识的 Root 会被当成 Root 0，Steam 可能另有解释，也不接受
+/// Steam 按哪些规则找一个游戏的存档。
+#[derive(Debug, Clone, PartialEq)]
+pub struct SaveRule {
+    pub root: String,
+    pub path: String,
+    pub pattern: String,
+    pub recursive: bool,
+    /// 只用于这些系统；空表示都用。
+    pub platforms: Vec<String>,
+    /// 用于这台电脑的系统。
+    pub applies: bool,
+    /// 在这台电脑上对应的文件夹，不管它存不存在。
+    pub folder: Option<PathBuf>,
+}
+
+pub fn save_rules(steam: &VdfParser, app_id: u32, rules: &[SaveFileConfig]) -> Vec<SaveRule> {
+    let account = steam.get_user_id();
+    let id64 = account
+        .parse::<u64>()
+        .map(|id| (id + crate::user_manager::STEAM_ID64_BASE).to_string())
+        .unwrap_or_default();
+    rules
+        .iter()
+        .map(|rule| {
+            let applies = platform_matches_current(&rule.platforms);
+            let path = rule
+                .path
+                .replace("{64BitSteamID}", &id64)
+                .replace("{Steam3AccountID}", account)
+                .replace('\\', "/");
+            let path = path.trim_start_matches("./").trim_matches('/');
+            // 规则说的是文件夹；借一个文件名来找它
+            let file = match path {
+                "" | "." => "file".to_string(),
+                _ => format!("{path}/file"),
+            };
+            let folder = rule
+                .root_type
+                .filter(|_| applies)
+                .and_then(|root| local_path(steam, app_id, &cloud_name(root.to_u32(), &file)))
+                .and_then(|file| Some(file.parent()?.to_path_buf()));
+            SaveRule {
+                root: rule.root.clone(),
+                path: rule.path.clone(),
+                pattern: rule.pattern.clone(),
+                recursive: rule.recursive,
+                platforms: rule.platforms.clone(),
+                applies,
+                folder,
+            }
+        })
+        .collect()
+}
+
 fn stays_in_its_root(root: u32, name: &str) -> bool {
     path_within(Path::new(""), name).is_ok() && !(root == 0 && name.starts_with('%'))
 }

@@ -67,6 +67,7 @@ export function followMenu() {
         submenu: [
           { label: t("commands.title"), shortcut: "mod+k", onSelect: () => dialog.set({ kind: "commands" }) },
           { label: t("activity.title"), shortcut: "mod+shift+a", onSelect: () => showsActivity.set(true) },
+          { label: t("locations.title"), ...forGame((game) => dialog.set({ kind: "locations", game })) },
           { label: t("games.refresh"), shortcut: "mod+shift+r", onSelect: () => void loadGames() },
           { type: "separator" },
           { role: "toggleFullScreen" },

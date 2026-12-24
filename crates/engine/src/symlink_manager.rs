@@ -1,4 +1,6 @@
-use anyhow::{Result, anyhow};
+use crate::downloader::path_within;
+use crate::language::say;
+use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -137,19 +139,52 @@ impl SymlinkManager {
         let link_path = config.get_link_path(&remote_dir);
         let target_path = config.get_target_path(&remote_dir);
 
-        // 验证目标路径存在
-        if !target_path.exists() {
-            // 对于 RemoteToLocal，创建目标目录
-            if config.direction == LinkDirection::RemoteToLocal {
-                return Err(anyhow!("本地目录不存在: {:?}", target_path));
-            }
-            // 对于 LocalToRemote，创建 remote 子目录
+        let subfolder = config.remote_subfolder.as_str();
+        ensure!(
+            !subfolder.trim_matches(['/', '\\', '.', ' ']).is_empty()
+                && !subfolder.starts_with('%')
+                && path_within(&remote_dir, subfolder).is_ok(),
+            say!(
+                "云端文件夹的名字不能用: {subfolder}",
+                "This name cannot be used for the cloud folder: {subfolder}"
+            )
+        );
+        let local = config.local_path.display();
+        // 互相包含会让链接绕回自己
+        ensure!(
+            config.local_path.is_absolute()
+                && !config.local_path.starts_with(&remote_dir)
+                && !remote_dir.starts_with(&config.local_path),
+            say!(
+                "这个文件夹和 Steam 的云端文件夹互相包含: {local}",
+                "This folder and Steam's cloud folder are inside one another: {local}"
+            )
+        );
+
+        // 链接的位置只能是空的：里面有文件时不动它
+        if let Ok(existing) = link_path.symlink_metadata() {
+            let link = link_path.display();
+            let is_empty = existing.is_dir() && fs::read_dir(&link_path)?.next().is_none();
+            ensure!(
+                is_empty,
+                say!(
+                    "这里已经有内容，请先移走: {link}",
+                    "Something is already here. Move it away first: {link}"
+                )
+            );
+        }
+        if config.direction == LinkDirection::LocalToRemote {
             fs::create_dir_all(&target_path)?;
         }
-
-        // 检查链接位置是否已存在
-        if link_path.exists() || link_path.symlink_metadata().is_ok() {
-            return Err(anyhow!("链接位置已存在: {:?}", link_path));
+        ensure!(
+            target_path.is_dir(),
+            say!(
+                "文件夹不存在: {local}",
+                "The folder does not exist: {local}"
+            )
+        );
+        if link_path.is_dir() {
+            fs::remove_dir(&link_path)?;
         }
 
         // 确保链接的父目录存在
@@ -179,7 +214,11 @@ impl SymlinkManager {
             return Ok(());
         }
 
-        Err(anyhow!("路径不是软链接: {:?}", link_path))
+        let link = link_path.display();
+        Err(anyhow!(say!(
+            "这里不是链接，没有改动: {link}",
+            "This is not a link, so it was left alone: {link}"
+        )))
     }
 
     // 验证软链接状态
@@ -383,13 +422,19 @@ fn create_symlink_platform(target: &Path, link: &Path) -> Result<()> {
 
 #[cfg(windows)]
 fn create_symlink_platform(target: &Path, link: &Path) -> Result<()> {
-    // Windows 上需要管理员权限或开发者模式
-    if target.is_dir() {
-        std::os::windows::fs::symlink_dir(target, link)?;
+    const PRIVILEGE_NOT_HELD: i32 = 1314;
+    let result = if target.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
     } else {
-        std::os::windows::fs::symlink_file(target, link)?;
-    }
-    Ok(())
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    result.map_err(|e| match e.raw_os_error() {
+        Some(PRIVILEGE_NOT_HELD) => anyhow!(say!(
+            "Windows 不允许普通程序建立链接。在系统设置里打开“开发者模式”后再试",
+            "Windows does not let ordinary programs make links. Turn on Developer Mode in the system settings, then try again"
+        )),
+        _ => e.into(),
+    })
 }
 
 // 跨平台删除软链接
@@ -461,5 +506,77 @@ fn generate_symlink_commands(target: &Path, link: &Path) -> Vec<String> {
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
         vec!["# 不支持的平台".to_string()]
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    struct Place {
+        manager: SymlinkManager,
+        remote: PathBuf,
+        saves: PathBuf,
+        _folder: tempfile::TempDir,
+    }
+
+    fn place() -> Place {
+        let folder = tempfile::tempdir().unwrap();
+        let manager = SymlinkManager::new(folder.path().join("steam"), "1".to_string()).unwrap();
+        let saves = folder.path().join("game/saves");
+        fs::create_dir_all(&saves).unwrap();
+        Place {
+            remote: manager.get_remote_dir(480),
+            manager,
+            saves,
+            _folder: folder,
+        }
+    }
+
+    fn config(direction: LinkDirection, local: &Path, subfolder: &str) -> SymlinkConfig {
+        SymlinkConfig::new(480, direction, local.to_path_buf(), subfolder.to_string())
+    }
+
+    #[test]
+    fn a_file_written_to_the_cloud_folder_lands_in_the_linked_folder() {
+        let place = place();
+        let link = config(LinkDirection::RemoteToLocal, &place.saves, "saves");
+        place.manager.create_symlink(&link).unwrap();
+        assert_eq!(place.manager.verify_symlink(&link), LinkStatus::Valid);
+
+        fs::write(place.remote.join("saves/1.sav"), b"one").unwrap();
+        assert_eq!(fs::read(place.saves.join("1.sav")).unwrap(), b"one");
+
+        place.manager.remove_symlink(&link).unwrap();
+        assert_eq!(place.manager.verify_symlink(&link), LinkStatus::NotExists);
+        assert_eq!(fs::read(place.saves.join("1.sav")).unwrap(), b"one");
+    }
+
+    #[test]
+    fn a_folder_with_files_is_never_replaced_by_a_link() {
+        let place = place();
+        fs::write(place.saves.join("1.sav"), b"one").unwrap();
+        let link = config(LinkDirection::LocalToRemote, &place.saves, "saves");
+        assert!(place.manager.create_symlink(&link).is_err());
+        assert_eq!(fs::read(place.saves.join("1.sav")).unwrap(), b"one");
+
+        fs::remove_file(place.saves.join("1.sav")).unwrap();
+        place.manager.create_symlink(&link).unwrap();
+        assert_eq!(place.manager.verify_symlink(&link), LinkStatus::Valid);
+    }
+
+    #[test]
+    fn links_stay_in_the_cloud_folder_and_do_not_loop() {
+        let place = place();
+        fs::create_dir_all(&place.remote).unwrap();
+        for subfolder in ["", ".", "../other", "/tmp/x", "%MacHome%saves"] {
+            let link = config(LinkDirection::RemoteToLocal, &place.saves, subfolder);
+            assert!(place.manager.create_symlink(&link).is_err(), "{subfolder}");
+        }
+        let around = place.remote.parent().unwrap();
+        for local in [around, &place.remote] {
+            let link = config(LinkDirection::RemoteToLocal, local, "saves");
+            assert!(place.manager.create_symlink(&link).is_err(), "{local:?}");
+        }
     }
 }
