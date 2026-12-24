@@ -91,16 +91,18 @@ jobs:
                   fi
                   mkdir nsh-install
                   case "$ARCHIVE" in
-                    *.zip) unzip -q "$ARCHIVE" -d nsh-install ;;
+                    *.zip) 7z x -y -onsh-install "$ARCHIVE" > /dev/null ;;
                     *) tar -xzf "$ARCHIVE" -C nsh-install ;;
                   esac
                   binary=$(find nsh-install -type f \( -name nsh -o -name nsh.exe \) | head -1)
                   echo "$(cd "$(dirname "$binary")" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_PATH"
             - name: Check types
               run: nsh check
-            # nsh 0.10 depends on its own crates by range; all of them have to be this version.
-            - name: Pin nsh's crates
-              run: cargo update --manifest-path .nsh/rust/Cargo.toml -p nsh-dev --precise "$NSH_VERSION"
+            # nsh 0.10 depends on its own crates by range, but works only when all of them have its version.
+            - name: Use the tested versions of the crates
+              run: |
+                  mkdir -p .nsh/rust
+                  cp nsh-workspace.lock .nsh/rust/Cargo.lock
             - name: Test the interface
               run: nsh test App.test.tsx < /dev/null
             - name: Package
@@ -110,3 +112,37 @@ jobs:
                   name: app-${{ runner.os }}
                   path: desktop/.nsh/out
                   include-hidden-files: true
+    setup:
+        name: Windows setup
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@1.99.1
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: setup
+            - name: Build the app
+              run: cargo build --release --locked
+            - name: Build the setup
+              shell: pwsh
+              run: |
+                  $dll = Get-ChildItem target/release/build -Recurse -Filter steam_api64.dll | Select-Object -First 1
+                  Copy-Item $dll.FullName target/release/
+                  $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+                  & $iscc "/DAppVersion=0.0.1" "/DSourceDir=$PWD\target\release" "/DOutputDir=$PWD" packaging/windows/SteamCloudFileManager.iss
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            - name: Install and uninstall it
+              shell: pwsh
+              run: |
+                  $folder = "$env:LOCALAPPDATA\Programs\SteamCloudFileManager"
+                  Start-Process .\SteamCloudFileManager-0.0.1-windows-x86_64-setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+                  if (-not (Test-Path "$folder\SteamCloudFileManager.exe")) { throw 'not installed' }
+                  $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like 'Steam Cloud File Manager*'
+                  if ($entry.DisplayVersion -ne '0.0.1') { throw 'Windows does not know the version' }
+                  Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+                  Start-Sleep 3
+                  if (Test-Path "$folder\SteamCloudFileManager.exe") { throw 'still installed' }
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: windows-setup
+                  path: SteamCloudFileManager-*-setup.exe
