@@ -1,0 +1,112 @@
+name: Desktop
+on:
+    push:
+        branches: [main, master, "refactor/**"]
+    pull_request:
+        branches: [main, master]
+permissions:
+    contents: read
+concurrency:
+    group: desktop-${{ github.ref }}
+    cancel-in-progress: true
+env:
+    CARGO_TERM_COLOR: always
+    CARGO_INCREMENTAL: "0"
+    CARGO_PROFILE_DEV_DEBUG: "0"
+    NSH_VERSION: 0.10.0
+jobs:
+    engine:
+        name: Engine and scfm on ${{ matrix.os }}
+        runs-on: ${{ matrix.os }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-24.04, windows-latest, macos-latest]
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@1.99.1
+              with:
+                  components: clippy
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: engine
+            - name: Clippy
+              run: cargo clippy -p steam-cloud-engine -p steam-cloud-cli --all-targets --locked -- -D warnings
+            - name: Test
+              run: cargo test -p steam-cloud-engine -p steam-cloud-cli --locked
+            - name: Build scfm
+              run: cargo build -p steam-cloud-cli --release --locked
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: scfm-${{ runner.os }}
+                  path: |
+                      target/release/scfm
+                      target/release/scfm.exe
+    app:
+        name: App on ${{ matrix.os }}
+        runs-on: ${{ matrix.os }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - os: ubuntu-24.04
+                      archive: nsh-linux-x86_64.tar.gz
+                      sha256: e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01
+                      package: --target linux --format deb
+                    - os: windows-latest
+                      archive: nsh-windows-x86_64.zip
+                      sha256: 2afa06c3d2514c062a7b02d7acec1a3ff6bdd8a3187b9dc40cc804e23681c8d2
+                      package: --target windows
+                    - os: macos-latest
+                      archive: nsh-macos-arm64.tar.gz
+                      sha256: 023f7b2d5c6fa2cc8d4bfe7e65810424234bdd0b3eb4f2f7d0f4dfec96026301
+                      package: --target macos --sign -
+        defaults:
+            run:
+                shell: bash
+                working-directory: desktop
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@1.99.1
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: app
+                  workspaces: |
+                      desktop/ext/engine-bridge
+                      desktop/.nsh/rust -> ../../target
+            - name: Install Linux dependencies
+              if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev clang
+            - name: Install nsh
+              env:
+                  ARCHIVE: ${{ matrix.archive }}
+                  SHA256: ${{ matrix.sha256 }}
+              run: |
+                  cd "$RUNNER_TEMP"
+                  curl -fsSL -o "$ARCHIVE" "https://github.com/longbridge/nsh/releases/download/v$NSH_VERSION/$ARCHIVE"
+                  if command -v sha256sum > /dev/null; then
+                    echo "$SHA256  $ARCHIVE" | sha256sum -c -
+                  else
+                    echo "$SHA256  $ARCHIVE" | shasum -a 256 -c -
+                  fi
+                  mkdir nsh-install
+                  case "$ARCHIVE" in
+                    *.zip) unzip -q "$ARCHIVE" -d nsh-install ;;
+                    *) tar -xzf "$ARCHIVE" -C nsh-install ;;
+                  esac
+                  binary=$(find nsh-install -type f \( -name nsh -o -name nsh.exe \) | head -1)
+                  echo "$(cd "$(dirname "$binary")" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_PATH"
+            - name: Check types
+              run: nsh check
+            # nsh 0.10 depends on its own crates by range; all of them have to be this version.
+            - name: Pin nsh's crates
+              run: cargo update --manifest-path .nsh/rust/Cargo.toml -p nsh-dev --precise "$NSH_VERSION"
+            - name: Test the interface
+              run: nsh test App.test.tsx < /dev/null
+            - name: Package
+              run: nsh package ${{ matrix.package }} .
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: app-${{ runner.os }}
+                  path: desktop/.nsh/out
+                  include-hidden-files: true
