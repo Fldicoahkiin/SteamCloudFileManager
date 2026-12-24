@@ -1,6 +1,7 @@
 //! 一个游戏的云文件：把云端、本地磁盘和 Steam 的本地记录合到一起。
 
 use crate::cloud_service::RemoteFile;
+use crate::downloader::path_within;
 use crate::path_resolver::{RootType, SaveFileConfig, get_root_type_name, resolve_cloud_file_path};
 use crate::vdf_parser::VdfParser;
 use anyhow::Result;
@@ -157,6 +158,9 @@ pub fn local_path(steam: &VdfParser, app_id: u32, cloud_name: &str) -> Option<Pa
 /// 备份清单可能来自别处，写到本地之前要用它确认，否则清单能把文件写到用户目录的任何地方。
 pub fn is_save(steam: &VdfParser, app_id: u32, cloud_name: &str) -> bool {
     let (root, name) = split_cloud_name(cloud_name);
+    if !stays_in_its_root(root, name) {
+        return false;
+    }
     let recorded = || {
         steam
             .parse_remotecache(app_id)
@@ -173,16 +177,26 @@ pub fn is_save(steam: &VdfParser, app_id: u32, cloud_name: &str) -> bool {
     root == 0 || is_controller_layout(app_id, root, name) || recorded() || ruled()
 }
 
-// `1021911369/config/504230/controller_mobile_touch.vdf`：账号编号开头的 VDF
+// 不含 `..` 和绝对路径；`%名字%` 开头却不认识的 Root 会被当成 Root 0，Steam 可能另有解释，也不接受
+fn stays_in_its_root(root: u32, name: &str) -> bool {
+    path_within(Path::new(""), name).is_ok() && !(root == 0 && name.starts_with('%'))
+}
+
+// `<账号>/config/<App ID>/<文件>.vdf` 或 `<账号>/config/<文件>.vdf`
 fn is_controller_layout(app_id: u32, root: u32, name: &str) -> bool {
-    let mut parts = name.split('/');
+    let parts: Vec<&str> = name.split('/').collect();
+    let (account, folder, file) = match parts[..] {
+        [account, "config", file] => (account, None, file),
+        [account, "config", folder, file] => (account, Some(folder), file),
+        _ => return false,
+    };
+    let is_number = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit());
     app_id == CONTROLLER_LAYOUTS
         && root == RootType::GameInstall.to_u32()
-        && parts
-            .next()
-            .is_some_and(|account| account.parse::<u32>().is_ok())
-        && parts.next() == Some("config")
-        && name.ends_with(".vdf")
+        && is_number(account)
+        && folder.is_none_or(is_number)
+        && file.ends_with(".vdf")
+        && !name.contains('\\')
 }
 
 fn follows(rule: &SaveFileConfig, root: u32, name: &str) -> bool {
@@ -343,6 +357,33 @@ mod tests {
             );
         }
         assert!(!follows(&rule, 1, "Library/Game/76561/1.sav"));
+    }
+
+    #[test]
+    fn a_name_that_leaves_its_root_is_no_save() {
+        for name in [
+            "../1.sav",
+            r"a\..\..\1.sav",
+            "/etc/passwd",
+            "%machome%.zshrc",
+            "%NoSuchRoot%1.sav",
+        ] {
+            let (root, name) = split_cloud_name(name);
+            assert!(!stays_in_its_root(root, name), "{name}");
+        }
+        assert!(stays_in_its_root(0, "saves/1.sav"));
+        assert!(stays_in_its_root(1, "100%.sav"));
+    }
+
+    #[test]
+    fn a_controller_layout_has_one_exact_shape() {
+        let is_layout = |name| is_controller_layout(CONTROLLER_LAYOUTS, 1, name);
+        assert!(is_layout("1021/config/504230/controller_mobile_touch.vdf"));
+        assert!(is_layout("1021/config/preferences_MT-1.vdf"));
+        assert!(!is_layout("1021/config/../../run.vdf"));
+        assert!(!is_layout(r"1021/config/504230/..\..\run.vdf"));
+        assert!(!is_layout("1021/config/504230/run.sh"));
+        assert!(!is_controller_layout(480, 1, "1021/config/preferences.vdf"));
     }
 
     #[test]

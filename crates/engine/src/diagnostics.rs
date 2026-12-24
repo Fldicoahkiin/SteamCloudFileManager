@@ -88,9 +88,18 @@ pub fn report(version: &str, app_ids: &[u32], operations: &[Operation]) -> Resul
 // 远端的名字和路径可能说明用户是谁
 fn without_remote(mut operation: Operation) -> Operation {
     if let Task::CopyBackups { remote, .. } = &mut operation.task {
-        *remote = "<remote>".to_string();
+        let original = std::mem::replace(remote, "<remote>".to_string());
+        // rclone 的错误里可能只写名字，也可能只写路径
+        let (name, path) = original.split_once(':').unwrap_or((&original, ""));
         for step in &mut operation.steps {
             step.facts.retain(|(name, _)| name == "rclone");
+            if let Some(error) = &mut step.error {
+                for part in [original.as_str(), path, name] {
+                    if !part.is_empty() {
+                        *error = error.replace(part, "<remote>");
+                    }
+                }
+            }
         }
     }
     operation
@@ -267,6 +276,28 @@ mod tests {
         let text = r"C:\Steam\userdata\555\7 and 76561198000000000";
         let clean = redact(text, Some("39876"), None);
         assert_eq!(clean, r"C:\Steam\userdata\<account>\7 and <account>");
+    }
+
+    #[test]
+    fn a_failed_copy_does_not_name_the_remote() {
+        let operation: Operation = serde_json::from_value(serde_json::json!({
+            "id": 1, "kind": "send_backups", "app_id": 0, "app_name": "", "state": "failed",
+            "finished_at": 2, "files": [], "output": null,
+            "task": { "type": "copy_backups", "remote": "adas-nas:private/saves", "fetch": false },
+            "steps": [{
+                "kind": "transfer", "state": "failed", "started_at": 1, "finished_at": 2,
+                "done": 0, "total": 0, "calls": [], "facts": [["to", "adas-nas:private/saves"]],
+                "error": "adas-nas: cannot open private/saves",
+            }],
+        }))
+        .unwrap();
+
+        let text = serde_json::to_string(&without_remote(operation)).unwrap();
+
+        assert!(
+            !text.contains("adas-nas") && !text.contains("private/saves"),
+            "{text}"
+        );
     }
 
     #[test]
