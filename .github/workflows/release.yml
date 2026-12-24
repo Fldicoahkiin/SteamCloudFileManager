@@ -200,6 +200,13 @@ jobs:
                     cd dist
                     tar czf ../../../../SteamCloudFileManager-${{ env.VERSION }}-linux-x86_64.tar.gz *
                   fi
+            - name: Build Windows setup
+              if: matrix.os == 'windows-latest'
+              shell: pwsh
+              run: |
+                  $source = Resolve-Path target/${{ matrix.target }}/release/dist
+                  & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" "/DSourceDir=$source" "/DOutputDir=$PWD" packaging/windows/SteamCloudFileManager.iss
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             - name: Build .deb package
               if: matrix.build_deb
               run: |
@@ -361,14 +368,28 @@ jobs:
                   echo "错误: 未能找到任何 tarball / crate。当前目录内容："
                   find . -maxdepth 4 -type f -print || true
                   exit 1
+            # 名字不带 linux-x86_64 这类字样：已发布的版本按它们挑选自更新的包
+            - name: Build scfm
+              shell: bash
+              run: |
+                  cargo build --release --target ${{ matrix.target }} -p steam-cloud-cli
+                  cd target/${{ matrix.target }}/release
+                  case "${{ matrix.target }}" in
+                    x86_64-pc-windows-msvc) 7z a -tzip "$GITHUB_WORKSPACE/scfm-${{ env.VERSION }}-win-x64.zip" scfm.exe ;;
+                    x86_64-unknown-linux-gnu) tar czf "$GITHUB_WORKSPACE/scfm-${{ env.VERSION }}-linux-x64.tar.gz" scfm ;;
+                    x86_64-apple-darwin) tar czf "$GITHUB_WORKSPACE/scfm-${{ env.VERSION }}-mac-x64.tar.gz" scfm ;;
+                    aarch64-apple-darwin) tar czf "$GITHUB_WORKSPACE/scfm-${{ env.VERSION }}-mac-arm64.tar.gz" scfm ;;
+                  esac
             - name: Upload artifact
               uses: actions/upload-artifact@v7
               with:
                   name: ${{ matrix.asset_name }}
                   path: |
                       SteamCloudFileManager-*.zip
+                      SteamCloudFileManager-*-setup.exe
                       SteamCloudFileManager-*.tar.gz
                       SteamCloudFileManager-*.dmg
+                      scfm-*
                       target/${{ matrix.target }}/debian/*.deb
                       target/${{ matrix.target }}/generate-rpm/*.rpm
                       SteamCloudFileManager-*.AppImage
@@ -451,6 +472,19 @@ jobs:
                   # 添加 AppImage 和 AUR tarball
                   echo "artifacts/SteamCloudFileManager-linux-x86_64/SteamCloudFileManager-${VERSION}-x86_64.AppImage" >> $GITHUB_OUTPUT
                   echo "artifacts/SteamCloudFileManager-linux-x86_64/SteamCloudFileManager-${VERSION}-linux-x86_64-aur.tar.gz" >> $GITHUB_OUTPUT
+
+                  echo "artifacts/SteamCloudFileManager-windows-x86_64/SteamCloudFileManager-${VERSION}-windows-x86_64-setup.exe" >> $GITHUB_OUTPUT
+                  find artifacts -name "scfm-*" -type f -print | sort >> $GITHUB_OUTPUT
+
+                  # 安装脚本、Scoop 和 winget 都按它核对下载的文件
+                  find artifacts -type f -print0 | sort -z | xargs -0 sha256sum | sed -E 's|  .*/|  |' > SHA256SUMS.txt
+                  echo "SHA256SUMS.txt" >> $GITHUB_OUTPUT
+
+                  # 提交到 microsoft/winget-pkgs 的三个清单
+                  setup_hash=$(awk -v file="SteamCloudFileManager-${VERSION}-windows-x86_64-setup.exe" '$2 == file { print $1 }' SHA256SUMS.txt)
+                  packaging/winget/generate.sh "$VERSION" "$setup_hash" winget
+                  tar czf "winget-manifests-${VERSION}.tar.gz" -C winget .
+                  echo "winget-manifests-${VERSION}.tar.gz" >> $GITHUB_OUTPUT
 
                   echo "EOF" >> $GITHUB_OUTPUT
             - name: Create Release

@@ -1,0 +1,29 @@
+{
+	"version": "1.3.9",
+	"description": "See, back up, upload and delete Steam Cloud saves",
+	"homepage": "https://github.com/Fldicoahkiin/SteamCloudFileManager",
+	"license": "GPL-3.0-only",
+	"architecture": {
+		"64bit": {
+			"url": "https://github.com/Fldicoahkiin/SteamCloudFileManager/releases/download/v1.3.9/SteamCloudFileManager-1.3.9-windows-x86_64.zip",
+			"hash": "e6fb6ad299fe7e8edd290e2bc98e2366d37a2e9ca8233721de3ad0664298b693"
+		}
+	},
+	"pre_install": "if (!(Test-Path \"$persist_dir\\config.toml\")) { New-Item \"$dir\\config.toml\" -ItemType File | Out-Null }",
+	"bin": "SteamCloudFileManager.exe",
+	"shortcuts": [
+		["SteamCloudFileManager.exe", "Steam Cloud File Manager"]
+	],
+	"persist": ["backups", "config.toml"],
+	"checkver": "github",
+	"autoupdate": {
+		"architecture": {
+			"64bit": {
+				"url": "https://github.com/Fldicoahkiin/SteamCloudFileManager/releases/download/v$version/SteamCloudFileManager-$version-windows-x86_64.zip",
+				"hash": {
+					"url": "$baseurl/SHA256SUMS.txt"
+				}
+			}
+		}
+	}
+}

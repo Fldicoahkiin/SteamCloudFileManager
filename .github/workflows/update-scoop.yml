@@ -1,0 +1,43 @@
+name: Update Scoop Manifest
+# Release 发布后，更新本仓库 bucket/ 里的 Scoop 清单
+
+on:
+    workflow_run:
+        workflows: ["Release"]
+        types: [completed]
+    workflow_dispatch:
+        inputs:
+            version:
+                description: "要更新的版本号 (不带 v 前缀)"
+                required: true
+permissions:
+    contents: write
+jobs:
+    update-scoop:
+        name: Update Scoop Manifest
+        runs-on: ubuntu-latest
+        if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  ref: ${{ github.event.repository.default_branch }}
+                  fetch-depth: 0
+            - name: Write the manifest
+              env:
+                  INPUT_VERSION: ${{ github.event.inputs.version }}
+              run: |
+                  VERSION=${INPUT_VERSION:-$(git describe --tags --abbrev=0 --match 'v*' | sed 's/^v//')}
+                  case "$VERSION" in *[!0-9.]*|'') echo "不是正式版本: $VERSION"; exit 0 ;; esac
+                  FILE=SteamCloudFileManager-$VERSION-windows-x86_64.zip
+                  BASE=https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION
+                  HASH=$(curl -fsSL "$BASE/SHA256SUMS.txt" | awk -v file="$FILE" '$2 == file { print $1 }')
+                  test -n "$HASH"
+                  jq --tab --arg version "$VERSION" --arg url "$BASE/$FILE" --arg hash "$HASH" \
+                    '.version = $version | .architecture."64bit" = { url: $url, hash: $hash }' \
+                    bucket/steam-cloud-file-manager.json > manifest.json
+                  mv manifest.json bucket/steam-cloud-file-manager.json
+                  if git diff --quiet; then exit 0; fi
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git commit -am "chore(scoop): update to $VERSION"
+                  git push
