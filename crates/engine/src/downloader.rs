@@ -1,3 +1,4 @@
+use crate::language::say;
 use anyhow::{Result, anyhow};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -170,7 +171,10 @@ pub fn path_within(base_dir: &Path, cloud_name: &str) -> Result<PathBuf> {
             .components()
             .any(|part| matches!(part, Component::Prefix(_) | Component::RootDir));
     if leaves_base {
-        return Err(anyhow!("文件名指向所选目录之外，已跳过"));
+        return Err(anyhow!(say!(
+            "文件名指向所选目录之外，已跳过",
+            "The file name points outside the chosen folder, so it was skipped"
+        )));
     }
     Ok(base_dir.join(cloud_name))
 }

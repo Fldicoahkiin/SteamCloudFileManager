@@ -1,0 +1,515 @@
+use super::*;
+use crate::cloud_service::tests::{FakeSteam, content, sha1};
+use crate::cloud_service::{
+    BeginBatchRequest, BeginUploadRequest, CommitUploadRequest, CompleteBatchRequest,
+    DeleteRequest, RESULT_FAIL, RemoteFile,
+};
+use crate::game_files::{FileStatus, FileVersion, GameFile};
+use crate::snapshot::{Side, SnapshotReason};
+
+// 一台装着 Steam 的电脑：云端是 `steam`，本地文件在 `saves/` 里
+struct Computer {
+    folder: tempfile::TempDir,
+    steam: CloudService<FakeSteam>,
+    operations: Operations,
+    cancelled: bool,
+    offline: bool,
+}
+
+impl Computer {
+    fn new(steam: FakeSteam) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("saves")).unwrap();
+        Self {
+            operations: Operations::open(folder.path().join("operations")),
+            steam: CloudService::over(steam),
+            folder,
+            cancelled: false,
+            offline: false,
+        }
+    }
+
+    fn save(&self, name: &str, data: &[u8]) -> PathBuf {
+        let path = self.local(name);
+        std::fs::write(&path, data).unwrap();
+        path
+    }
+
+    fn local(&self, name: &str) -> PathBuf {
+        self.folder.path().join("saves").join(name)
+    }
+
+    fn snapshots(&self) -> Snapshots {
+        Snapshots::new(self.folder.path().join("backups"))
+    }
+
+    fn cloud(&self, name: &str) -> Option<Vec<u8>> {
+        self.steam.steam().files.borrow().get(name).cloned()
+    }
+
+    fn files(&self, live: Option<&[RemoteFile]>) -> Vec<GameFile> {
+        live.unwrap_or_default()
+            .iter()
+            .map(|remote| GameFile {
+                cloud_name: remote.filename.clone(),
+                root: 0,
+                name: remote.filename.clone(),
+                cloud: Some(FileVersion {
+                    size: u64::from(remote.file_size),
+                    time: Some(5),
+                    sha1: Some(remote.file_sha.clone()),
+                }),
+                local: None,
+                local_path: Some(self.local(&remote.filename)),
+                record: None,
+                status: FileStatus::CloudOnly,
+            })
+            .collect()
+    }
+
+    fn perform(&self, kind: OperationKind, task: Task) -> Operation {
+        let app = App {
+            id: 7,
+            name: "Steam".to_string(),
+        };
+        self.operations.shared.lock().operations.insert(
+            0,
+            Operation {
+                id: 1,
+                kind,
+                app_id: app.id,
+                app_name: app.name.clone(),
+                state: OperationState::Running,
+                finished_at: None,
+                steps: steps(&task).into_iter().map(Step::pending).collect(),
+                files: Vec::new(),
+                output: None,
+                task: task.clone(),
+            },
+        );
+        let recorder = Recorder {
+            shared: self.operations.shared.clone(),
+            id: 1,
+            cancelled: Arc::new(AtomicBool::new(self.cancelled)),
+        };
+        let state = Runner {
+            recorder: &recorder,
+            service: if self.offline {
+                Err("offline".to_string())
+            } else {
+                Ok(&self.steam)
+            },
+            place: &|_, name| Some(self.local(name)),
+            files: &|_, live| Ok(self.files(live)),
+            snapshots: &self.snapshots(),
+            app: &app,
+        }
+        .perform(&task)
+        .unwrap_or(OperationState::Failed);
+        recorder.finish(state);
+        self.operations.shared.lock().operations.remove(0)
+    }
+
+    fn change(&self, changes: Vec<Change>) -> Operation {
+        self.perform(OperationKind::CloudDelete, Task::Change { changes })
+    }
+
+    // 云端和本地都是现在的样子，还没有要求改动
+    fn seen(&self, name: &str) -> Change {
+        Change {
+            cloud_name: name.to_string(),
+            cloud_seen: self.cloud(name).map(|data| sha1(&data)),
+            local_seen: LocalSeen::at(&self.local(name)),
+            cloud: None,
+            local: None,
+        }
+    }
+
+    fn delete(&self, name: &str) -> Change {
+        Change {
+            cloud: Some(CloudChange::Delete),
+            ..self.seen(name)
+        }
+    }
+
+    // 用 `data` 替换两侧
+    fn restore(&self, name: &str, data: &[u8]) -> Change {
+        let path = self.folder.path().join(format!("source of {name}"));
+        std::fs::write(&path, data).unwrap();
+        let source = Source::of(path, None).unwrap();
+        Change {
+            cloud: Some(CloudChange::Upload(source.clone())),
+            local: Some(LocalChange::Write(source)),
+            ..self.seen(name)
+        }
+    }
+}
+
+impl Operation {
+    fn state_of(&self, name: &str) -> FileState {
+        let file = self.files.iter().find(|file| file.cloud_name == name);
+        file.unwrap().state
+    }
+
+    fn step(&self, kind: StepKind) -> &Step {
+        self.steps.iter().find(|step| step.kind == kind).unwrap()
+    }
+}
+
+#[test]
+fn only_the_confirmed_files_are_deleted_after_a_backup() {
+    let computer = Computer::new(FakeSteam::with(&["a", "b", "c"]));
+
+    let operation = computer.change(vec![computer.delete("b")]);
+
+    assert_eq!(operation.state, OperationState::Done);
+    let steam = computer.steam.steam();
+    let batches: Vec<BeginBatchRequest> = steam.requests("Cloud.BeginAppUploadBatch#1");
+    assert_eq!(batches[0].files_to_delete, ["b"]);
+    let deletes: Vec<DeleteRequest> = steam.requests("Cloud.ClientDeleteFile#1");
+    assert_eq!(deletes.len(), 1);
+    assert_eq!(deletes[0].upload_batch_id, 42);
+    let snapshot = &computer.snapshots().list(7)[0];
+    assert_eq!(snapshot.manifest.files[0].cloud_name, "b");
+}
+
+#[test]
+fn nothing_is_changed_when_a_file_cannot_be_backed_up() {
+    let computer = Computer::new(FakeSteam {
+        unreadable: vec!["b"],
+        ..FakeSteam::with(&["a", "b"])
+    });
+
+    let operation = computer.change(vec![computer.delete("a"), computer.delete("b")]);
+
+    assert_eq!(operation.state, OperationState::Failed);
+    assert_eq!(operation.step(StepKind::Backup).state, StepState::Failed);
+    assert_eq!(operation.step(StepKind::Delete).state, StepState::Skipped);
+    assert!(computer.steam.steam().calls.borrow().is_empty());
+}
+
+#[test]
+fn nothing_is_changed_when_the_cloud_changed_after_confirmation() {
+    let computer = Computer::new(FakeSteam::with(&["a", "b"]));
+    let changes = vec![computer.delete("a"), computer.delete("b")];
+    let files = &computer.steam.steam().files;
+    files.borrow_mut().insert("b".to_string(), b"new".to_vec());
+
+    let operation = computer.change(changes);
+
+    assert_eq!(operation.state, OperationState::Failed);
+    assert!(computer.steam.steam().calls.borrow().is_empty());
+}
+
+#[test]
+fn nothing_is_changed_when_the_local_file_changed_after_confirmation() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", b"old");
+    let changes = vec![computer.restore("a", b"restored")];
+    computer.save("a", b"played on");
+
+    let operation = computer.change(changes);
+
+    assert_eq!(operation.state, OperationState::Failed);
+    assert_eq!(std::fs::read(computer.local("a")).unwrap(), b"played on");
+    assert!(computer.steam.steam().calls.borrow().is_empty());
+}
+
+#[test]
+fn the_batch_is_closed_as_failed_when_a_delete_is_refused() {
+    let computer = Computer::new(FakeSteam {
+        refused: vec!["a"],
+        ..FakeSteam::with(&["a", "b"])
+    });
+
+    let operation = computer.change(vec![computer.delete("a"), computer.delete("b")]);
+
+    assert_eq!(operation.state, OperationState::Partial);
+    assert_eq!(operation.state_of("a"), FileState::Failed);
+    assert_eq!(operation.state_of("b"), FileState::Done);
+    let closed: Vec<CompleteBatchRequest> = computer
+        .steam
+        .steam()
+        .requests("Cloud.CompleteAppUploadBatchBlocking#1");
+    assert_eq!(closed[0].batch_eresult, RESULT_FAIL);
+}
+
+#[test]
+fn a_file_still_in_the_cloud_afterwards_is_not_called_deleted() {
+    let computer = Computer::new(FakeSteam {
+        stuck: vec!["a"],
+        ..FakeSteam::with(&["a"])
+    });
+    let operation = computer.change(vec![computer.delete("a")]);
+    assert_eq!(operation.state, OperationState::Failed);
+    assert_eq!(operation.state_of("a"), FileState::Failed);
+}
+
+#[test]
+fn a_request_without_a_reply_counts_when_the_cloud_shows_it() {
+    let computer = Computer::new(FakeSteam {
+        silent: vec!["a", "b"],
+        ..FakeSteam::with(&["a", "b"])
+    });
+    let operation = computer.change(vec![computer.delete("a"), computer.restore("b", b"new")]);
+    assert_eq!(operation.state, OperationState::Done);
+}
+
+#[test]
+fn cancelling_before_the_first_request_changes_nothing() {
+    let computer = Computer {
+        cancelled: true,
+        ..Computer::new(FakeSteam::with(&["a"]))
+    };
+    let operation = computer.change(vec![computer.delete("a")]);
+    assert_eq!(operation.state, OperationState::Cancelled);
+    assert!(computer.steam.steam().calls.borrow().is_empty());
+}
+
+#[test]
+fn every_call_to_steam_is_recorded() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    let operation = computer.change(vec![computer.delete("a")]);
+    let calls = &operation.step(StepKind::Delete).calls;
+    assert_eq!(calls[0].method, "Cloud.ClientDeleteFile#1");
+    assert_eq!(
+        operation.step(StepKind::BeginBatch).facts,
+        [
+            ("batch_id".to_string(), "42".to_string()),
+            ("change_number".to_string(), "9".to_string())
+        ]
+    );
+}
+
+#[test]
+fn removing_from_the_cloud_only_is_not_an_explicit_delete() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", b"mine");
+    let forget = Change {
+        cloud: Some(CloudChange::Forget),
+        ..computer.seen("a")
+    };
+
+    computer.change(vec![forget]);
+
+    let steam = computer.steam.steam();
+    let requests: Vec<DeleteRequest> = steam.requests("Cloud.ClientDeleteFile#1");
+    assert!(!requests[0].is_explicit_delete);
+    assert!(computer.local("a").exists());
+}
+
+#[test]
+fn restoring_replaces_both_sides_and_keeps_what_was_there() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", b"local before");
+
+    let operation = computer.change(vec![computer.restore("a", b"restored")]);
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert_eq!(computer.cloud("a").unwrap(), b"restored");
+    assert_eq!(std::fs::read(computer.local("a")).unwrap(), b"restored");
+    let snapshot = &computer.snapshots().list(7)[0];
+    assert_eq!(snapshot.manifest.reason, SnapshotReason::BeforeRestore);
+    let kept: Vec<_> = snapshot
+        .manifest
+        .files
+        .iter()
+        .map(|file| (file.side, snapshot.read(file).unwrap()))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (Side::Cloud, content("a")),
+            (Side::Local, b"local before".to_vec())
+        ]
+    );
+}
+
+#[test]
+fn the_local_file_stays_when_the_cloud_refuses_the_upload() {
+    let computer = Computer::new(FakeSteam {
+        refused: vec!["a"],
+        ..FakeSteam::with(&["a"])
+    });
+    computer.save("a", b"local before");
+
+    let operation = computer.change(vec![computer.restore("a", b"restored")]);
+
+    assert_eq!(operation.state, OperationState::Failed);
+    assert_eq!(std::fs::read(computer.local("a")).unwrap(), b"local before");
+}
+
+#[test]
+fn an_upload_states_the_files_hash_and_time() {
+    let computer = Computer::new(FakeSteam::with(&[]));
+    let source = Source::of(computer.save("new", b"data"), Some(1234)).unwrap();
+    let upload = Change {
+        cloud: Some(CloudChange::Upload(source)),
+        ..computer.seen("new")
+    };
+
+    let operation = computer.change(vec![upload]);
+
+    assert_eq!(operation.state, OperationState::Done);
+    let steam = computer.steam.steam();
+    let batches: Vec<BeginBatchRequest> = steam.requests("Cloud.BeginAppUploadBatch#1");
+    assert_eq!(batches[0].files_to_upload, ["new"]);
+    let begun: Vec<BeginUploadRequest> = steam.requests("Cloud.ClientBeginFileUpload#1");
+    assert_eq!(begun[0].time_stamp, 1234);
+    assert_eq!(crate::cloud_service::hex(&begun[0].file_sha), sha1(b"data"));
+    let commits: Vec<CommitUploadRequest> = steam.requests("Cloud.ClientCommitFileUpload#1");
+    assert!(commits[0].transfer_succeeded);
+    assert!(computer.snapshots().list(7).is_empty());
+}
+
+#[test]
+fn a_file_that_is_already_right_is_left_alone() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", &content("a"));
+
+    let operation = computer.change(vec![computer.restore("a", &content("a"))]);
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert!(computer.steam.steam().calls.borrow().is_empty());
+}
+
+#[test]
+fn restoring_only_this_computer_needs_no_steam() {
+    let computer = Computer {
+        offline: true,
+        ..Computer::new(FakeSteam::with(&["a"]))
+    };
+    let restore = Change {
+        cloud: None,
+        ..computer.restore("a", b"restored")
+    };
+
+    let operation = computer.change(vec![restore]);
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert_eq!(std::fs::read(computer.local("a")).unwrap(), b"restored");
+}
+
+#[test]
+fn the_local_file_can_be_replaced_with_the_cloud_copy() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", b"local before");
+    let download = Change {
+        local: Some(LocalChange::WriteCloud),
+        ..computer.seen("a")
+    };
+
+    let operation = computer.change(vec![download]);
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert_eq!(std::fs::read(computer.local("a")).unwrap(), content("a"));
+    assert_eq!(LocalSeen::at(&computer.local("a")).unwrap().time, Some(5));
+    let snapshot = &computer.snapshots().list(7)[0];
+    assert_eq!(
+        snapshot.read(&snapshot.manifest.files[0]).unwrap(),
+        b"local before"
+    );
+}
+
+#[test]
+fn two_cloud_files_for_one_local_place_are_refused() {
+    let computer = Computer::new(FakeSteam::with(&["Save", "save"]));
+    let download = |name| Change {
+        local: Some(LocalChange::WriteCloud),
+        ..computer.seen(name)
+    };
+    let operation = computer.change(vec![download("Save"), download("save")]);
+    assert_eq!(operation.state, OperationState::Failed);
+}
+
+#[test]
+fn exporting_never_overwrites_a_file() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    let folder = computer.folder.path().join("export");
+    std::fs::create_dir_all(folder.join("Default")).unwrap();
+    std::fs::write(folder.join("Default/a"), b"mine").unwrap();
+    let export = Task::Export {
+        files: Vec::new(),
+        folder: folder.clone(),
+    };
+
+    let operation = computer.perform(OperationKind::Export, export);
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert_eq!(std::fs::read(folder.join("Default/a")).unwrap(), b"mine");
+    assert_eq!(
+        std::fs::read(folder.join("Default/a~2")).unwrap(),
+        content("a")
+    );
+}
+
+#[test]
+fn an_account_backup_makes_a_snapshot_of_each_app() {
+    let computer = Computer::new(FakeSteam::with(&["a", "b"]));
+    let app = |id: u32| App {
+        id,
+        name: format!("app {id}"),
+    };
+
+    let operation = computer.perform(
+        OperationKind::AccountBackup,
+        Task::AccountBackup {
+            apps: vec![app(7), app(8)],
+        },
+    );
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert_eq!(computer.snapshots().apps(), [7, 8]);
+    assert_eq!(computer.snapshots().list(8)[0].manifest.files.len(), 2);
+}
+
+#[test]
+fn trying_again_leaves_out_the_files_that_succeeded() {
+    let computer = Computer::new(FakeSteam {
+        refused: vec!["a"],
+        ..FakeSteam::with(&["a", "b"])
+    });
+    let failed = computer.delete("a");
+
+    let operation = computer.change(vec![failed.clone(), computer.delete("b")]);
+
+    assert_eq!(
+        operation.unfinished(),
+        Task::Change {
+            changes: vec![failed]
+        }
+    );
+}
+
+#[test]
+fn an_operation_cut_off_by_an_exit_is_read_back_as_interrupted() {
+    let folder = tempfile::tempdir().unwrap();
+    let operations = Operations::open(folder.path().to_path_buf());
+    let (started, wait) = std::sync::mpsc::channel();
+    let app = App {
+        id: 7,
+        name: "Steam".to_string(),
+    };
+    let task = Task::Backup { files: Vec::new() };
+    operations.run(
+        OperationKind::Backup,
+        app,
+        task.clone(),
+        &steps(&task),
+        move |recorder| {
+            recorder.step(StepKind::Check, |_| {
+                started.send(()).unwrap();
+                std::thread::park();
+                Ok(OperationState::Done)
+            })
+        },
+    );
+    wait.recv().unwrap();
+
+    let reopened = Operations::open(folder.path().to_path_buf());
+
+    let (_, history) = reopened.wait_for_change(None, Duration::ZERO);
+    assert_eq!(history[0].state, OperationState::Interrupted);
+    assert_eq!(history[0].steps[0].state, StepState::Failed);
+    assert_eq!(history[0].steps[1].state, StepState::Skipped);
+}

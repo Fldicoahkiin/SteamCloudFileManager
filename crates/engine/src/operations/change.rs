@@ -1,0 +1,539 @@
+//! 改动云端或本地的操作：核对、备份两侧、改云端、复查、改本地。
+
+use super::collect::outcome;
+use super::*;
+use crate::cloud_service::{RemoteFile, hex};
+use crate::game_files::file_sha1;
+use crate::snapshot::{Side, SnapshotReason};
+use anyhow::{Context, bail};
+use sha1::{Digest, Sha1};
+use std::collections::HashSet;
+use std::io::Write;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub(super) fn steps(changes: &[Change]) -> Vec<StepKind> {
+    let any = |test: fn(&Change) -> bool| changes.iter().any(test);
+    let uploads = any(|change| matches!(change.cloud, Some(CloudChange::Upload(_))));
+    let deletes = any(|change| {
+        matches!(
+            change.cloud,
+            Some(CloudChange::Delete | CloudChange::Forget)
+        )
+    });
+    let cloud = uploads || deletes;
+    let writes = any(|change| {
+        matches!(
+            change.local,
+            Some(LocalChange::Write(_) | LocalChange::WriteCloud)
+        )
+    });
+    let trashes = any(|change| matches!(change.local, Some(LocalChange::Trash)));
+    [
+        (StepKind::Check, true),
+        (StepKind::Backup, true),
+        (StepKind::BeginBatch, cloud),
+        (StepKind::Upload, uploads),
+        (StepKind::Delete, deletes),
+        (StepKind::CompleteBatch, cloud),
+        (StepKind::Verify, cloud),
+        (StepKind::WriteLocal, writes),
+        (StepKind::TrashLocal, trashes),
+    ]
+    .into_iter()
+    .filter_map(|(step, needed)| needed.then_some(step))
+    .collect()
+}
+
+// 核对过的改动：已经是目标样子的一侧不再动
+struct Checked<'a> {
+    change: &'a Change,
+    remote: Option<RemoteFile>,
+    /// 本地文件的位置；不动本地时为 `None`。
+    local_path: Option<PathBuf>,
+    cloud: Option<&'a CloudChange>,
+    local: Option<&'a LocalChange>,
+}
+
+impl Checked<'_> {
+    fn name(&self) -> &str {
+        &self.change.cloud_name
+    }
+}
+
+impl<S: SteamService> Runner<'_, S> {
+    pub(super) fn change(&self, changes: &[Change]) -> Result<OperationState> {
+        self.recorder.set_files(
+            changes
+                .iter()
+                .map(|change| OperationFile {
+                    cloud_name: change.cloud_name.clone(),
+                    size: 0,
+                    state: FileState::Pending,
+                    error: None,
+                })
+                .collect(),
+        );
+        let files = self.recorder.step(StepKind::Check, |step| {
+            let files = self.check(changes);
+            self.take_calls(step);
+            files
+        })?;
+        for file in &files {
+            let size = file
+                .remote
+                .as_ref()
+                .map(|remote| u64::from(remote.file_size));
+            let size = size.or(file.change.local_seen.as_ref().map(|seen| seen.size));
+            self.recorder.set_size(file.name(), size.unwrap_or(0));
+        }
+        self.recorder
+            .step(StepKind::Backup, |step| self.back_up_before(step, &files))?;
+        if self.recorder.is_cancelled() {
+            return Ok(OperationState::Cancelled);
+        }
+
+        let failed = self.change_cloud(&files)?;
+        self.change_local(&files, failed)?;
+
+        let mut done = 0;
+        self.recorder.update(|operation| {
+            done = operation
+                .files
+                .iter()
+                .filter(|file| file.state == FileState::Done)
+                .count();
+        });
+        Ok(match outcome(done, files.len()) {
+            OperationState::Done => OperationState::Done,
+            _ if self.recorder.is_cancelled() => OperationState::Cancelled,
+            state => state,
+        })
+    }
+
+    // 两侧都和用户确认时一样才继续
+    fn check<'c>(&self, changes: &'c [Change]) -> Result<Vec<Checked<'c>>> {
+        if changes.is_empty() {
+            bail!(say!("没有选择文件", "No files were selected"));
+        }
+        let needs_cloud = changes.iter().any(|change| {
+            change.cloud.is_some() || matches!(change.local, Some(LocalChange::WriteCloud))
+        });
+        let mut live: HashMap<String, RemoteFile> = HashMap::new();
+        if needs_cloud {
+            for file in self.service()?.files(self.app.id)? {
+                live.insert(file.filename.clone(), file);
+            }
+        }
+        let mut places = HashSet::new();
+        let mut files = Vec::new();
+        for change in changes {
+            let name = &change.cloud_name;
+            let remote = live.remove(name);
+            let sha = remote.as_ref().map(|file| file.file_sha.to_lowercase());
+            let uses_cloud =
+                change.cloud.is_some() || matches!(change.local, Some(LocalChange::WriteCloud));
+            if uses_cloud && sha != change.cloud_seen {
+                bail!(say!(
+                    "云端文件在确认之后变了: {name}",
+                    "The file in the cloud changed after you confirmed: {name}"
+                ));
+            }
+            if let Some(source) = sources(change).next() {
+                source.check()?;
+            }
+
+            let local_path = match change.local {
+                None => None,
+                Some(_) => Some(self.local_place(change, &mut places)?),
+            };
+            let local_sha = local_path.as_deref().and_then(|path| file_sha1(path).ok());
+            files.push(Checked {
+                change,
+                cloud: change.cloud.as_ref().filter(|wanted| match wanted {
+                    CloudChange::Upload(source) => sha.as_ref() != Some(&source.sha1),
+                    CloudChange::Delete | CloudChange::Forget => sha.is_some(),
+                }),
+                local: change.local.as_ref().filter(|wanted| match wanted {
+                    LocalChange::Write(source) => local_sha.as_ref() != Some(&source.sha1),
+                    LocalChange::WriteCloud => local_sha != sha,
+                    LocalChange::Trash => local_sha.is_some(),
+                }),
+                remote,
+                local_path,
+            });
+        }
+        Ok(files)
+    }
+
+    fn local_place(&self, change: &Change, places: &mut HashSet<String>) -> Result<PathBuf> {
+        let name = &change.cloud_name;
+        let path = (self.place)(self.app.id, name).with_context(|| {
+            say!(
+                "这台电脑上没有对应的位置: {name}",
+                "This computer has no place for the file: {name}"
+            )
+        })?;
+        unchanged(&path, change)?;
+        // 云端区分大小写，这台电脑的磁盘可能不区分
+        if !places.insert(path.to_string_lossy().to_lowercase()) {
+            bail!(say!(
+                "两个云文件对应同一个本地位置: {name}",
+                "Two cloud files belong to the same place on this computer: {name}"
+            ));
+        }
+        Ok(path)
+    }
+
+    // 会被改掉的内容先存进一个快照，有一个存不下来就停止
+    fn back_up_before(&self, step: &StepRecorder, files: &[Checked]) -> Result<()> {
+        let mut writer = self
+            .snapshots
+            .create(self.app.id, &self.app.name, reason(files))?;
+        for (index, file) in files.iter().enumerate() {
+            step.progress(index, files.len());
+            if self.recorder.is_cancelled() {
+                return Ok(());
+            }
+            let name = file.name();
+            let failed = || say!("没能备份 {name}", "Could not back up {name}");
+            let mut saved = None;
+            if let (Some(_), Some(remote)) = (file.cloud, &file.remote) {
+                let time = i64::try_from(remote.timestamp).ok();
+                let data = self.service()?.download(remote);
+                self.take_calls(step);
+                writer
+                    .add(name, Side::Cloud, &data.with_context(failed)?, time)
+                    .with_context(failed)?;
+                saved = Some(remote.file_sha.to_lowercase());
+            }
+            if let (Some(_), Some(path), Some(seen)) =
+                (file.local, &file.local_path, &file.change.local_seen)
+            {
+                let data = read_file(path).with_context(failed)?;
+                if saved != Some(hex(&Sha1::digest(&data))) {
+                    writer
+                        .add(name, Side::Local, &data, seen.time)
+                        .with_context(failed)?;
+                }
+            }
+        }
+        step.progress(files.len(), files.len());
+        if !writer.is_empty() {
+            let snapshot = writer.finish()?;
+            self.recorder
+                .update(|operation| operation.output = Some(snapshot.path));
+            self.snapshots.prune(self.app.id);
+        }
+        Ok(())
+    }
+
+    // 返回没有成功的文件
+    fn change_cloud(&self, files: &[Checked]) -> Result<HashSet<String>> {
+        let changed: Vec<&Checked> = files.iter().filter(|file| file.cloud.is_some()).collect();
+        if changed.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let service = self.service()?;
+        let app_id = self.app.id;
+        let names = |uploads: bool| {
+            changed
+                .iter()
+                .filter(|file| matches!(file.cloud, Some(CloudChange::Upload(_))) == uploads)
+                .map(|file| file.name().to_string())
+                .collect::<Vec<_>>()
+        };
+        let batch = self.recorder.step(StepKind::BeginBatch, |step| {
+            let batch = service.begin_batch(app_id, names(true), names(false));
+            self.take_calls(step);
+            let batch = batch?;
+            step.fact("batch_id", batch.id);
+            step.fact("change_number", batch.change_number);
+            Ok(batch)
+        })?;
+
+        let mut errors: HashMap<&str, String> = HashMap::new();
+        let mut tried: HashSet<&str> = HashSet::new();
+        for (kind, uploads) in [(StepKind::Upload, true), (StepKind::Delete, false)] {
+            let turn: Vec<&&Checked> = changed
+                .iter()
+                .filter(|file| matches!(file.cloud, Some(CloudChange::Upload(_))) == uploads)
+                .collect();
+            if turn.is_empty() {
+                continue;
+            }
+            self.recorder.step(kind, |step| {
+                for (index, file) in turn.iter().enumerate() {
+                    step.progress(index, turn.len());
+                    if self.recorder.is_cancelled() {
+                        return Ok(());
+                    }
+                    let name = file.name();
+                    tried.insert(name);
+                    let result = match file.cloud {
+                        Some(CloudChange::Upload(source)) => source.read().and_then(|data| {
+                            service.upload(app_id, name, &data, source.time_or_now(), batch.id)
+                        }),
+                        Some(CloudChange::Forget) => {
+                            service.delete_file(app_id, name, false, batch.id)
+                        }
+                        _ => service.delete_file(app_id, name, true, batch.id),
+                    };
+                    self.take_calls(step);
+                    if let Err(e) = result {
+                        let error = format!("{e:#}");
+                        step.fail(error.clone());
+                        errors.insert(name, error);
+                    }
+                }
+                step.progress(turn.len(), turn.len());
+                Ok(())
+            })?;
+        }
+
+        // 不管前面有没有失败，批次都要结束；这一步失败也还要核对结果
+        let complete = errors.is_empty() && tried.len() == changed.len();
+        let _ = self.recorder.step(StepKind::CompleteBatch, |step| {
+            let result = service.complete_batch(app_id, batch.id, complete);
+            self.take_calls(step);
+            result
+        });
+
+        // 以云端的实际内容为准：没等到回应的请求可能已经生效，答应了的也可能没做
+        let live: HashMap<String, String> = self.recorder.step(StepKind::Verify, |step| {
+            let files = service.files(app_id);
+            self.take_calls(step);
+            let files = files.with_context(|| {
+                say!(
+                    "请求已发出，但没能确认结果",
+                    "The requests were sent, but the result could not be confirmed"
+                )
+            })?;
+            step.fact("files_left", files.len());
+            Ok(files
+                .into_iter()
+                .map(|file| (file.filename, file.file_sha.to_lowercase()))
+                .collect())
+        })?;
+        let mut failed = HashSet::new();
+        for file in &changed {
+            let name = file.name();
+            let now = live.get(name);
+            let succeeded = match file.cloud {
+                Some(CloudChange::Upload(source)) => now == Some(&source.sha1),
+                _ => now.is_none(),
+            };
+            if succeeded {
+                continue;
+            }
+            failed.insert(name.to_string());
+            if tried.contains(name) {
+                let error = errors.remove(name).unwrap_or_else(|| {
+                    say!(
+                        "Steam 接受了请求，但云端没有变化",
+                        "Steam accepted the request, but the cloud did not change"
+                    )
+                });
+                self.recorder.set_file(name, FileState::Failed, Some(error));
+            }
+        }
+        Ok(failed)
+    }
+
+    // 云端没改成的文件，本地也不动，两侧保持原来的关系
+    fn change_local(&self, files: &[Checked], failed: HashSet<String>) -> Result<()> {
+        let ready: Vec<&Checked> = files
+            .iter()
+            .filter(|file| !failed.contains(file.name()))
+            .collect();
+        for file in ready.iter().filter(|file| file.local.is_none()) {
+            self.recorder.set_file(file.name(), FileState::Done, None);
+        }
+        for (kind, trashes) in [(StepKind::WriteLocal, false), (StepKind::TrashLocal, true)] {
+            let turn: Vec<&&Checked> = ready
+                .iter()
+                .filter(|file| {
+                    file.local
+                        .is_some_and(|local| (*local == LocalChange::Trash) == trashes)
+                })
+                .collect();
+            if turn.is_empty() {
+                continue;
+            }
+            self.recorder.step(kind, |step| {
+                for (index, file) in turn.iter().enumerate() {
+                    step.progress(index, turn.len());
+                    if self.recorder.is_cancelled() {
+                        return Ok(());
+                    }
+                    let result = self.change_local_file(file);
+                    self.take_calls(step);
+                    let (state, error) = match result {
+                        Ok(()) => (FileState::Done, None),
+                        Err(e) => {
+                            let error = format!("{e:#}");
+                            step.fail(error.clone());
+                            (FileState::Failed, Some(error))
+                        }
+                    };
+                    self.recorder.set_file(file.name(), state, error);
+                }
+                step.progress(turn.len(), turn.len());
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    fn change_local_file(&self, file: &Checked) -> Result<()> {
+        let (Some(path), Some(change)) = (&file.local_path, file.local) else {
+            return Ok(());
+        };
+        match change {
+            LocalChange::Write(source) => {
+                let data = source.read()?;
+                // 云端变了以后，Steam 可能已经先把新内容写到本地
+                if file_sha1(path).is_ok_and(|sha1| sha1 == source.sha1) {
+                    return Ok(());
+                }
+                unchanged(path, file.change)?;
+                replace(path, &data, source.time_or_now())
+            }
+            LocalChange::WriteCloud => {
+                let remote = file
+                    .remote
+                    .as_ref()
+                    .with_context(|| say!("云端没有这个文件", "The file is not in the cloud"))?;
+                let data = self.service()?.download(remote)?;
+                unchanged(path, file.change)?;
+                replace(path, &data, remote.timestamp)
+            }
+            LocalChange::Trash => {
+                // 云端删除以后，Steam 可能已经先删掉了本地文件
+                if !path.exists() {
+                    return Ok(());
+                }
+                unchanged(path, file.change)?;
+                trash::delete(path).with_context(|| {
+                    say!(
+                        "无法移到回收站",
+                        "Could not move the file to the recycle bin"
+                    )
+                })
+            }
+        }
+    }
+}
+
+fn unchanged(path: &Path, change: &Change) -> Result<()> {
+    let name = &change.cloud_name;
+    ensure!(
+        LocalSeen::at(path) == change.local_seen,
+        say!(
+            "本地文件在确认之后变了: {name}",
+            "The file on this computer changed after you confirmed: {name}"
+        )
+    );
+    Ok(())
+}
+
+fn sources(change: &Change) -> impl Iterator<Item = &Source> {
+    let cloud = match &change.cloud {
+        Some(CloudChange::Upload(source)) => Some(source),
+        _ => None,
+    };
+    let local = match &change.local {
+        Some(LocalChange::Write(source)) => Some(source),
+        _ => None,
+    };
+    cloud.into_iter().chain(local)
+}
+
+fn reason(files: &[Checked]) -> SnapshotReason {
+    let any = |test: fn(&Change) -> bool| files.iter().any(|file| test(file.change));
+    if any(|change| matches!(change.local, Some(LocalChange::Write(_)))) {
+        SnapshotReason::BeforeRestore
+    } else if any(|change| matches!(change.cloud, Some(CloudChange::Upload(_)))) {
+        SnapshotReason::BeforeUpload
+    } else if any(|change| matches!(change.local, Some(LocalChange::WriteCloud))) {
+        SnapshotReason::BeforeDownload
+    } else {
+        SnapshotReason::BeforeDelete
+    }
+}
+
+impl Source {
+    /// 磁盘上一个文件现在的内容。
+    pub fn of(path: PathBuf, time: Option<i64>) -> Result<Self> {
+        let shown = path.display();
+        let sha1 =
+            file_sha1(&path).with_context(|| say!("无法读取 {shown}", "Cannot read {shown}"))?;
+        Ok(Self { path, sha1, time })
+    }
+
+    fn check(&self) -> Result<()> {
+        self.read().map(|_| ())
+    }
+
+    fn read(&self) -> Result<Vec<u8>> {
+        let data = read_file(&self.path)?;
+        let shown = self.path.display();
+        ensure!(
+            hex(&Sha1::digest(&data)) == self.sha1,
+            say!(
+                "文件的内容变了，没有使用: {shown}",
+                "The file's content changed, so it was not used: {shown}"
+            )
+        );
+        Ok(data)
+    }
+
+    fn time_or_now(&self) -> u64 {
+        self.time
+            .and_then(|time| u64::try_from(time).ok())
+            .unwrap_or_else(|| {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+            })
+    }
+}
+
+impl LocalSeen {
+    /// 磁盘上现在的文件。
+    pub fn at(path: &Path) -> Option<Self> {
+        let metadata = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+        Some(Self {
+            size: metadata.len(),
+            time: modified(&metadata),
+        })
+    }
+}
+
+// Unix 秒
+fn modified(metadata: &std::fs::Metadata) -> Option<i64> {
+    let age = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(age.as_secs()).ok()
+}
+
+// 先写临时文件再换上去，中途失败时原文件还在
+fn replace(path: &Path, data: &[u8], time: u64) -> Result<()> {
+    let shown = path.display();
+    let failed = || say!("无法写入 {shown}", "Cannot write {shown}");
+    let folder = path.parent().with_context(failed)?;
+    std::fs::create_dir_all(folder).with_context(failed)?;
+    let mut name = path.file_name().with_context(failed)?.to_os_string();
+    name.push(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
+    let temporary = folder.join(name);
+    let written = std::fs::File::create_new(&temporary).and_then(|mut file| {
+        file.write_all(data)?;
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(time))?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written.with_context(failed)
+}

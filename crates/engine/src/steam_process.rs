@@ -1,3 +1,4 @@
+use crate::language::say;
 use anyhow::{Result, anyhow};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -302,7 +303,7 @@ fn start_steam_macos() -> Result<()> {
         .arg("--args")
         .arg("-cef-enable-debugging")
         .spawn()
-        .map_err(|e| anyhow!("无法启动 Steam: {}", e))?;
+        .map_err(|e| anyhow!(say!("无法启动 Steam: {e}", "Cannot start Steam: {e}")))?;
 
     // 等待进程启动
     if !wait_for_steam_startup(30) {
@@ -354,7 +355,7 @@ fn start_steam_windows() -> Result<()> {
     let steam_exe = steam_dir.join("steam.exe");
 
     if !steam_exe.exists() {
-        return Err(anyhow!("找不到 steam.exe"));
+        return Err(anyhow!(say!("找不到 steam.exe", "steam.exe was not found")));
     }
 
     tracing::debug!(path = ?steam_exe, "正在启动 Steam，添加参数: -cef-enable-debugging");
@@ -370,7 +371,7 @@ fn start_steam_windows() -> Result<()> {
             winapi::um::winbase::DETACHED_PROCESS | winapi::um::winbase::CREATE_NEW_PROCESS_GROUP,
         )
         .spawn()
-        .map_err(|e| anyhow!("无法启动 Steam: {}", e))?;
+        .map_err(|e| anyhow!(say!("无法启动 Steam: {e}", "Cannot start Steam: {e}")))?;
 
     // 等待进程启动
     if !wait_for_steam_startup(30) {
@@ -429,7 +430,7 @@ fn start_steam_linux() -> Result<()> {
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .spawn()
-                .map_err(|e| anyhow!("无法启动 Steam: {}", e))?;
+                .map_err(|e| anyhow!(say!("无法启动 Steam: {e}", "Cannot start Steam: {e}")))?;
 
             std::thread::sleep(std::time::Duration::from_secs(2));
 

@@ -1,16 +1,24 @@
 import { Text, View } from "nsh";
 import { Command, Dialog, type CommandItem } from "nsh/base";
 import { t } from "nsh/i18n";
-import { Operations } from "engine-bridge";
-import { dialog, gameTitle, games, openGame, selectedGame, showsActivity } from "./state";
+import { backUp, backUpAccount, dialog, gameTitle, games, openGame, pickAndUpload, preferences, saveCopies, saveReport, selectedGame, showsActivity } from "./state";
 import { Icon } from "./ui/Icon";
 
 export function CommandPalette() {
   const close = () => dialog.set(null);
+  const group = t("commands.actions");
   const items = (): CommandItem[] => [
     ...(selectedGame()
-      ? [{ id: "backup", label: t("commands.backup", { name: gameTitle(selectedGame()!) }), group: t("commands.actions") }]
+      ? [
+          { id: "backup", label: t("commands.backup", { name: gameTitle(selectedGame()!) }), group },
+          { id: "saveCopies", label: t("commands.saveCopies", { name: gameTitle(selectedGame()!) }), group },
+          ...(preferences().cloudChanges
+            ? [{ id: "upload", label: t("commands.upload", { name: gameTitle(selectedGame()!) }), group }]
+            : []),
+        ]
       : []),
+    { id: "backupAccount", label: t("action.backupAccount"), group },
+    { id: "report", label: t("settings.report"), group },
     { id: "activity", label: t("activity.title"), group: t("commands.actions") },
     { id: "setup", label: t("setup.title"), group: t("commands.actions") },
     { id: "settings", label: t("settings.title"), group: t("commands.actions"), shortcut: "mod+," },
@@ -25,10 +33,12 @@ export function CommandPalette() {
     close();
     const game = games()?.find((item) => `game:${item.appId}` === id);
     if (game) openGame(game);
-    else if (id === "backup") {
-      void Operations.backup(selectedGame()!.appId, gameTitle(selectedGame()!), []);
-      showsActivity.set(true);
-    } else if (id === "activity") showsActivity.set(true);
+    else if (id === "backup") void backUp(selectedGame()!);
+    else if (id === "saveCopies") void saveCopies(selectedGame()!);
+    else if (id === "upload") void pickAndUpload(selectedGame()!);
+    else if (id === "backupAccount") void backUpAccount();
+    else if (id === "report") void saveReport();
+    else if (id === "activity") showsActivity.set(true);
     else if (id === "setup" || id === "settings") dialog.set({ kind: id });
   };
   return (

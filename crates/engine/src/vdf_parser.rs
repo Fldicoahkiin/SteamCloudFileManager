@@ -227,7 +227,10 @@ impl VdfParser {
             .join("remotecache.vdf");
 
         if !vdf_path.exists() {
-            return Err(anyhow!("remotecache.vdf不存在: {:?}", vdf_path));
+            return Err(anyhow!(crate::language::say!(
+                "Steam 没有在这台电脑上同步过这个应用",
+                "Steam has not synced this app on this computer"
+            )));
         }
 
         let content = fs::read_to_string(&vdf_path)?;

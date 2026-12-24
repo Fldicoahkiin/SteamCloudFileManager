@@ -1,9 +1,10 @@
 use crate::off_ui;
+use crate::operations::snapshots;
 use nsh_core::prelude::*;
+use std::path::Path;
 use steam_cloud_engine::{
-    backup,
     cloud_log::{self, SyncAction as Action, SyncOutcome as Outcome},
-    snapshot::{SnapshotReason as Reason, Snapshots},
+    snapshot::{Side, SnapshotReason as Reason},
     vdf_parser::VdfParser,
 };
 
@@ -56,6 +57,8 @@ pub struct SyncSession {
     pub batch_id: Option<String>,
     pub outcome: SyncOutcome,
     pub conflict: bool,
+    /// It failed because Steam was not connected to its servers.
+    pub offline: bool,
     pub events: Vec<SyncEvent>,
     pub lines: Vec<LogLine>,
 }
@@ -64,14 +67,26 @@ pub struct SyncSession {
 pub enum SnapshotReason {
     Manual,
     BeforeDelete,
+    BeforeRestore,
+    BeforeUpload,
+    BeforeDownload,
+    Automatic,
+    Imported,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SnapshotFile {
     pub cloud_name: String,
+    /// Where the copy is on this computer.
+    pub path: String,
+    /// It was this computer's copy, and the cloud had another or none.
+    pub was_local: bool,
     /// In bytes.
     pub size: f64,
-    pub sha1: String,
+    /// `null` in backups made by version 1.3.
+    pub sha1: Option<String>,
+    /// Unix time in milliseconds.
+    pub time: Option<f64>,
 }
 
 /// A backup of a game's files on this computer.
@@ -99,6 +114,11 @@ impl History {
     pub async fn snapshots(app_id: u32) -> Result<Vec<Snapshot>, String> {
         off_ui(move || read_snapshots(app_id)).await
     }
+
+    /// Moves a backup to the recycle bin.
+    pub async fn trash_snapshot(path: String) -> Result<(), String> {
+        off_ui(move || snapshots()?.trash(Path::new(&path))).await
+    }
 }
 
 fn read_syncs(app_id: u32) -> anyhow::Result<Vec<SyncSession>> {
@@ -120,6 +140,7 @@ fn read_syncs(app_id: u32) -> anyhow::Result<Vec<SyncSession>> {
                 Outcome::Unfinished => SyncOutcome::Unfinished,
             },
             conflict: session.conflict,
+            offline: session.offline,
             events: session
                 .events
                 .into_iter()
@@ -148,7 +169,7 @@ fn read_syncs(app_id: u32) -> anyhow::Result<Vec<SyncSession>> {
 }
 
 fn read_snapshots(app_id: u32) -> anyhow::Result<Vec<Snapshot>> {
-    Ok(Snapshots::new(backup::get_backup_root_dir()?)
+    Ok(snapshots()?
         .list(app_id)
         .into_iter()
         .map(|snapshot| Snapshot {
@@ -157,15 +178,25 @@ fn read_snapshots(app_id: u32) -> anyhow::Result<Vec<Snapshot>> {
             reason: match snapshot.manifest.reason {
                 Reason::Manual => SnapshotReason::Manual,
                 Reason::BeforeDelete => SnapshotReason::BeforeDelete,
+                Reason::BeforeRestore => SnapshotReason::BeforeRestore,
+                Reason::BeforeUpload => SnapshotReason::BeforeUpload,
+                Reason::BeforeDownload => SnapshotReason::BeforeDownload,
+                Reason::Automatic => SnapshotReason::Automatic,
+                Reason::Imported => SnapshotReason::Imported,
             },
             files: snapshot
                 .manifest
                 .files
-                .into_iter()
-                .map(|file| SnapshotFile {
-                    cloud_name: file.cloud_name,
-                    size: file.size as f64,
-                    sha1: file.sha1,
+                .iter()
+                .filter_map(|file| {
+                    Some(SnapshotFile {
+                        cloud_name: file.cloud_name.clone(),
+                        path: snapshot.file_path(file).ok()?.display().to_string(),
+                        was_local: file.side == Side::Local,
+                        size: file.size as f64,
+                        sha1: Some(file.sha1.clone()).filter(|sha1| !sha1.is_empty()),
+                        time: file.time.map(|seconds| seconds as f64 * 1000.0),
+                    })
                 })
                 .collect(),
         })

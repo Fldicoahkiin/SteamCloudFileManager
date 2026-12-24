@@ -4,16 +4,30 @@ import { t } from "nsh/i18n";
 import { CommandPalette } from "./CommandPalette";
 import { GameView } from "./library/GameView";
 import { Sidebar } from "./library/Sidebar";
+import { followMenu } from "./menu";
 import { ActivityPage } from "./operations/ActivityPage";
-import { DeleteDialog } from "./operations/DeleteDialog";
+import { ChangeDialog } from "./operations/ChangeDialog";
+import { OperationToast } from "./operations/OperationToast";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { SetupDialog } from "./settings/SetupDialog";
-import { dialog, selectedGame, showsActivity, start } from "./state";
+import { WelcomeDialog } from "./settings/WelcomeDialog";
+import { dialog, preferences, savePreferences, selectedGame, showsActivity, start, type Dialog } from "./state";
 import { Empty } from "./ui/controls";
 
+const SIDEBAR_WIDTH = 272;
+const SAVE_DELAY = 500;
+
 export function Shell() {
-  const sidebarWidth = signal(272);
+  // While the user drags; the saved width otherwise.
+  const dragged = signal<number | null>(null);
+  let saving: ReturnType<typeof setTimeout> | undefined;
+  const resize = (size: number) => {
+    dragged.set(size);
+    clearTimeout(saving);
+    saving = setTimeout(() => void savePreferences({ sidebarWidth: size }), SAVE_DELAY);
+  };
   setTimeout(start, 0);
+  followMenu();
   keymap.bind({
     "mod+k": () => dialog.set({ kind: "commands" }),
     "mod+,": () => dialog.set({ kind: "settings" }),
@@ -21,7 +35,13 @@ export function Shell() {
   return (
     <View class="flex-1">
       <ResizablePanelGroup class="flex-1" handleClass="bg-border hover:bg-ring" handleAccessibilityLabel={t("sidebar.resize")}>
-        <ResizablePanel fixed size={sidebarWidth()} minSize={220} maxSize={420} onResize={({ size }) => sidebarWidth.set(size)}>
+        <ResizablePanel
+          fixed
+          size={dragged() ?? preferences().sidebarWidth ?? SIDEBAR_WIDTH}
+          minSize={220}
+          maxSize={420}
+          onResize={({ size }) => resize(size)}
+        >
           <Sidebar />
         </ResizablePanel>
         <ResizablePanel minSize={480}>
@@ -37,22 +57,24 @@ export function Shell() {
           )}
         </ResizablePanel>
       </ResizablePanelGroup>
+      <OperationToast />
       <OpenDialog />
     </View>
   );
 }
 
 function OpenDialog() {
-  const deletion = () => {
+  const opened = <K extends Dialog["kind"]>(kind: K) => {
     const current = dialog();
-    return current?.kind === "delete" ? current : null;
+    return current?.kind === kind ? (current as Extract<Dialog, { kind: K }>) : null;
   };
   return (
     <>
-      {dialog()?.kind === "commands" ? <CommandPalette /> : null}
-      {dialog()?.kind === "settings" ? <SettingsDialog /> : null}
-      {dialog()?.kind === "setup" ? <SetupDialog /> : null}
-      {deletion() ? <DeleteDialog game={deletion()!.game} files={deletion()!.files} /> : null}
+      {opened("commands") ? <CommandPalette /> : null}
+      {opened("settings") ? <SettingsDialog section={opened("settings")!.section ?? "general"} /> : null}
+      {opened("setup") ? <SetupDialog then={opened("setup")!.then ?? null} /> : null}
+      {opened("welcome") ? <WelcomeDialog /> : null}
+      {opened("change") ? <ChangeDialog game={opened("change")!.game} request={opened("change")!.request} /> : null}
     </>
   );
 }

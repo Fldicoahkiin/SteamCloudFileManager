@@ -1,3 +1,4 @@
+use crate::language::say;
 use crate::vdf_parser::UserInfo;
 use anyhow::{Result, anyhow};
 use std::collections::HashMap;
@@ -101,7 +102,10 @@ pub fn find_user_id(steam_path: &Path) -> Result<(String, Option<String>)> {
             }
         }
     }
-    Err(anyhow!("未找到用户ID"))
+    Err(anyhow!(say!(
+        "没有找到登录过的 Steam 账号",
+        "No signed-in Steam account was found"
+    )))
 }
 
 // 获取所有用户信息

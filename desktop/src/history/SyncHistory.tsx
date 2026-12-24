@@ -1,10 +1,10 @@
 import { List, Text, View, computed, resource, signal } from "nsh";
 import { Collapsible } from "nsh/base";
 import { t } from "nsh/i18n";
-import { History, type SyncAction, type SyncSession } from "engine-bridge";
+import { History, Support, type Probe, type SyncAction, type SyncSession } from "engine-bridge";
 import { Disclosure, DisclosureRow } from "../ui/Disclosure";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
-import { Empty, Loading, Switch } from "../ui/controls";
+import { Button, Empty, Loading, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatClock, formatDuration, formatTime } from "../ui/format";
 
@@ -43,6 +43,7 @@ export function SyncHistory(props: { appId: number }) {
     (appId) => History.syncs(appId),
   );
   const showsRoutine = signal(false);
+  const last = computed(() => sessions()?.find((session) => session.outcome !== "unfinished") ?? null);
   const visible = computed(() => (sessions() ?? []).filter((session) => showsRoutine() || !isRoutine(session)));
   const hidden = computed(() => (sessions() ?? []).filter(isRoutine).length);
   return (
@@ -52,6 +53,7 @@ export function SyncHistory(props: { appId: number }) {
         <Text class="text-sm text-foreground">{t("sync.showRoutine", { count: hidden() })}</Text>
         <Switch checked={showsRoutine()} label={t("sync.showRoutine", { count: hidden() })} onChange={(on) => showsRoutine.set(on)} />
       </View>
+      {last() ? <Health session={last()!} /> : null}
       {sessions.error() ? (
         <Empty icon="circle-alert" title={t("sync.unreadable")} text={String(sessions.error())} />
       ) : !sessions() ? (
@@ -67,6 +69,55 @@ export function SyncHistory(props: { appId: number }) {
           {(session) => <SessionRow session={session()} />}
         </List>
       )}
+    </View>
+  );
+}
+
+function healthLook(session: SyncSession): { name: IconName; tone: Tone } {
+  if (session.conflict || session.outcome === "failed") return { name: "triangle-alert", tone: "local" };
+  return { name: "shield-check", tone: "synced" };
+}
+
+function healthText(session: SyncSession): string {
+  if (session.conflict) return t("health.conflict");
+  if (session.outcome === "failed") return t(session.offline ? "health.offline" : "health.failed");
+  return t("health.good");
+}
+
+/** How Steam's last sync went and what to do about it, with a check of the network on demand. */
+function Health(props: { session: SyncSession }) {
+  const probes = signal<Probe[] | null>(null);
+  const busy = signal(false);
+  const probe = async () => {
+    busy.set(true);
+    probes.set(await Support.probe());
+    busy.set(false);
+  };
+  return (
+    <View class="gap-2 border-b border-border px-4 py-3">
+      <View class="flex-row items-center gap-3">
+        <Icon {...healthLook(props.session)} />
+        <View class="flex-1 gap-0.5">
+          <Text class="text-sm font-medium text-foreground">{healthText(props.session)}</Text>
+          <Text class="text-xs text-muted-foreground">{t("health.when", { time: formatTime(props.session.finishedAt) })}</Text>
+        </View>
+        <Button busy={busy()} label={t("health.probe")} onPress={() => void probe()} />
+      </View>
+      {probes() ? (
+        <View class="gap-1 rounded-(--radius) bg-muted px-3 py-2">
+          <Text class="pb-1 text-xs text-foreground">
+            {t(probes()!.every((item) => item.error) ? "health.unreachable" : probes()!.some((item) => item.error) ? "health.partly" : "health.reachable")}
+          </Text>
+          {probes()!.map((item) => (
+            <View class="flex-row gap-3">
+              <Text class="flex-1 select-text truncate font-mono text-xs text-foreground">{item.host}</Text>
+              <Text class={`font-mono text-xs ${item.error ? "text-destructive" : "text-muted-foreground"}`}>
+                {item.error ?? formatDuration(item.elapsedMs)}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

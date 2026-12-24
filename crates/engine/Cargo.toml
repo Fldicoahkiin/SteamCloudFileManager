@@ -27,6 +27,7 @@ sha1 = "0.11.0"
 toml = "1.1.8"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = [ "env-filter" ] }
+trash = "5"
 tungstenite = { version = "0.30.0", features = [ "native-tls" ] }
 ureq = "3.5.0"
 uuid = { version = "1.28.0", features = [ "v4" ] }

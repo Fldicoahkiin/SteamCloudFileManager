@@ -1,0 +1,158 @@
+use crate::off_ui;
+use anyhow::ensure;
+use nsh_core::prelude::*;
+use std::path::PathBuf;
+use steam_cloud_engine::{
+    backup,
+    config::{self, SteamPathValidation},
+    language, logger,
+};
+
+/// What the user chose, kept in config.toml.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Preferences {
+    /// `system`, `light` or `dark`.
+    pub theme: String,
+    /// `auto`, `zh` or `en`.
+    pub language: String,
+    /// Experimental: uploading to and deleting from Steam Cloud directly.
+    pub cloud_changes: bool,
+    /// A system notification when an operation ends while the window is behind others.
+    pub notifications: bool,
+    /// The introduction was shown.
+    pub welcomed: bool,
+    /// The width of the game list; `null` before the user changed it.
+    pub sidebar_width: Option<f64>,
+    /// How many automatic backups to keep for each game; `null` keeps all.
+    pub keep_automatic: Option<u32>,
+    /// The rclone destination backups are copied to, such as `nas:steam-saves`.
+    pub remote: Option<String>,
+}
+
+/// The folders the app reads and writes.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AppFolders {
+    /// Steam's folder when the user chose it; `null` when it is found automatically.
+    pub steam: Option<String>,
+    pub backups: String,
+    /// The user chose the backup folder.
+    pub custom_backups: bool,
+    pub logs: String,
+    pub config: String,
+}
+
+/// Why a folder is not Steam's.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SteamFolderProblem {
+    /// It holds no `userdata` folder.
+    NotSteam,
+    /// No account has signed in there.
+    NoAccounts,
+}
+
+/// The app's settings.
+#[module]
+pub struct Settings;
+
+#[module]
+impl Settings {
+    /// The saved settings.
+    pub async fn read() -> Result<Preferences, String> {
+        off_ui(|| {
+            let config = config::get_config();
+            Ok(Preferences {
+                theme: config.appearance.theme_mode,
+                language: config.appearance.language,
+                cloud_changes: config.steam.cloud_changes_enabled,
+                notifications: config.ui.notifications,
+                welcomed: config.ui.welcomed,
+                sidebar_width: config.ui.sidebar_width,
+                keep_automatic: config.backup.keep_automatic.map(|keep| keep as u32),
+                remote: config.backup.remote,
+            })
+        })
+        .await
+    }
+
+    /// Saves the settings.
+    pub async fn write(preferences: Preferences) -> Result<(), String> {
+        off_ui(move || {
+            config::update_config(|config| {
+                config.appearance.theme_mode = preferences.theme;
+                config.appearance.language = preferences.language;
+                config.steam.cloud_changes_enabled = preferences.cloud_changes;
+                config.ui.notifications = preferences.notifications;
+                config.ui.welcomed = preferences.welcomed;
+                config.ui.sidebar_width = preferences.sidebar_width;
+                config.backup.keep_automatic = preferences.keep_automatic.map(|keep| keep as usize);
+                config.backup.remote = preferences.remote.filter(|remote| !remote.is_empty());
+            })
+        })
+        .await
+    }
+
+    /// Which language the app's errors are in.
+    pub async fn use_english(english: bool) -> Result<(), String> {
+        language::use_english(english);
+        Ok(())
+    }
+
+    /// Where Steam, backups, logs and settings are.
+    pub async fn folders() -> Result<AppFolders, String> {
+        off_ui(|| {
+            let config = config::get_config();
+            Ok(AppFolders {
+                steam: config
+                    .paths
+                    .steam_path
+                    .map(|path| path.display().to_string()),
+                backups: backup::get_backup_root_dir()?.display().to_string(),
+                custom_backups: config.backup.folder.is_some(),
+                logs: logger::get_log_dir()?.display().to_string(),
+                config: config::get_config_dir()?.display().to_string(),
+            })
+        })
+        .await
+    }
+
+    /// Uses `path` as Steam's folder, or finds it automatically with `null`. Resolves to why `path` was not taken.
+    pub async fn set_steam_folder(
+        path: Option<String>,
+    ) -> Result<Option<SteamFolderProblem>, String> {
+        off_ui(move || {
+            let path = path.map(PathBuf::from);
+            if let Some(path) = &path {
+                match config::validate_steam_path(path) {
+                    SteamPathValidation::Valid { .. } => {}
+                    SteamPathValidation::NoUsers => {
+                        return Ok(Some(SteamFolderProblem::NoAccounts));
+                    }
+                    SteamPathValidation::NotExists | SteamPathValidation::InvalidStructure => {
+                        return Ok(Some(SteamFolderProblem::NotSteam));
+                    }
+                }
+            }
+            config::set_custom_steam_path(path)?;
+            Ok(None)
+        })
+        .await
+    }
+
+    /// Keeps new backups in `path`, or in the usual folder with `null`. Earlier backups stay where they are.
+    pub async fn set_backup_folder(path: Option<String>) -> Result<(), String> {
+        off_ui(move || {
+            let folder = path.map(PathBuf::from);
+            if let Some(folder) = &folder {
+                let test = folder.join(format!(".scfm-{}", std::process::id()));
+                ensure!(
+                    std::fs::create_dir(&test).is_ok(),
+                    "{}: read-only",
+                    folder.display()
+                );
+                std::fs::remove_dir(&test)?;
+            }
+            config::update_config(|config| config.backup.folder = folder)
+        })
+        .await
+    }
+}

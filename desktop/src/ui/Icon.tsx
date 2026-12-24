@@ -15,6 +15,8 @@ import clock from "./icons/clock.svg";
 import cloud from "./icons/cloud.svg";
 import cloudOff from "./icons/cloud-off.svg";
 import copy from "./icons/copy.svg";
+import download from "./icons/download.svg";
+import ellipsis from "./icons/ellipsis.svg";
 import equal from "./icons/equal.svg";
 import file from "./icons/file.svg";
 import flaskConical from "./icons/flask-conical.svg";
@@ -23,10 +25,13 @@ import hardDrive from "./icons/hard-drive.svg";
 import loaderCircle from "./icons/loader-circle.svg";
 import minus from "./icons/minus.svg";
 import refreshCw from "./icons/refresh-cw.svg";
+import rotateCcw from "./icons/rotate-ccw.svg";
 import search from "./icons/search.svg";
 import settings from "./icons/settings.svg";
+import shieldCheck from "./icons/shield-check.svg";
 import trash2 from "./icons/trash-2.svg";
 import triangleAlert from "./icons/triangle-alert.svg";
+import upload from "./icons/upload.svg";
 import x from "./icons/x.svg";
 
 const icons = {
@@ -46,6 +51,8 @@ const icons = {
   cloud: cloud,
   "cloud-off": cloudOff,
   copy: copy,
+  download: download,
+  ellipsis: ellipsis,
   equal: equal,
   file: file,
   "flask-conical": flaskConical,
@@ -54,10 +61,13 @@ const icons = {
   "loader-circle": loaderCircle,
   minus: minus,
   "refresh-cw": refreshCw,
+  "rotate-ccw": rotateCcw,
   search: search,
   settings: settings,
+  "shield-check": shieldCheck,
   "trash-2": trash2,
   "triangle-alert": triangleAlert,
+  upload: upload,
   x: x,
 };
 

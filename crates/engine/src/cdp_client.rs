@@ -1,5 +1,6 @@
 use crate::cloud_file::CloudFile;
 use crate::game_scanner::CloudGameInfo;
+use crate::language::say;
 use anyhow::{Result, anyhow};
 use chrono::{Datelike, Local};
 use serde::{Deserialize, Serialize};
@@ -91,7 +92,12 @@ fn list_targets() -> Result<Vec<Target>> {
     let text = cdp_http_agent()
         .get(format!("{}/json", CDP_HTTP_BASE))
         .call()
-        .map_err(|e| anyhow!("无法连接到 Steam 调试端口: {}", e))?
+        .map_err(|e| {
+            anyhow!(say!(
+                "无法连接到 Steam 调试端口: {e}",
+                "Cannot reach Steam's debugging port: {e}"
+            ))
+        })?
         .into_body()
         .read_to_string()?;
     Ok(serde_json::from_str(&text)?)
@@ -174,7 +180,12 @@ impl CdpClient {
                             CDP_HTTP_BASE
                         ))
                         .send_empty()
-                        .map_err(|e| anyhow!("无法创建 CDP 页面: {}", e))?
+                        .map_err(|e| {
+                            anyhow!(say!(
+                                "无法创建 CDP 页面: {e}",
+                                "Cannot open a page in Steam: {e}"
+                            ))
+                        })?
                         .into_body()
                         .read_to_string()?,
                 )?;
@@ -218,12 +229,23 @@ impl CdpClient {
         let target = list_targets()?
             .into_iter()
             .find(is_client_ui)
-            .ok_or_else(|| anyhow!("Steam 界面还没有准备好，请等 Steam 完全启动后重试"))?;
+            .ok_or_else(|| {
+                anyhow!(say!(
+                    "Steam 界面还没有准备好，请等 Steam 完全启动后重试",
+                    "Steam is still starting; try again once its window is open"
+                ))
+            })?;
         Ok(Self {
             socket: open_socket(target)?,
             message_id: 0,
             owned_target_id: None,
         })
+    }
+
+    /// Steam 客户端有没有登录到服务器；认不出的版本按已登录算，由之后的请求说明问题。
+    pub fn is_signed_in(&mut self) -> bool {
+        self.evaluate("window.App?.cm?.m_bLoggedOn !== false")
+            .is_ok_and(|value| value != false)
     }
 
     // 发送命令并等待响应
@@ -247,7 +269,10 @@ impl CdpClient {
                 && resp.id == id
             {
                 if let Some(error) = resp.error {
-                    return Err(anyhow!("CDP 错误: {:?}", error));
+                    return Err(anyhow!(say!(
+                        "CDP 错误: {error:?}",
+                        "Error from Steam's debugging port: {error:?}"
+                    )));
                 }
                 return Ok(resp.result.unwrap_or(Value::Null));
             }
@@ -304,7 +329,10 @@ impl CdpClient {
         )?;
 
         if let Some(exception) = result.get("exceptionDetails") {
-            return Err(anyhow!("JS 执行异常: {:?}", exception));
+            return Err(anyhow!(say!(
+                "JS 执行异常: {exception:?}",
+                "The script failed in Steam: {exception:?}"
+            )));
         }
 
         Ok(result

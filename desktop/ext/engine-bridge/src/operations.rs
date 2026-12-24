@@ -1,19 +1,25 @@
 use crate::off_ui;
+use anyhow::Context;
 use nsh_core::prelude::*;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 use steam_cloud_engine::{
-    backup,
-    cloud_service::RemoteFile,
-    config,
-    operations::{self as engine},
+    backup, config,
+    operations::{self as engine, App, CloudChange, LocalChange, LocalSeen, Source, Task},
     snapshot::Snapshots,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
 pub enum OperationKind {
     Backup,
+    AccountBackup,
+    Export,
     CloudDelete,
+    Forget,
+    Restore,
+    Upload,
+    Download,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -32,10 +38,14 @@ pub enum OperationState {
 pub enum StepKind {
     Check,
     Backup,
+    Save,
     BeginBatch,
+    Upload,
     Delete,
     CompleteBatch,
     Verify,
+    WriteLocal,
+    TrashLocal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -106,8 +116,8 @@ pub struct Operation {
     pub finished_at: Option<f64>,
     pub steps: Vec<Step>,
     pub files: Vec<OperationFile>,
-    /// The folder of the backup it made.
-    pub snapshot: Option<String>,
+    /// The folder of the backup or the copies it made.
+    pub output: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -117,18 +127,60 @@ pub struct OperationList {
     pub operations: Vec<Operation>,
 }
 
-/// A cloud file as the user saw it when they confirmed.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ConfirmedFile {
-    pub cloud_name: String,
-    pub sha1: String,
-    /// Unix time in milliseconds.
-    pub time: f64,
-    /// In bytes.
-    pub size: f64,
+/// What to do with the cloud's copy of a file.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum CloudPlan {
+    /// Upload the file at `source`.
+    Upload,
+    Delete,
+    /// Stop keeping it in the cloud and leave this computer's copy alone.
+    Forget,
 }
 
-/// Backs up and deletes files in the background and keeps the record of how it went.
+/// What to do with this computer's copy of a file.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum LocalPlan {
+    /// Write the content of `source`.
+    Write,
+    /// Write what the cloud holds.
+    WriteCloud,
+    Trash,
+}
+
+/// A version of a local file.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SeenFile {
+    /// In bytes.
+    pub size: f64,
+    /// Unix time in milliseconds.
+    pub time: Option<f64>,
+}
+
+/// How one file should change, with both sides as the user saw them when they confirmed.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PlannedChange {
+    pub cloud_name: String,
+    /// The SHA-1 of the cloud's copy; `null` when the cloud has none.
+    pub cloud_seen: Option<String>,
+    /// `null` when this computer has none.
+    pub local_seen: Option<SeenFile>,
+    /// `null` leaves the cloud alone.
+    pub cloud: Option<CloudPlan>,
+    /// `null` leaves this computer alone.
+    pub local: Option<LocalPlan>,
+    /// Where the new content is.
+    pub source: Option<String>,
+    /// The modification time to record, Unix time in milliseconds; the current time without it.
+    pub source_time: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AppName {
+    pub app_id: u32,
+    pub name: String,
+}
+
+/// Backs up and changes files in the background and keeps the record of how it went.
 #[module]
 pub struct Operations;
 
@@ -150,35 +202,82 @@ impl Operations {
     /// Backs up the named files of a game, all of them when `names` is empty. Resolves to the operation's id.
     pub async fn backup(app_id: u32, app_name: String, names: Vec<String>) -> Result<f64, String> {
         off_ui(move || {
-            Ok(operations()?.start_backup(app_id, &app_name, names, snapshots()?) as f64)
+            start(
+                engine::OperationKind::Backup,
+                app_id,
+                app_name,
+                Task::Backup { files: names },
+            )
         })
         .await
     }
 
-    /// Backs up the files, then deletes them from Steam Cloud. Resolves to the operation's id.
-    pub async fn delete_from_cloud(
+    /// Backs up every file of the games. Resolves to the operation's id.
+    pub async fn backup_account(games: Vec<AppName>) -> Result<f64, String> {
+        off_ui(move || {
+            let apps = games
+                .into_iter()
+                .map(|game| App {
+                    id: game.app_id,
+                    name: game.name,
+                })
+                .collect();
+            start(
+                engine::OperationKind::AccountBackup,
+                0,
+                String::new(),
+                Task::AccountBackup { apps },
+            )
+        })
+        .await
+    }
+
+    /// Copies the named files of a game into `folder`, all of them when `names` is empty. Resolves to the operation's id.
+    pub async fn export(
         app_id: u32,
         app_name: String,
-        files: Vec<ConfirmedFile>,
+        names: Vec<String>,
+        folder: String,
+    ) -> Result<f64, String> {
+        off_ui(move || {
+            start(
+                engine::OperationKind::Export,
+                app_id,
+                app_name,
+                Task::Export {
+                    files: names,
+                    folder: PathBuf::from(folder),
+                },
+            )
+        })
+        .await
+    }
+
+    /// Backs up both sides of the files, then changes them as planned. Resolves to the operation's id.
+    pub async fn change(
+        kind: OperationKind,
+        app_id: u32,
+        app_name: String,
+        changes: Vec<PlannedChange>,
     ) -> Result<f64, String> {
         off_ui(move || {
             anyhow::ensure!(
-                config::get_config().steam.cloud_delete_enabled,
-                "从云端删除是实验功能，请先在设置里打开"
+                config::get_config().steam.cloud_changes_enabled
+                    || changes.iter().all(|change| change.cloud.is_none()),
+                "The experiment is off: cloud_changes_enabled"
             );
-            let files = files
+            let changes = changes
                 .into_iter()
-                .map(|file| RemoteFile {
-                    filename: file.cloud_name,
-                    timestamp: (file.time / 1000.0) as u64,
-                    file_size: file.size as u32,
-                    file_sha: file.sha1,
-                    url: String::new(),
-                })
-                .collect();
-            Ok(operations()?.start_cloud_delete(app_id, &app_name, files, snapshots()?) as f64)
+                .map(engine::Change::try_from)
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            start(kind.into(), app_id, app_name, Task::Change { changes })
         })
         .await
+    }
+
+    /// Does what is left of a finished operation again. Resolves to the new operation's id.
+    pub async fn retry(id: f64) -> Result<f64, String> {
+        off_ui(move || Ok(operations()?.retry(id as i64, snapshots()?)? as f64)).await
     }
 
     /// Stops an operation after the request it is waiting for.
@@ -191,7 +290,7 @@ impl Operations {
     }
 }
 
-fn operations() -> anyhow::Result<&'static engine::Operations> {
+pub(crate) fn operations() -> anyhow::Result<&'static engine::Operations> {
     static OPERATIONS: OnceLock<engine::Operations> = OnceLock::new();
     if let Some(operations) = OPERATIONS.get() {
         return Ok(operations);
@@ -200,28 +299,99 @@ fn operations() -> anyhow::Result<&'static engine::Operations> {
     Ok(OPERATIONS.get_or_init(|| engine::Operations::open(folder)))
 }
 
-fn snapshots() -> anyhow::Result<Snapshots> {
-    Ok(Snapshots::new(backup::get_backup_root_dir()?))
+pub(crate) fn snapshots() -> anyhow::Result<Snapshots> {
+    let keep = config::get_config().backup.keep_automatic;
+    Ok(Snapshots::new(backup::get_backup_root_dir()?).keeping(keep))
+}
+
+fn start(
+    kind: engine::OperationKind,
+    app_id: u32,
+    app_name: String,
+    task: Task,
+) -> anyhow::Result<f64> {
+    let app = App {
+        id: app_id,
+        name: app_name,
+    };
+    Ok(operations()?.start(kind, app, task, snapshots()?) as f64)
+}
+
+fn seconds(milliseconds: f64) -> i64 {
+    (milliseconds / 1000.0) as i64
+}
+
+impl TryFrom<PlannedChange> for engine::Change {
+    type Error = anyhow::Error;
+
+    fn try_from(plan: PlannedChange) -> anyhow::Result<Self> {
+        let source = plan
+            .source
+            .map(|path| Source::of(PathBuf::from(path), plan.source_time.map(seconds)))
+            .transpose()?;
+        let content = || source.clone().context("The change has no source");
+        Ok(Self {
+            cloud_name: plan.cloud_name,
+            cloud_seen: plan.cloud_seen,
+            local_seen: plan.local_seen.map(|seen| LocalSeen {
+                size: seen.size as u64,
+                time: seen.time.map(seconds),
+            }),
+            cloud: match plan.cloud {
+                None => None,
+                Some(CloudPlan::Upload) => Some(CloudChange::Upload(content()?)),
+                Some(CloudPlan::Delete) => Some(CloudChange::Delete),
+                Some(CloudPlan::Forget) => Some(CloudChange::Forget),
+            },
+            local: match plan.local {
+                None => None,
+                Some(LocalPlan::Write) => Some(LocalChange::Write(content()?)),
+                Some(LocalPlan::WriteCloud) => Some(LocalChange::WriteCloud),
+                Some(LocalPlan::Trash) => Some(LocalChange::Trash),
+            },
+        })
+    }
+}
+
+macro_rules! same_variants {
+    ($name:ident: $($variant:ident),+) => {
+        impl From<engine::$name> for $name {
+            fn from(value: engine::$name) -> Self {
+                match value { $(engine::$name::$variant => Self::$variant),+ }
+            }
+        }
+    };
+}
+
+same_variants!(OperationKind: Backup, AccountBackup, Export, CloudDelete, Forget, Restore, Upload, Download);
+same_variants!(OperationState: Running, Done, Partial, Failed, Cancelled, Interrupted);
+same_variants!(StepKind: Check, Backup, Save, BeginBatch, Upload, Delete, CompleteBatch, Verify, WriteLocal, TrashLocal);
+same_variants!(StepState: Pending, Running, Done, Failed, Skipped);
+same_variants!(FileState: Pending, Done, Failed);
+
+impl From<OperationKind> for engine::OperationKind {
+    fn from(kind: OperationKind) -> Self {
+        match kind {
+            OperationKind::Backup => Self::Backup,
+            OperationKind::AccountBackup => Self::AccountBackup,
+            OperationKind::Export => Self::Export,
+            OperationKind::CloudDelete => Self::CloudDelete,
+            OperationKind::Forget => Self::Forget,
+            OperationKind::Restore => Self::Restore,
+            OperationKind::Upload => Self::Upload,
+            OperationKind::Download => Self::Download,
+        }
+    }
 }
 
 impl From<engine::Operation> for Operation {
     fn from(operation: engine::Operation) -> Self {
         Self {
             id: operation.id as f64,
-            kind: match operation.kind {
-                engine::OperationKind::Backup => OperationKind::Backup,
-                engine::OperationKind::CloudDelete => OperationKind::CloudDelete,
-            },
+            kind: operation.kind.into(),
             app_id: operation.app_id,
             app_name: operation.app_name,
-            state: match operation.state {
-                engine::OperationState::Running => OperationState::Running,
-                engine::OperationState::Done => OperationState::Done,
-                engine::OperationState::Partial => OperationState::Partial,
-                engine::OperationState::Failed => OperationState::Failed,
-                engine::OperationState::Cancelled => OperationState::Cancelled,
-                engine::OperationState::Interrupted => OperationState::Interrupted,
-            },
+            state: operation.state.into(),
             finished_at: operation.finished_at.map(|time| time as f64),
             steps: operation.steps.into_iter().map(Step::from).collect(),
             files: operation
@@ -230,15 +400,11 @@ impl From<engine::Operation> for Operation {
                 .map(|file| OperationFile {
                     cloud_name: file.cloud_name,
                     size: file.size as f64,
-                    state: match file.state {
-                        engine::FileState::Pending => FileState::Pending,
-                        engine::FileState::Done => FileState::Done,
-                        engine::FileState::Failed => FileState::Failed,
-                    },
+                    state: file.state.into(),
                     error: file.error,
                 })
                 .collect(),
-            snapshot: operation.snapshot.map(|path| path.display().to_string()),
+            output: operation.output.map(|path| path.display().to_string()),
         }
     }
 }
@@ -246,21 +412,8 @@ impl From<engine::Operation> for Operation {
 impl From<engine::Step> for Step {
     fn from(step: engine::Step) -> Self {
         Self {
-            kind: match step.kind {
-                engine::StepKind::Check => StepKind::Check,
-                engine::StepKind::Backup => StepKind::Backup,
-                engine::StepKind::BeginBatch => StepKind::BeginBatch,
-                engine::StepKind::Delete => StepKind::Delete,
-                engine::StepKind::CompleteBatch => StepKind::CompleteBatch,
-                engine::StepKind::Verify => StepKind::Verify,
-            },
-            state: match step.state {
-                engine::StepState::Pending => StepState::Pending,
-                engine::StepState::Running => StepState::Running,
-                engine::StepState::Done => StepState::Done,
-                engine::StepState::Failed => StepState::Failed,
-                engine::StepState::Skipped => StepState::Skipped,
-            },
+            kind: step.kind.into(),
+            state: step.state.into(),
             started_at: step.started_at.map(|time| time as f64),
             finished_at: step.finished_at.map(|time| time as f64),
             done: step.done,

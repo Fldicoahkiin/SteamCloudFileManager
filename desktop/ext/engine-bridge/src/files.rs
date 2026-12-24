@@ -3,7 +3,9 @@ use nsh_core::prelude::*;
 use steam_cloud_engine::{
     cloud_service::CloudService,
     game_files::{self, FileStatus, FileVersion, GameFile},
-    game_scanner, path_resolver,
+    game_scanner,
+    operations::LocalSeen,
+    path_resolver,
     vdf_parser::VdfParser,
 };
 
@@ -74,6 +76,16 @@ pub struct GameFiles {
     pub files: Vec<CloudFile>,
 }
 
+/// Where a cloud file belongs on this computer, and what is there now.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Place {
+    pub cloud_name: String,
+    /// `null` when its root has no path here, as for a game that is not installed.
+    pub path: Option<String>,
+    /// `null` when there is no file.
+    pub file: Option<Version>,
+}
+
 /// The games and cloud files of the signed-in Steam account.
 #[module]
 pub struct Library;
@@ -88,6 +100,25 @@ impl Library {
     /// The cloud files of one game: from Steam's servers when its client can be reached, from its local record otherwise.
     pub async fn files(app_id: u32) -> Result<GameFiles, String> {
         off_ui(move || read_files(app_id)).await
+    }
+
+    /// Where files of a game belong on this computer, whether or not Steam lists them now.
+    pub async fn places(app_id: u32, names: Vec<String>) -> Result<Vec<Place>, String> {
+        off_ui(move || {
+            let steam = VdfParser::new()?;
+            Ok(names
+                .into_iter()
+                .map(|cloud_name| {
+                    let path = game_files::local_path(&steam, app_id, &cloud_name);
+                    Place {
+                        file: path.as_deref().and_then(version_at),
+                        path: path.map(|path| path.display().to_string()),
+                        cloud_name,
+                    }
+                })
+                .collect())
+        })
+        .await
     }
 }
 
@@ -115,6 +146,15 @@ fn read_files(app_id: u32) -> anyhow::Result<GameFiles> {
         live: live.is_ok(),
         live_error: live.err().map(|e| format!("{e:#}")),
         files: files.into_iter().map(CloudFile::from).collect(),
+    })
+}
+
+fn version_at(path: &std::path::Path) -> Option<Version> {
+    let seen = LocalSeen::at(path)?;
+    Some(Version {
+        size: seen.size as f64,
+        time: seen.time.map(|seconds| seconds as f64 * 1000.0),
+        sha1: game_files::file_sha1(path).ok(),
     })
 }
 

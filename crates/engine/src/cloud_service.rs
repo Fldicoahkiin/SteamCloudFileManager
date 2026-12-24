@@ -1,9 +1,10 @@
 //! 借用本机 Steam 客户端已登录的连接，直接调用 Steam 的云服务。
-//! 能删 Steamworks API 拒绝的文件，例如 App 7 和 241100。
+//! 能改 Steamworks API 拒绝的文件，例如 App 7 和 241100。
 //! 登录凭据始终留在 Steam 里，这里只收发请求和回应。
 
 use crate::cdp_client::CdpClient;
-use anyhow::{Context, Result, anyhow, bail};
+use crate::language::say;
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,12 @@ pub(crate) const RESULT_FAIL: u32 = 2;
 
 // EMsg::ServiceMethodCallFromClient，最高位表示消息体是 protobuf
 const SERVICE_CALL: u32 = 151 | 0x8000_0000;
+
+// EHTTPMethod
+const HTTP_POST: i32 = 3;
+const HTTP_PUT: i32 = 4;
+
+const ALL_PLATFORMS: u32 = u32::MAX;
 
 // ---- 消息格式，字段编号见 SteamDatabase/Protobufs 的 steammessages_*.proto ----
 
@@ -76,6 +83,8 @@ pub(crate) struct BeginBatchRequest {
     appid: u32,
     #[prost(string, tag = "2")]
     machine_name: String,
+    #[prost(string, repeated, tag = "3")]
+    pub(crate) files_to_upload: Vec<String>,
     #[prost(string, repeated, tag = "4")]
     pub(crate) files_to_delete: Vec<String>,
 }
@@ -84,6 +93,84 @@ pub(crate) struct BeginBatchRequest {
 struct BeginBatchResponse {
     #[prost(uint64, tag = "1")]
     batch_id: u64,
+    #[prost(uint64, tag = "4")]
+    app_change_number: u64,
+}
+
+#[derive(Message)]
+pub(crate) struct BeginUploadRequest {
+    #[prost(uint32, tag = "1")]
+    appid: u32,
+    // 传输的大小和原始大小；不压缩，所以两者相同
+    #[prost(uint32, tag = "2")]
+    file_size: u32,
+    #[prost(uint32, tag = "3")]
+    raw_file_size: u32,
+    #[prost(bytes = "vec", tag = "4")]
+    pub(crate) file_sha: Vec<u8>,
+    #[prost(uint64, tag = "5")]
+    pub(crate) time_stamp: u64,
+    #[prost(string, tag = "6")]
+    pub(crate) filename: String,
+    #[prost(uint32, tag = "7")]
+    platforms_to_sync: u32,
+    #[prost(uint64, tag = "13")]
+    upload_batch_id: u64,
+}
+
+#[derive(Message)]
+struct BeginUploadResponse {
+    #[prost(bool, tag = "1")]
+    encrypt_file: bool,
+    #[prost(message, repeated, tag = "2")]
+    block_requests: Vec<UploadBlock>,
+}
+
+/// Steam 给出的一次 HTTP 上传：文件的哪一段、发到哪里、带什么请求头。
+#[derive(Clone, PartialEq, Message)]
+pub struct UploadBlock {
+    #[prost(string, tag = "1")]
+    url_host: String,
+    #[prost(string, tag = "2")]
+    url_path: String,
+    #[prost(bool, tag = "3")]
+    use_https: bool,
+    #[prost(int32, tag = "4")]
+    http_method: i32,
+    #[prost(message, repeated, tag = "5")]
+    request_headers: Vec<HttpHeader>,
+    #[prost(uint64, tag = "6")]
+    block_offset: u64,
+    #[prost(uint32, tag = "7")]
+    block_length: u32,
+    #[prost(bytes = "vec", tag = "8")]
+    explicit_body_data: Vec<u8>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct HttpHeader {
+    #[prost(string, tag = "1")]
+    name: String,
+    #[prost(string, tag = "2")]
+    value: String,
+}
+
+#[derive(Message)]
+pub(crate) struct CommitUploadRequest {
+    #[prost(bool, tag = "1")]
+    pub(crate) transfer_succeeded: bool,
+    #[prost(uint32, tag = "2")]
+    appid: u32,
+    #[prost(bytes = "vec", tag = "3")]
+    file_sha: Vec<u8>,
+    #[prost(string, tag = "4")]
+    pub(crate) filename: String,
+}
+
+#[derive(Message)]
+struct CommitUploadResponse {
+    #[prost(bool, tag = "1")]
+    file_committed: bool,
 }
 
 #[derive(Message)]
@@ -93,7 +180,7 @@ pub(crate) struct DeleteRequest {
     #[prost(string, tag = "2")]
     filename: String,
     #[prost(bool, tag = "3")]
-    is_explicit_delete: bool,
+    pub(crate) is_explicit_delete: bool,
     #[prost(uint64, tag = "4")]
     pub(crate) upload_batch_id: u64,
 }
@@ -116,6 +203,58 @@ pub trait SteamService {
     fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>>;
     /// 下载云文件的内容。
     fn download(&self, file: &RemoteFile) -> Result<Vec<u8>>;
+    /// 发送文件的一段。
+    fn send(&self, block: &UploadBlock, body: &[u8]) -> Result<()>;
+}
+
+/// Steam 拒绝了请求。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refused {
+    /// Steam 的 EResult。
+    pub code: i32,
+}
+
+impl std::error::Error for Refused {}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let code = self.code;
+        let text = match code {
+            3 => say!(
+                "Steam 没有连上服务器（EResult {code}）",
+                "Steam is not connected to its servers (EResult {code})"
+            ),
+            9 => say!(
+                "云端没有这个文件（EResult {code}）",
+                "The file is not in the cloud (EResult {code})"
+            ),
+            15 => say!(
+                "Steam 不允许改动这个应用的云存档，通常是因为它没有开通云存档（EResult {code}）",
+                "Steam does not allow changes to this app's cloud, usually because it has no cloud saves (EResult {code})"
+            ),
+            16 => say!(
+                "Steam 服务器超时，请稍后再试（EResult {code}）",
+                "Steam's servers timed out; try again later (EResult {code})"
+            ),
+            25 => say!(
+                "超出了这个应用的云端配额（EResult {code}）",
+                "This exceeds the app's cloud quota (EResult {code})"
+            ),
+            20 => say!(
+                "Steam 服务器暂时不可用，请稍后再试（EResult {code}）",
+                "Steam's servers are unavailable; try again later (EResult {code})"
+            ),
+            84 => say!(
+                "请求太频繁，请过几分钟再试（EResult {code}）",
+                "Too many requests; try again in a few minutes (EResult {code})"
+            ),
+            _ => say!(
+                "Steam 拒绝了请求（EResult {code}）",
+                "Steam refused the request (EResult {code})"
+            ),
+        };
+        f.write_str(&text)
+    }
 }
 
 /// 一次接口调用的记录。
@@ -143,10 +282,12 @@ impl SteamService for SteamClientConnection {
                 const connection = window.App?.cm?.m_hSharedConnection;
                 const api = window.SteamClient?.SharedConnection;
                 if (!connection || !api) return {{ unsupported: true }};
+                let offline = false;
                 const reply = await Promise.race([
-                    api.SendMsgAndAwaitResponse(connection, "{packet}"),
+                    api.SendMsgAndAwaitResponse(connection, "{packet}").catch(() => {{ offline = true; }}),
                     new Promise(done => setTimeout(done, 15000)),
                 ]);
+                if (offline) return {{ offline }};
                 if (reply === undefined) return {{ timeout: true }};
                 if (typeof reply === 'string') return {{ reply }};
                 let bytes = '';
@@ -156,36 +297,79 @@ impl SteamService for SteamClientConnection {
         );
         let value = self.ui.borrow_mut().evaluate(&script)?;
         if value["unsupported"] == true {
-            bail!("Steam 没有登录，或这个版本的 Steam 不支持");
+            bail!(say!(
+                "Steam 没有登录，或这个版本的 Steam 不支持",
+                "Steam is not signed in, or this version of Steam is not supported"
+            ));
         }
-        let reply = value["reply"]
-            .as_str()
-            .ok_or_else(|| anyhow!("Steam 没有回应 ({method})"))?;
+        if value["offline"] == true {
+            bail!(say!(
+                "Steam 没有连上服务器，请检查网络，或等 Steam 重新连上再试",
+                "Steam is not connected to its servers; check the network, or try again once Steam is back online"
+            ));
+        }
+        let reply = value["reply"].as_str().ok_or_else(|| {
+            anyhow!(say!(
+                "Steam 没有回应 ({method})",
+                "Steam did not reply ({method})"
+            ))
+        })?;
         unpack(method, &BASE64_STANDARD.decode(reply)?)
     }
 
     fn download(&self, file: &RemoteFile) -> Result<Vec<u8>> {
         if file.url.is_empty() {
-            bail!("Steam 没有给出下载地址");
+            bail!(say!(
+                "Steam 没有给出下载地址",
+                "Steam gave no address to download from"
+            ));
         }
-        let agent = ureq::Agent::config_builder()
-            .https_only(true)
-            .http_status_as_error(false)
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .timeout_global(Some(Duration::from_secs(120)))
-            .build()
-            .new_agent();
-        let mut response = agent.get(&file.url).call().context("下载失败")?;
-        if !response.status().is_success() {
-            bail!("下载失败: HTTP {}", response.status());
-        }
+        let failed = || say!("下载失败", "The download failed");
+        let mut response = agent().get(&file.url).call().with_context(failed)?;
+        let status = response.status();
+        ensure!(status.is_success(), "{}: HTTP {status}", failed());
         response
             .body_mut()
             .with_config()
             .limit(u64::from(file.file_size) * 2 + 1024 * 1024)
             .read_to_vec()
-            .context("下载失败")
+            .with_context(failed)
     }
+
+    fn send(&self, block: &UploadBlock, body: &[u8]) -> Result<()> {
+        // 地址和请求头都由 Steam 给出，请求头里有签名
+        let url = format!("https://{}{}", block.url_host, block.url_path);
+        let agent = agent();
+        let mut request = match block.http_method {
+            HTTP_POST => agent.post(&url),
+            HTTP_PUT => agent.put(&url),
+            method => bail!(say!(
+                "不认识的上传方式 {method}",
+                "Unknown upload method {method}"
+            )),
+        };
+        for header in &block.request_headers {
+            let name = header.name.to_ascii_lowercase();
+            if name != "host" && name != "content-length" {
+                request = request.header(&header.name, &header.value);
+            }
+        }
+        let failed = || say!("上传失败", "The upload failed");
+        let response = request.send(body).with_context(failed)?;
+        let status = response.status();
+        ensure!(status.is_success(), "{}: HTTP {status}", failed());
+        Ok(())
+    }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .https_only(true)
+        .http_status_as_error(false)
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_global(Some(Duration::from_secs(300)))
+        .build()
+        .new_agent()
 }
 
 // 包格式：消息类型、消息头长度（都是小端 u32）、消息头、消息体
@@ -203,7 +387,12 @@ fn pack(method: &str, body: &[u8]) -> Vec<u8> {
 }
 
 fn unpack(method: &str, packet: &[u8]) -> Result<Vec<u8>> {
-    let incomplete = || anyhow!("Steam 的回应不完整 ({method})");
+    let incomplete = || {
+        anyhow!(say!(
+            "Steam 的回应不完整 ({method})",
+            "Steam's reply is incomplete ({method})"
+        ))
+    };
     let length = packet.get(4..8).ok_or_else(incomplete)?;
     let length = u32::from_le_bytes(length.try_into()?) as usize;
     let (header, body) = packet[8..]
@@ -211,16 +400,26 @@ fn unpack(method: &str, packet: &[u8]) -> Result<Vec<u8>> {
         .ok_or_else(incomplete)?;
     let header = Header::decode(header)?;
     if header.eresult != Some(RESULT_OK as i32) {
-        bail!(
-            "Steam 返回错误 {} {} ({method})",
-            header.eresult.unwrap_or_default(),
-            header.error_message.unwrap_or_default()
-        );
+        let refused = Refused {
+            code: header.eresult.unwrap_or_default(),
+        };
+        return Err(match header.error_message.filter(|text| !text.is_empty()) {
+            Some(text) => anyhow::Error::new(refused).context(text),
+            None => refused.into(),
+        });
     }
     Ok(body.to_vec())
 }
 
 // ---- 云文件 ----
+
+/// 一批改动。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Batch {
+    pub(crate) id: u64,
+    /// 开始这批改动之后，这个应用在云端的变更号。
+    pub(crate) change_number: u64,
+}
 
 /// 当前登录账号的云服务。
 pub struct CloudService<S = SteamClientConnection> {
@@ -273,7 +472,10 @@ impl<S: SteamService> CloudService<S> {
         self.recorded("HTTPS GET", || {
             let data = self.steam.download(file)?;
             if hex(&Sha1::digest(&data)) != file.file_sha.to_lowercase() {
-                bail!("下载的内容和 Steam 记录的 SHA-1 不一致");
+                bail!(say!(
+                    "下载的内容和 Steam 记录的 SHA-1 不一致",
+                    "The downloaded content does not match the SHA-1 Steam recorded"
+                ));
             }
             Ok(data)
         })
@@ -282,7 +484,12 @@ impl<S: SteamService> CloudService<S> {
     fn call<R: Message + Default>(&self, method: &str, request: impl Message) -> Result<R> {
         self.recorded(method, || {
             let body = self.steam.call(method, request.encode_to_vec())?;
-            R::decode(body.as_slice()).context("Steam 的回应格式和预期不同")
+            R::decode(body.as_slice()).with_context(|| {
+                say!(
+                    "Steam 的回应格式和预期不同",
+                    "Steam's reply has an unexpected format"
+                )
+            })
         })
     }
 
@@ -321,26 +528,130 @@ impl<S: SteamService> CloudService<S> {
         }
     }
 
-    /// 声明要删除这些文件，返回批次号。之后必须调用 `complete_batch`，否则 Steam 会以为这台设备还在同步。
-    pub(crate) fn begin_delete_batch(&self, app_id: u32, names: Vec<String>) -> Result<u64> {
+    /// 声明要上传和删除哪些文件。之后必须调用 `complete_batch`，否则 Steam 会以为这台设备还在同步。
+    pub(crate) fn begin_batch(
+        &self,
+        app_id: u32,
+        upload: Vec<String>,
+        delete: Vec<String>,
+    ) -> Result<Batch> {
         let batch: BeginBatchResponse = self.call(
             "Cloud.BeginAppUploadBatch#1",
             BeginBatchRequest {
                 appid: app_id,
                 machine_name: DEVICE_NAME.to_string(),
-                files_to_delete: names,
+                files_to_upload: upload,
+                files_to_delete: delete,
             },
         )?;
-        Ok(batch.batch_id)
+        Ok(Batch {
+            id: batch.batch_id,
+            change_number: batch.app_change_number,
+        })
     }
 
-    pub(crate) fn delete_file(&self, app_id: u32, name: &str, batch_id: u64) -> Result<()> {
+    /// 上传一个文件，同名的会被替换。没成功时云端保留原来的内容。
+    pub(crate) fn upload(
+        &self,
+        app_id: u32,
+        name: &str,
+        data: &[u8],
+        time: u64,
+        batch_id: u64,
+    ) -> Result<()> {
+        let size = u32::try_from(data.len()).with_context(|| {
+            say!(
+                "文件太大，Steam 云不支持",
+                "The file is too large for Steam Cloud"
+            )
+        })?;
+        let sha = Sha1::digest(data).to_vec();
+        let upload: BeginUploadResponse = self.call(
+            "Cloud.ClientBeginFileUpload#1",
+            BeginUploadRequest {
+                appid: app_id,
+                file_size: size,
+                raw_file_size: size,
+                file_sha: sha.clone(),
+                time_stamp: time,
+                filename: name.to_string(),
+                platforms_to_sync: ALL_PLATFORMS,
+                upload_batch_id: batch_id,
+            },
+        )?;
+        let sent = self.send_blocks(&upload, data);
+        let committed: Result<CommitUploadResponse> = self.call(
+            "Cloud.ClientCommitFileUpload#1",
+            CommitUploadRequest {
+                transfer_succeeded: sent.is_ok(),
+                appid: app_id,
+                file_sha: sha,
+                filename: name.to_string(),
+            },
+        );
+        sent?;
+        ensure!(
+            committed?.file_committed,
+            say!(
+                "Steam 没有接受上传的文件",
+                "Steam did not accept the uploaded file"
+            )
+        );
+        Ok(())
+    }
+
+    fn send_blocks(&self, upload: &BeginUploadResponse, data: &[u8]) -> Result<()> {
+        ensure!(
+            !upload.encrypt_file,
+            say!(
+                "这个应用要求加密上传，目前不支持",
+                "This app requires encrypted uploads, which are not supported"
+            )
+        );
+        for block in &upload.block_requests {
+            let body = if block.explicit_body_data.is_empty() {
+                usize::try_from(block.block_offset)
+                    .ok()
+                    .and_then(|start| {
+                        data.get(start..start.checked_add(block.block_length as usize)?)
+                    })
+                    .with_context(|| {
+                        say!(
+                            "Steam 要求的分段超出了文件",
+                            "Steam asked for a part outside the file"
+                        )
+                    })?
+            } else {
+                &block.explicit_body_data
+            };
+            self.recorded("HTTPS PUT", || {
+                ensure!(
+                    block.use_https,
+                    say!(
+                        "Steam 给出的上传地址没有加密",
+                        "Steam gave an upload address without encryption"
+                    )
+                );
+                self.steam.send(block, body)
+            })?;
+        }
+        Ok(())
+    }
+
+    /// `explicit` 为 false 是「移出云端」。
+    pub(crate) fn delete_file(
+        &self,
+        app_id: u32,
+        name: &str,
+        explicit: bool,
+        batch_id: u64,
+    ) -> Result<()> {
         self.call(
             "Cloud.ClientDeleteFile#1",
             DeleteRequest {
                 appid: app_id,
                 filename: name.to_string(),
-                is_explicit_delete: true,
+                is_explicit_delete: explicit,
                 upload_batch_id: batch_id,
             },
         )
@@ -365,21 +676,32 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
-    // 记录调用的假 Steam；`refused` 里的文件拒绝删除，`stuck` 里的答应了但不删，
-    // `silent` 里的删了但没有回应，`unreadable` 里的下载不了
+    // 记录调用的假 Steam；`refused` 里的文件拒绝改动，`stuck` 里的答应了但不改，
+    // `silent` 里的改了但没有回应，`unreadable` 里的下载不了
     #[derive(Default)]
     pub(crate) struct FakeSteam {
-        pub(crate) files: RefCell<Vec<&'static str>>,
+        pub(crate) files: RefCell<BTreeMap<String, Vec<u8>>>,
         pub(crate) refused: Vec<&'static str>,
         pub(crate) stuck: Vec<&'static str>,
         pub(crate) silent: Vec<&'static str>,
         pub(crate) unreadable: Vec<&'static str>,
         pub(crate) lists_without_reply: RefCell<usize>,
         pub(crate) calls: RefCell<Vec<(String, Vec<u8>)>>,
+        pub(crate) sent: RefCell<Vec<u8>>,
     }
 
     impl FakeSteam {
+        // 云端有这些文件，内容见 `content`
+        pub(crate) fn with(names: &[&str]) -> Self {
+            let files = names.iter().map(|name| (name.to_string(), content(name)));
+            Self {
+                files: RefCell::new(files.collect()),
+                ..Default::default()
+            }
+        }
+
         // 一次最多给两个，覆盖分页
         fn list(&self, request: ListRequest) -> Result<Vec<u8>> {
             let mut without_reply = self.lists_without_reply.borrow_mut();
@@ -393,25 +715,28 @@ pub(crate) mod tests {
                     .iter()
                     .skip(request.start_index as usize)
                     .take(2)
-                    .map(|name| file(name))
+                    .map(|(name, data)| remote(name, data))
                     .collect(),
                 total_files: all.len() as u32,
             }
             .encode_to_vec())
         }
 
-        fn delete(&self, request: DeleteRequest) -> Result<Vec<u8>> {
-            let name = request.filename.as_str();
+        fn edit(
+            &self,
+            name: &str,
+            edit: impl FnOnce(&mut BTreeMap<String, Vec<u8>>),
+        ) -> Result<()> {
             if self.refused.contains(&name) {
-                bail!("refused");
+                return Err(Refused { code: 15 }.into());
             }
             if !self.stuck.contains(&name) {
-                self.files.borrow_mut().retain(|file| *file != name);
+                edit(&mut self.files.borrow_mut());
             }
             if self.silent.contains(&name) {
                 bail!("no reply");
             }
-            Ok(Vec::new())
+            Ok(())
         }
     }
 
@@ -420,7 +745,13 @@ pub(crate) mod tests {
             if self.unreadable.contains(&file.filename.as_str()) {
                 bail!("no download");
             }
-            Ok(content(&file.filename))
+            let files = self.files.borrow();
+            files.get(&file.filename).cloned().context("no such file")
+        }
+
+        fn send(&self, _: &UploadBlock, body: &[u8]) -> Result<()> {
+            self.sent.borrow_mut().extend(body);
+            Ok(())
         }
 
         fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>> {
@@ -431,25 +762,64 @@ pub(crate) mod tests {
                 .borrow_mut()
                 .push((method.to_string(), body.clone()));
             match method {
-                "Cloud.ClientDeleteFile#1" => self.delete(DeleteRequest::decode(body.as_slice())?),
-                "Cloud.BeginAppUploadBatch#1" => {
-                    Ok(BeginBatchResponse { batch_id: 42 }.encode_to_vec())
+                "Cloud.BeginAppUploadBatch#1" => Ok(BeginBatchResponse {
+                    batch_id: 42,
+                    app_change_number: 9,
+                }
+                .encode_to_vec()),
+                "Cloud.ClientDeleteFile#1" => {
+                    let name = DeleteRequest::decode(body.as_slice())?.filename;
+                    self.edit(&name, |files| {
+                        files.remove(&name);
+                    })?;
+                    Ok(Vec::new())
+                }
+                // 分两段传
+                "Cloud.ClientBeginFileUpload#1" => {
+                    let size = BeginUploadRequest::decode(body.as_slice())?.file_size;
+                    let half = size / 2;
+                    let block = |block_offset, block_length| UploadBlock {
+                        use_https: true,
+                        block_offset,
+                        block_length,
+                        ..Default::default()
+                    };
+                    Ok(BeginUploadResponse {
+                        encrypt_file: false,
+                        block_requests: vec![block(0, half), block(u64::from(half), size - half)],
+                    }
+                    .encode_to_vec())
+                }
+                "Cloud.ClientCommitFileUpload#1" => {
+                    let commit = CommitUploadRequest::decode(body.as_slice())?;
+                    let data = self.sent.take();
+                    self.edit(&commit.filename, |files| {
+                        files.insert(commit.filename.clone(), data);
+                    })?;
+                    Ok(CommitUploadResponse {
+                        file_committed: true,
+                    }
+                    .encode_to_vec())
                 }
                 _ => Ok(Vec::new()),
             }
         }
     }
 
-    fn content(name: &str) -> Vec<u8> {
+    pub(crate) fn content(name: &str) -> Vec<u8> {
         format!("content of {name}").into_bytes()
     }
 
-    pub(crate) fn file(name: &str) -> RemoteFile {
+    pub(crate) fn sha1(data: &[u8]) -> String {
+        hex(&Sha1::digest(data))
+    }
+
+    fn remote(name: &str, data: &[u8]) -> RemoteFile {
         RemoteFile {
             filename: name.to_string(),
             timestamp: 5,
-            file_size: content(name).len() as u32,
-            file_sha: hex(&Sha1::digest(content(name))),
+            file_size: data.len() as u32,
+            file_sha: sha1(data),
             url: String::new(),
         }
     }
@@ -468,30 +838,26 @@ pub(crate) mod tests {
 
     #[test]
     fn every_page_of_files_is_listed() {
-        let service = CloudService::over(FakeSteam {
-            files: RefCell::new(vec!["a", "b", "c", "d", "e"]),
-            ..Default::default()
-        });
+        let service = CloudService::over(FakeSteam::with(&["a", "b", "c", "d", "e"]));
         assert_eq!(service.files(7).unwrap().len(), 5);
     }
 
     #[test]
     fn listing_is_retried_when_steam_does_not_reply() {
         let service = CloudService::over(FakeSteam {
-            files: RefCell::new(vec!["a"]),
             lists_without_reply: RefCell::new(2),
-            ..Default::default()
+            ..FakeSteam::with(&["a"])
         });
         assert_eq!(service.files(7).unwrap().len(), 1);
     }
 
     #[test]
     fn a_download_that_does_not_match_its_sha1_is_rejected() {
-        let service = CloudService::over(FakeSteam::default());
-        assert!(service.download(&file("a")).is_ok());
+        let service = CloudService::over(FakeSteam::with(&["a"]));
+        let mut other = service.files(7).unwrap().remove(0);
+        assert!(service.download(&other).is_ok());
 
-        let mut other = file("a");
-        other.file_sha = file("b").file_sha;
+        other.file_sha = sha1(b"something else");
         assert!(service.download(&other).is_err());
     }
 
@@ -508,7 +874,7 @@ pub(crate) mod tests {
 
         let error = unpack("Cloud.ClientDeleteFile#1", &packet).unwrap_err();
 
-        assert!(error.to_string().contains("15"));
+        assert_eq!(error.downcast_ref::<Refused>().unwrap().code, 15);
     }
 
     #[test]

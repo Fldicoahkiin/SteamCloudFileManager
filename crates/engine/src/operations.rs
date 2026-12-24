@@ -1,13 +1,17 @@
 //! 用户发起的操作：在后台执行，逐步记录过程，界面订阅，历史存盘。
 
-use crate::cloud_service::{Call, CloudService, RemoteFile, SteamService};
-use crate::game_files::{self, FileStatus, GameFile};
-use crate::snapshot::{Snapshot, SnapshotReason, Snapshots};
+mod change;
+mod collect;
+
+use crate::cloud_service::{Call, CloudService, SteamClientConnection, SteamService};
+use crate::game_files;
+use crate::language::say;
+use crate::snapshot::Snapshots;
 use crate::vdf_parser::VdfParser;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -19,20 +23,37 @@ const HISTORY: usize = 200;
 #[serde(rename_all = "snake_case")]
 pub enum OperationKind {
     Backup,
+    /// 备份账号里的全部应用。
+    AccountBackup,
+    /// 把云端的文件存到用户选的文件夹。
+    Export,
     CloudDelete,
+    /// 移出云端：云端不再保存，本地留着。
+    Forget,
+    Restore,
+    /// 本地 → 云端。
+    Upload,
+    /// 云端 → 本地。
+    Download,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
-    /// 列出文件，并确认它们和用户看到的一样。
+    /// 确认文件和用户看到的一样。
     Check,
     Backup,
+    /// 写到用户选的文件夹。
+    Save,
     BeginBatch,
+    Upload,
     Delete,
     CompleteBatch,
     /// 重新列出云端文件，核对结果。
     Verify,
+    WriteLocal,
+    /// 把本地文件移到回收站。
+    TrashLocal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +63,7 @@ pub enum StepState {
     Running,
     Done,
     Failed,
-    /// 前面的步骤没成功，或用户取消了，所以没有执行。
+    /// 不需要做，或前面的步骤没成功，或用户取消了。
     Skipped,
 }
 
@@ -84,10 +105,84 @@ pub struct Step {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OperationFile {
+    /// 云服务里的名字；账号备份里是应用编号。
     pub cloud_name: String,
     pub size: u64,
     pub state: FileState,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct App {
+    pub id: u32,
+    pub name: String,
+}
+
+/// 要做的事，可以原样再做一次。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Task {
+    /// `files` 为空时备份全部。
+    Backup {
+        files: Vec<String>,
+    },
+    AccountBackup {
+        apps: Vec<App>,
+    },
+    /// `files` 为空时导出全部。
+    Export {
+        files: Vec<String>,
+        folder: PathBuf,
+    },
+    Change {
+        changes: Vec<Change>,
+    },
+}
+
+/// 一个文件要改成什么样；`None` 是不动那一侧。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    pub cloud_name: String,
+    /// 用户确认时云端内容的 SHA-1；`None` 是云端没有这个文件。
+    pub cloud_seen: Option<String>,
+    /// 用户确认时的本地文件；`None` 是本地没有。
+    pub local_seen: Option<LocalSeen>,
+    pub cloud: Option<CloudChange>,
+    pub local: Option<LocalChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LocalSeen {
+    pub size: u64,
+    /// Unix 秒。
+    pub time: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudChange {
+    Upload(Source),
+    Delete,
+    Forget,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalChange {
+    Write(Source),
+    /// 写入云端现在的内容。
+    WriteCloud,
+    Trash,
+}
+
+/// 磁盘上的一份内容。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Source {
+    pub path: PathBuf,
+    /// 用户确认时的内容；读出来不一样就不用。
+    pub sha1: String,
+    /// 写入后记的修改时间，Unix 秒；`None` 用当时的时间。
+    pub time: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,13 +190,16 @@ pub struct Operation {
     /// 开始时间，Unix 毫秒；同时用作编号。
     pub id: i64,
     pub kind: OperationKind,
+    /// 账号备份没有对应的应用，为 0。
     pub app_id: u32,
     pub app_name: String,
     pub state: OperationState,
     pub finished_at: Option<i64>,
     pub steps: Vec<Step>,
     pub files: Vec<OperationFile>,
-    pub snapshot: Option<PathBuf>,
+    /// 这个操作产生的备份或导出的文件夹。
+    pub output: Option<PathBuf>,
+    pub task: Task,
 }
 
 struct Shared {
@@ -163,82 +261,51 @@ impl Operations {
         }
     }
 
-    /// 备份一个应用的云文件；`names` 为空时备份全部。
-    pub fn start_backup(
-        &self,
-        app_id: u32,
-        app_name: &str,
-        names: Vec<String>,
-        snapshots: Snapshots,
-    ) -> i64 {
-        let app = app_name.to_string();
-        self.start(
-            OperationKind::Backup,
-            app_id,
-            app_name,
-            &[StepKind::Check, StepKind::Backup],
-            move |recorder| {
-                let service = CloudService::connect().ok();
-                let files = recorder.step(StepKind::Check, |step| {
-                    let steam = VdfParser::new()?;
-                    let live = service.as_ref().map(|service| service.files(app_id));
-                    step.take_calls(service.as_ref());
-                    let live = live.transpose()?;
-                    let files = game_files::load(&steam, app_id, live.as_deref())?;
-                    let files: Vec<(GameFile, Option<RemoteFile>)> = files
-                        .into_iter()
-                        .filter(|file| file.status != FileStatus::RecordOnly)
-                        .filter(|file| names.is_empty() || names.contains(&file.cloud_name))
-                        .map(|file| {
-                            let remote = live
-                                .iter()
-                                .flatten()
-                                .find(|remote| remote.filename == file.cloud_name);
-                            let remote = remote.cloned();
-                            (file, remote)
-                        })
-                        .collect();
-                    if files.is_empty() {
-                        bail!("没有可以备份的文件");
-                    }
-                    Ok(files)
-                })?;
-                backup(recorder, service.as_ref(), app_id, &app, &files, &snapshots)
-            },
-        )
+    /// 开始一个操作，返回它的编号。
+    pub fn start(&self, kind: OperationKind, app: App, task: Task, snapshots: Snapshots) -> i64 {
+        let steps = steps(&task);
+        self.run(kind, app.clone(), task.clone(), &steps, move |recorder| {
+            let steam = VdfParser::new()?;
+            let service = CloudService::connect();
+            let place = |app_id, name: &str| game_files::local_path(&steam, app_id, name);
+            let files = |app_id, live: Option<&[_]>| game_files::load(&steam, app_id, live);
+            Runner {
+                recorder,
+                service: service.as_ref().map_err(|e| format!("{e:#}")),
+                place: &place,
+                files: &files,
+                snapshots: &snapshots,
+                app: &app,
+            }
+            .perform(&task)
+        })
     }
 
-    /// 从云端删除 `confirmed`：先核对，再备份，然后才删。
-    pub fn start_cloud_delete(
-        &self,
-        app_id: u32,
-        app_name: &str,
-        confirmed: Vec<RemoteFile>,
-        snapshots: Snapshots,
-    ) -> i64 {
-        let app = app_name.to_string();
-        self.start(
-            OperationKind::CloudDelete,
-            app_id,
-            app_name,
-            &DELETE_STEPS,
-            move |recorder| {
-                let service = recorder.step(StepKind::Check, |_| {
-                    if confirmed.is_empty() {
-                        bail!("没有选择文件");
-                    }
-                    CloudService::connect()
-                })?;
-                delete_from_cloud(recorder, &service, app_id, &app, &confirmed, &snapshots)
-            },
-        )
+    /// 再做一次没有成功的文件。
+    pub fn retry(&self, id: i64, snapshots: Snapshots) -> Result<i64> {
+        let missing = || anyhow::anyhow!(say!("找不到这个操作", "This operation was not found"));
+        let operations = self.shared.lock().operations.clone();
+        let operation = operations
+            .into_iter()
+            .find(|operation| operation.id == id)
+            .ok_or_else(missing)?;
+        ensure!(
+            operation.state != OperationState::Running,
+            say!("这个操作还没有结束", "This operation is still running")
+        );
+        let app = App {
+            id: operation.app_id,
+            name: operation.app_name.clone(),
+        };
+        let task = operation.unfinished();
+        Ok(self.start(operation.kind, app, task, snapshots))
     }
 
-    fn start(
+    fn run(
         &self,
         kind: OperationKind,
-        app_id: u32,
-        app_name: &str,
+        app: App,
+        task: Task,
         steps: &[StepKind],
         run: impl FnOnce(&Recorder) -> Result<OperationState> + Send + 'static,
     ) -> i64 {
@@ -252,13 +319,14 @@ impl Operations {
                 Operation {
                     id,
                     kind,
-                    app_id,
-                    app_name: app_name.to_string(),
+                    app_id: app.id,
+                    app_name: app.name,
                     state: OperationState::Running,
                     finished_at: None,
                     steps: steps.iter().map(|kind| Step::pending(*kind)).collect(),
                     files: Vec::new(),
-                    snapshot: None,
+                    output: None,
+                    task,
                 },
             );
             board.cancel.insert(id, cancelled.clone());
@@ -271,11 +339,24 @@ impl Operations {
         };
         recorder.update(|_| {});
         std::thread::spawn(move || {
-            // 出错的那一步已经记下原因
-            let state = run(&recorder).unwrap_or(OperationState::Failed);
+            let state = run(&recorder).unwrap_or_else(|e| {
+                recorder.fail_first_step(&e);
+                OperationState::Failed
+            });
             recorder.finish(state);
         });
         id
+    }
+}
+
+// 每种任务会经过哪些步骤
+fn steps(task: &Task) -> Vec<StepKind> {
+    match task {
+        Task::Backup { .. } | Task::AccountBackup { .. } => {
+            vec![StepKind::Check, StepKind::Backup]
+        }
+        Task::Export { .. } => vec![StepKind::Check, StepKind::Save],
+        Task::Change { changes } => change::steps(changes),
     }
 }
 
@@ -309,6 +390,46 @@ impl Step {
 }
 
 impl Operation {
+    // 同样的任务，去掉已经成功的文件
+    fn unfinished(&self) -> Task {
+        let done = |name: &str| {
+            self.files
+                .iter()
+                .any(|file| file.cloud_name == name && file.state == FileState::Done)
+        };
+        // 空列表表示全部，所以全部成功时原样返回
+        let names = |files: &[String]| {
+            let failed: Vec<String> = self
+                .files
+                .iter()
+                .filter(|file| file.state != FileState::Done)
+                .map(|file| file.cloud_name.clone())
+                .collect();
+            if failed.is_empty() {
+                files.to_vec()
+            } else {
+                failed
+            }
+        };
+        match self.task.clone() {
+            Task::Backup { files } => Task::Backup {
+                files: names(&files),
+            },
+            Task::Export { files, folder } => Task::Export {
+                files: names(&files),
+                folder,
+            },
+            Task::AccountBackup { mut apps } => {
+                apps.retain(|app| !done(&app.id.to_string()));
+                Task::AccountBackup { apps }
+            }
+            Task::Change { mut changes } => {
+                changes.retain(|change| !done(&change.cloud_name));
+                Task::Change { changes }
+            }
+        }
+    }
+
     fn interrupt(&mut self) {
         self.state = OperationState::Interrupted;
         for step in &mut self.steps {
@@ -400,6 +521,17 @@ impl Recorder {
         result
     }
 
+    // 还没进入任何步骤就失败时，把原因记在第一步
+    fn fail_first_step(&self, error: &anyhow::Error) {
+        self.update(|operation| {
+            let recorded = operation.steps.iter().any(|step| step.error.is_some());
+            if let Some(step) = operation.steps.first_mut().filter(|_| !recorded) {
+                step.state = StepState::Failed;
+                step.error = Some(format!("{error:#}"));
+            }
+        });
+    }
+
     fn set_files(&self, files: Vec<OperationFile>) {
         self.update(|operation| operation.files = files);
     }
@@ -409,6 +541,14 @@ impl Recorder {
             if let Some(file) = operation.files.iter_mut().find(|f| f.cloud_name == name) {
                 file.state = state;
                 file.error = error;
+            }
+        });
+    }
+
+    fn set_size(&self, name: &str, size: u64) {
+        self.update(|operation| {
+            if let Some(file) = operation.files.iter_mut().find(|f| f.cloud_name == name) {
+                file.size = size;
             }
         });
     }
@@ -467,447 +607,54 @@ impl StepRecorder<'_> {
     }
 }
 
-// ---- 备份 ----
+// ---- 执行 ----
 
-fn backup<S: SteamService>(
-    recorder: &Recorder,
-    service: Option<&CloudService<S>>,
-    app_id: u32,
-    app_name: &str,
-    files: &[(GameFile, Option<RemoteFile>)],
-    snapshots: &Snapshots,
-) -> Result<OperationState> {
-    recorder.set_files(
-        files
-            .iter()
-            .map(|(file, _)| OperationFile {
-                cloud_name: file.cloud_name.clone(),
-                size: file
-                    .cloud
-                    .as_ref()
-                    .or(file.local.as_ref())
-                    .map_or(0, |v| v.size),
-                state: FileState::Pending,
-                error: None,
-            })
-            .collect(),
-    );
-    recorder.step(StepKind::Backup, |step| {
-        let mut writer = snapshots.create(app_id, app_name, SnapshotReason::Manual)?;
-        let mut saved = 0;
-        for (index, (file, remote)) in files.iter().enumerate() {
-            step.progress(index, files.len());
-            if recorder.is_cancelled() {
-                break;
-            }
-            let time = file
-                .cloud
-                .as_ref()
-                .or(file.local.as_ref())
-                .and_then(|v| v.time);
-            let result = read_for_backup(service, file, remote.as_ref())
-                .and_then(|data| writer.add(&file.cloud_name, &data, time));
-            step.take_calls(service);
-            match result {
-                Ok(()) => {
-                    saved += 1;
-                    recorder.set_file(&file.cloud_name, FileState::Done, None);
-                }
-                Err(e) => {
-                    let error = format!("{e:#}");
-                    step.fail(error.clone());
-                    recorder.set_file(&file.cloud_name, FileState::Failed, Some(error));
-                }
-            }
-        }
-        step.progress(saved, files.len());
-        if saved == 0 {
-            if recorder.is_cancelled() {
-                return Ok(OperationState::Cancelled);
-            }
-            bail!("没有一个文件备份成功");
-        }
-        let snapshot = writer.finish()?;
-        recorder.update(|operation| operation.snapshot = Some(snapshot.path));
-        Ok(if recorder.is_cancelled() {
-            OperationState::Cancelled
-        } else if saved == files.len() {
-            OperationState::Done
-        } else {
-            OperationState::Partial
-        })
-    })
+type Place<'a> = &'a dyn Fn(u32, &str) -> Option<PathBuf>;
+type Files<'a> = &'a dyn Fn(
+    u32,
+    Option<&[crate::cloud_service::RemoteFile]>,
+) -> Result<Vec<game_files::GameFile>>;
+
+// 一个操作执行时要用到的东西
+struct Runner<'a, S = SteamClientConnection> {
+    recorder: &'a Recorder,
+    /// 连不上时是原因；只动本地的操作不需要它。
+    service: Result<&'a CloudService<S>, String>,
+    /// 云文件在这台电脑上的位置。
+    place: Place<'a>,
+    /// 一个应用的全部文件，两侧合在一起。
+    files: Files<'a>,
+    snapshots: &'a Snapshots,
+    app: &'a App,
 }
 
-// 本地内容和云端一样时直接读本地，不用下载
-fn read_for_backup<S: SteamService>(
-    service: Option<&CloudService<S>>,
-    file: &GameFile,
-    remote: Option<&RemoteFile>,
-) -> Result<Vec<u8>> {
-    if matches!(file.status, FileStatus::Synced | FileStatus::LocalOnly)
-        && let Some(path) = &file.local_path
-    {
-        return std::fs::read(path).with_context(|| format!("无法读取 {}", path.display()));
+impl<S: SteamService> Runner<'_, S> {
+    fn perform(&self, task: &Task) -> Result<OperationState> {
+        match task {
+            Task::Backup { files } => self.back_up(files),
+            Task::AccountBackup { apps } => self.back_up_account(apps),
+            Task::Export { files, folder } => self.export(files, folder),
+            Task::Change { changes } => self.change(changes),
+        }
     }
-    match (service, remote) {
-        (Some(service), Some(remote)) => service.download(remote),
-        _ => bail!("云端的内容和本地不同，需要 Steam 在调试模式下运行才能下载"),
+
+    fn service(&self) -> Result<&CloudService<S>> {
+        self.service
+            .as_ref()
+            .copied()
+            .map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
+    fn take_calls(&self, step: &StepRecorder) {
+        step.take_calls(self.service.as_ref().ok().copied());
     }
 }
 
-// ---- 从云端删除 ----
-
-const DELETE_STEPS: [StepKind; 6] = [
-    StepKind::Check,
-    StepKind::Backup,
-    StepKind::BeginBatch,
-    StepKind::Delete,
-    StepKind::CompleteBatch,
-    StepKind::Verify,
-];
-
-fn delete_from_cloud<S: SteamService>(
-    recorder: &Recorder,
-    service: &CloudService<S>,
-    app_id: u32,
-    app_name: &str,
-    confirmed: &[RemoteFile],
-    snapshots: &Snapshots,
-) -> Result<OperationState> {
-    recorder.set_files(
-        confirmed
-            .iter()
-            .map(|file| OperationFile {
-                cloud_name: file.filename.clone(),
-                size: u64::from(file.file_size),
-                state: FileState::Pending,
-                error: None,
-            })
-            .collect(),
-    );
-
-    let current = recorder.step(StepKind::Check, |step| {
-        let files = service.files(app_id);
-        step.take_calls(Some(service));
-        unchanged(files?, confirmed)
-    })?;
-
-    let snapshot = recorder.step(StepKind::Backup, |step| {
-        back_up_before_delete(
-            recorder, step, service, app_id, app_name, &current, snapshots,
-        )
-    })?;
-    let Some(snapshot) = snapshot else {
-        return Ok(OperationState::Cancelled);
-    };
-    recorder.update(|operation| operation.snapshot = Some(snapshot.path));
-
-    let names: Vec<String> = confirmed.iter().map(|file| file.filename.clone()).collect();
-    let batch_id = recorder.step(StepKind::BeginBatch, |step| {
-        let batch = service.begin_delete_batch(app_id, names.clone());
-        step.take_calls(Some(service));
-        step.fact("batch_id", batch.as_ref().map_or(0, |id| *id));
-        batch
-    })?;
-
-    let mut errors: HashMap<String, String> = HashMap::new();
-    let mut tried: HashSet<String> = HashSet::new();
-    recorder.step(StepKind::Delete, |step| {
-        for (index, name) in names.iter().enumerate() {
-            step.progress(index, names.len());
-            if recorder.is_cancelled() {
-                return Ok(());
-            }
-            let result = service.delete_file(app_id, name, batch_id);
-            step.take_calls(Some(service));
-            tried.insert(name.clone());
-            if let Err(e) = result {
-                let error = format!("{e:#}");
-                step.fail(error.clone());
-                errors.insert(name.clone(), error);
-            }
-        }
-        step.progress(names.len(), names.len());
-        Ok(())
-    })?;
-
-    // 不管前面有没有失败，批次都要结束；这一步失败也还要核对结果
-    let complete = errors.is_empty() && tried.len() == names.len();
-    let _ = recorder.step(StepKind::CompleteBatch, |step| {
-        let result = service.complete_batch(app_id, batch_id, complete);
-        step.take_calls(Some(service));
-        result
-    });
-
-    // 以云端的实际内容为准：没等到回应的删除可能已经生效，答应了的也可能没删
-    let remaining: HashSet<String> = recorder.step(StepKind::Verify, |step| {
-        let files = service.files(app_id);
-        step.take_calls(Some(service));
-        let files = files.context("删除请求已发出，但没能确认结果")?;
-        step.fact("files_left", files.len());
-        Ok(files.into_iter().map(|file| file.filename).collect())
-    })?;
-    let mut deleted = 0;
-    for name in &names {
-        if !remaining.contains(name) {
-            deleted += 1;
-            recorder.set_file(name, FileState::Done, None);
-        } else if tried.contains(name) {
-            let error = errors
-                .remove(name)
-                .unwrap_or_else(|| "Steam 接受了请求，但文件仍在云端".to_string());
-            recorder.set_file(name, FileState::Failed, Some(error));
-        }
-    }
-    Ok(match deleted {
-        _ if deleted == names.len() => OperationState::Done,
-        _ if recorder.is_cancelled() => OperationState::Cancelled,
-        0 => OperationState::Failed,
-        _ => OperationState::Partial,
-    })
-}
-
-// 云端现在的文件和用户确认的一样时才继续，返回带新下载地址的版本
-fn unchanged(current: Vec<RemoteFile>, confirmed: &[RemoteFile]) -> Result<Vec<RemoteFile>> {
-    let mut current: HashMap<String, RemoteFile> = current
-        .into_iter()
-        .map(|file| (file.filename.clone(), file))
-        .collect();
-    confirmed
-        .iter()
-        .map(|file| {
-            current
-                .remove(&file.filename)
-                .filter(|now| now.file_sha == file.file_sha && now.timestamp == file.timestamp)
-                .ok_or_else(|| anyhow!("云端文件在确认之后变了: {}", file.filename))
-        })
-        .collect()
-}
-
-// 任何一个文件没备份成功都不继续；用户取消时返回 None
-fn back_up_before_delete<S: SteamService>(
-    recorder: &Recorder,
-    step: &StepRecorder,
-    service: &CloudService<S>,
-    app_id: u32,
-    app_name: &str,
-    files: &[RemoteFile],
-    snapshots: &Snapshots,
-) -> Result<Option<Snapshot>> {
-    let mut writer = snapshots.create(app_id, app_name, SnapshotReason::BeforeDelete)?;
-    for (index, file) in files.iter().enumerate() {
-        step.progress(index, files.len());
-        if recorder.is_cancelled() {
-            return Ok(None);
-        }
-        let time = i64::try_from(file.timestamp).ok();
-        let result = service
-            .download(file)
-            .and_then(|data| writer.add(&file.filename, &data, time));
-        step.take_calls(Some(service));
-        result.with_context(|| format!("没能备份 {}", file.filename))?;
-    }
-    step.progress(files.len(), files.len());
-    if recorder.is_cancelled() {
-        return Ok(None);
-    }
-    writer.finish().map(Some)
+fn read_file(path: &Path) -> Result<Vec<u8>> {
+    use anyhow::Context;
+    let shown = path.display();
+    std::fs::read(path).with_context(|| say!("无法读取 {shown}", "Cannot read {shown}"))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::cloud_service::tests::{FakeSteam, file};
-    use crate::cloud_service::{
-        BeginBatchRequest, CompleteBatchRequest, DeleteRequest, RESULT_FAIL,
-    };
-    use std::cell::RefCell;
-
-    struct Run {
-        operation: Operation,
-        steam: CloudService<FakeSteam>,
-        snapshots: Snapshots,
-        _folder: tempfile::TempDir,
-    }
-
-    impl Run {
-        fn state_of(&self, name: &str) -> FileState {
-            let files = &self.operation.files;
-            files.iter().find(|f| f.cloud_name == name).unwrap().state
-        }
-
-        fn step(&self, kind: StepKind) -> &Step {
-            let steps = &self.operation.steps;
-            steps.iter().find(|step| step.kind == kind).unwrap()
-        }
-    }
-
-    fn delete(steam: FakeSteam, confirmed: &[RemoteFile], cancelled: bool) -> Run {
-        let folder = tempfile::tempdir().unwrap();
-        let snapshots = Snapshots::new(folder.path().join("backups"));
-        let operations = Operations::open(folder.path().join("operations"));
-        let operation = Operation {
-            id: 1,
-            kind: OperationKind::CloudDelete,
-            app_id: 7,
-            app_name: "Steam".to_string(),
-            state: OperationState::Running,
-            finished_at: None,
-            steps: DELETE_STEPS.map(Step::pending).to_vec(),
-            files: Vec::new(),
-            snapshot: None,
-        };
-        operations.shared.lock().operations.push(operation);
-        let recorder = Recorder {
-            shared: operations.shared.clone(),
-            id: 1,
-            cancelled: Arc::new(AtomicBool::new(cancelled)),
-        };
-        let steam = CloudService::over(steam);
-        let state = delete_from_cloud(&recorder, &steam, 7, "Steam", confirmed, &snapshots)
-            .unwrap_or(OperationState::Failed);
-        recorder.finish(state);
-        let (_, operations) = operations.wait_for_change(None, Duration::ZERO);
-        Run {
-            operation: operations[0].clone(),
-            steam,
-            snapshots,
-            _folder: folder,
-        }
-    }
-
-    fn cloud(files: Vec<&'static str>) -> FakeSteam {
-        FakeSteam {
-            files: RefCell::new(files),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn only_the_confirmed_files_are_deleted_after_a_backup() {
-        let run = delete(cloud(vec!["a", "b", "c"]), &[file("b")], false);
-
-        assert_eq!(run.operation.state, OperationState::Done);
-        assert_eq!(run.state_of("b"), FileState::Done);
-        let steam = run.steam.steam();
-        let batches: Vec<BeginBatchRequest> = steam.requests("Cloud.BeginAppUploadBatch#1");
-        assert_eq!(batches[0].files_to_delete, ["b"]);
-        let deletes: Vec<DeleteRequest> = steam.requests("Cloud.ClientDeleteFile#1");
-        assert_eq!(deletes.len(), 1);
-        assert_eq!(deletes[0].upload_batch_id, 42);
-        assert_eq!(run.snapshots.list(7)[0].manifest.files[0].cloud_name, "b");
-    }
-
-    #[test]
-    fn nothing_is_deleted_when_a_file_cannot_be_backed_up() {
-        let steam = FakeSteam {
-            unreadable: vec!["b"],
-            ..cloud(vec!["a", "b"])
-        };
-
-        let run = delete(steam, &[file("a"), file("b")], false);
-
-        assert_eq!(run.operation.state, OperationState::Failed);
-        assert_eq!(run.step(StepKind::Backup).state, StepState::Failed);
-        assert_eq!(run.step(StepKind::Delete).state, StepState::Skipped);
-        assert!(run.steam.steam().calls.borrow().is_empty());
-    }
-
-    #[test]
-    fn nothing_is_deleted_when_the_cloud_changed_after_confirmation() {
-        let mut changed = file("b");
-        changed.file_sha = file("a").file_sha;
-
-        let run = delete(cloud(vec!["a", "b"]), &[file("a"), changed], false);
-
-        assert_eq!(run.operation.state, OperationState::Failed);
-        assert!(run.steam.steam().calls.borrow().is_empty());
-    }
-
-    #[test]
-    fn the_batch_is_closed_as_failed_when_a_delete_is_refused() {
-        let steam = FakeSteam {
-            refused: vec!["a"],
-            ..cloud(vec!["a", "b"])
-        };
-
-        let run = delete(steam, &[file("a"), file("b")], false);
-
-        assert_eq!(run.operation.state, OperationState::Partial);
-        assert_eq!(run.state_of("a"), FileState::Failed);
-        assert_eq!(run.state_of("b"), FileState::Done);
-        let closed: Vec<CompleteBatchRequest> = run
-            .steam
-            .steam()
-            .requests("Cloud.CompleteAppUploadBatchBlocking#1");
-        assert_eq!(closed[0].batch_eresult, RESULT_FAIL);
-    }
-
-    #[test]
-    fn a_file_still_in_the_cloud_afterwards_is_not_called_deleted() {
-        let steam = FakeSteam {
-            stuck: vec!["a"],
-            ..cloud(vec!["a"])
-        };
-        let run = delete(steam, &[file("a")], false);
-        assert_eq!(run.operation.state, OperationState::Failed);
-        assert_eq!(run.state_of("a"), FileState::Failed);
-    }
-
-    #[test]
-    fn a_file_deleted_without_a_reply_is_reported_as_deleted() {
-        let steam = FakeSteam {
-            silent: vec!["a"],
-            ..cloud(vec!["a"])
-        };
-        let run = delete(steam, &[file("a")], false);
-        assert_eq!(run.operation.state, OperationState::Done);
-    }
-
-    #[test]
-    fn cancelling_before_the_first_delete_changes_nothing() {
-        let run = delete(cloud(vec!["a"]), &[file("a")], true);
-        assert_eq!(run.operation.state, OperationState::Cancelled);
-        assert!(run.steam.steam().calls.borrow().is_empty());
-    }
-
-    #[test]
-    fn every_call_to_steam_is_recorded() {
-        let run = delete(cloud(vec!["a"]), &[file("a")], false);
-        let calls = &run.step(StepKind::Delete).calls;
-        assert_eq!(calls[0].method, "Cloud.ClientDeleteFile#1");
-        assert_eq!(
-            run.step(StepKind::BeginBatch).facts,
-            [("batch_id".to_string(), "42".to_string())]
-        );
-    }
-
-    #[test]
-    fn an_operation_cut_off_by_an_exit_is_read_back_as_interrupted() {
-        let folder = tempfile::tempdir().unwrap();
-        let operations = Operations::open(folder.path().to_path_buf());
-        let (started, wait) = std::sync::mpsc::channel();
-        operations.start(
-            OperationKind::Backup,
-            7,
-            "Steam",
-            &[StepKind::Check, StepKind::Backup],
-            move |recorder| {
-                recorder.step(StepKind::Check, |_| {
-                    started.send(()).unwrap();
-                    std::thread::park();
-                    Ok(OperationState::Done)
-                })
-            },
-        );
-        wait.recv().unwrap();
-
-        let reopened = Operations::open(folder.path().to_path_buf());
-
-        let (_, history) = reopened.wait_for_change(None, Duration::ZERO);
-        assert_eq!(history[0].state, OperationState::Interrupted);
-        assert_eq!(history[0].steps[0].state, StepState::Failed);
-        assert_eq!(history[0].steps[1].state, StepState::Skipped);
-    }
-}
+mod tests;

@@ -1,14 +1,17 @@
+use crate::language::say;
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 const GITHUB_API_RELEASES: &str =
     "https://api.github.com/repos/Fldicoahkiin/SteamCloudFileManager/releases/latest";
 const GITHUB_REPO_URL: &str = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
 const USER_AGENT: &str = "SteamCloudFileManager";
+// 包管理器里的名字
+const PACKAGE: &str = "steam-cloud-file-manager";
 const MAX_RETRIES: u32 = 3;
 const RETRY_DELAY_MS: u64 = 1000;
 const DOWNLOAD_CHUNK_SIZE: usize = 8192; // 8KB chunks
@@ -29,6 +32,61 @@ pub struct ReleaseAsset {
     pub name: String,
     pub browser_download_url: String,
     pub size: u64,
+}
+
+/// 程序是怎么装的；由包管理器装的不自己更新。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallSource {
+    /// 直接下载的压缩包、dmg、AppImage 或安装包。
+    Download,
+    Homebrew,
+    Scoop,
+    /// deb、rpm、AUR 这类系统包。
+    SystemPackage,
+    Flatpak,
+}
+
+impl InstallSource {
+    pub fn current() -> Self {
+        if std::env::var_os("FLATPAK_ID").is_some() {
+            return Self::Flatpak;
+        }
+        // Homebrew 的 cask 把 .app 放进 /Applications，只在 Caskroom 里留记录
+        let casks = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"];
+        if cfg!(target_os = "macos")
+            && casks
+                .iter()
+                .any(|folder| Path::new(folder).join(PACKAGE).exists())
+        {
+            return Self::Homebrew;
+        }
+        std::env::current_exe()
+            .map(|path| Self::of(&path.to_string_lossy()))
+            .unwrap_or(Self::Download)
+    }
+
+    fn of(executable: &str) -> Self {
+        let path = executable.replace('\\', "/").to_lowercase();
+        if path.contains("/cellar/") || path.contains("/caskroom/") || path.contains("/homebrew/") {
+            Self::Homebrew
+        } else if path.contains("/scoop/apps/") {
+            Self::Scoop
+        } else if path.starts_with("/usr/") && !path.starts_with("/usr/local/") {
+            Self::SystemPackage
+        } else {
+            Self::Download
+        }
+    }
+
+    /// 用哪条命令更新；系统包的命令因发行版而异，没有统一的一条。
+    pub fn upgrade_command(self) -> Option<&'static str> {
+        match self {
+            Self::Homebrew => Some("brew upgrade steam-cloud-file-manager"),
+            Self::Scoop => Some("scoop update steam-cloud-file-manager"),
+            Self::Flatpak => Some("flatpak update"),
+            Self::SystemPackage | Self::Download => None,
+        }
+    }
 }
 
 // 更新状态
@@ -180,10 +238,15 @@ impl UpdateManager {
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "application/vnd.github.v3+json")
                 .call()
-                .map_err(|e| anyhow!("请求失败: {}", e))?;
+                .map_err(|e| anyhow!(say!("请求失败: {e}", "The request failed: {e}")))?;
 
             let release: ReleaseInfo = serde_json::from_reader(response.into_body().as_reader())
-                .map_err(|e| anyhow!("解析响应失败: {}", e))?;
+                .map_err(|e| {
+                    anyhow!(say!(
+                        "解析响应失败: {e}",
+                        "The reply could not be read: {e}"
+                    ))
+                })?;
 
             Ok(release)
         })
@@ -655,6 +718,32 @@ impl UpdateManager {
         let url = format!("{}/releases", GITHUB_REPO_URL);
         if let Err(e) = open::that(&url) {
             tracing::error!("打开浏览器失败: {}", e);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_install_source_follows_from_where_the_program_is() {
+        for (path, source) in [
+            (
+                "/opt/homebrew/Cellar/steam-cloud-file-manager/1/bin/x",
+                InstallSource::Homebrew,
+            ),
+            (
+                "C:\\Users\\a\\scoop\\apps\\scfm\\current\\x.exe",
+                InstallSource::Scoop,
+            ),
+            (
+                "/usr/bin/steam-cloud-file-manager",
+                InstallSource::SystemPackage,
+            ),
+            ("/home/a/Downloads/x", InstallSource::Download),
+        ] {
+            assert_eq!(InstallSource::of(path), source, "{path}");
         }
     }
 }

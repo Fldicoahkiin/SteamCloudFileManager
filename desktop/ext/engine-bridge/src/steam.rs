@@ -2,8 +2,7 @@ use crate::off_ui;
 use anyhow::anyhow;
 use nsh_core::prelude::*;
 use steam_cloud_engine::{
-    backup, cdp_client::CdpClient, config, logger, steam_process, user_manager,
-    vdf_parser::VdfParser,
+    cdp_client::CdpClient, steam_process, user_manager, vdf_parser::VdfParser,
 };
 
 /// What the app can use of Steam right now.
@@ -14,8 +13,10 @@ pub struct SteamStatus {
     /// The signed-in account's profile name.
     pub user_name: Option<String>,
     pub running: bool,
-    /// Steam runs in debug mode, so the app can ask its servers through it.
+    /// Steam runs in debug mode, so the app can talk to it.
     pub reachable: bool,
+    /// Steam is signed in to its servers. Only known while `reachable`.
+    pub online: bool,
 }
 
 /// The Steam client on this computer.
@@ -56,74 +57,12 @@ fn read_status() -> SteamStatus {
             .find(|user| user.user_id == steam.get_user_id())
             .and_then(|user| user.persona_name)
     });
+    let mut client = CdpClient::connect_to_client_ui().ok();
     SteamStatus {
+        online: client.as_mut().is_some_and(CdpClient::is_signed_in),
+        reachable: client.is_some(),
         path: steam.map(|steam| steam.get_steam_path().display().to_string()),
         user_name,
         running: steam_process::is_steam_running(),
-        reachable: CdpClient::connect_to_client_ui().is_ok(),
-    }
-}
-
-/// What the user chose, kept in config.toml.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct Preferences {
-    /// `system`, `light` or `dark`.
-    pub theme: String,
-    /// `auto`, `zh` or `en`.
-    pub language: String,
-    /// Experimental: deleting files from Steam Cloud.
-    pub cloud_delete: bool,
-}
-
-/// The folders the app writes to.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct AppFolders {
-    pub backups: String,
-    pub logs: String,
-    pub config: String,
-}
-
-/// The app's settings.
-#[module]
-pub struct Settings;
-
-#[module]
-impl Settings {
-    /// The saved settings.
-    pub async fn read() -> Result<Preferences, String> {
-        off_ui(|| {
-            config::init_config()?;
-            let config = config::get_config();
-            Ok(Preferences {
-                theme: config.appearance.theme_mode,
-                language: config.appearance.language,
-                cloud_delete: config.steam.cloud_delete_enabled,
-            })
-        })
-        .await
-    }
-
-    /// Saves the settings.
-    pub async fn write(preferences: Preferences) -> Result<(), String> {
-        off_ui(move || {
-            config::update_config(|config| {
-                config.appearance.theme_mode = preferences.theme;
-                config.appearance.language = preferences.language;
-                config.steam.cloud_delete_enabled = preferences.cloud_delete;
-            })
-        })
-        .await
-    }
-
-    /// Where backups, logs and settings are kept.
-    pub async fn folders() -> Result<AppFolders, String> {
-        off_ui(|| {
-            Ok(AppFolders {
-                backups: backup::get_backup_root_dir()?.display().to_string(),
-                logs: logger::get_log_dir()?.display().to_string(),
-                config: config::get_config_dir()?.display().to_string(),
-            })
-        })
-        .await
     }
 }

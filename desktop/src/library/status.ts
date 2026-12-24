@@ -15,8 +15,3 @@ export const statusIcons: Record<SyncStatus, { name: IconName; tone: Tone }> = {
 export function shownVersion(file: CloudFile) {
   return file.cloud ?? file.local ?? null;
 }
-
-/** Deleting needs the cloud's own word on what the file holds. */
-export function canDeleteFromCloud(file: CloudFile): boolean {
-  return file.cloud?.sha1 != null;
-}

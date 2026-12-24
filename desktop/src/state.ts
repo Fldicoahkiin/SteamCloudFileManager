@@ -1,22 +1,60 @@
-import { computed, setColorScheme, signal } from "nsh";
-import { setLocale } from "nsh/i18n";
-import { Library, Operations, Settings, Steam, type CloudFile, type Game, type Operation, type Preferences, type SteamStatus } from "engine-bridge";
+import { Notifications, Storage, computed, locale, setColorScheme, signal } from "nsh";
+import { windowState } from "nsh/desktop";
+import { setLocale, t } from "nsh/i18n";
+import {
+  Dialogs,
+  Library,
+  Operations,
+  Settings,
+  Steam,
+  Support,
+  type CloudFile,
+  type Game,
+  type LocalFile,
+  type Operation,
+  type Preferences,
+  type Release,
+  type Snapshot,
+  type SteamStatus,
+} from "engine-bridge";
+import { outcomeText } from "./operations/OperationResult";
+import type { SelectionKind } from "./operations/plan";
+
+/** A change the user asked for, before they saw what it does. */
+export type ChangeRequest =
+  | { kind: SelectionKind; files: CloudFile[] }
+  | { kind: "upload"; picked: LocalFile[] }
+  | { kind: "restore"; snapshot: Snapshot };
+
+export type SettingsSection = "general" | "steam" | "backups" | "experiments" | "about";
 
 export type Dialog =
   | { kind: "commands" }
-  | { kind: "settings" }
-  | { kind: "setup" }
-  | { kind: "delete"; game: Game; files: CloudFile[] };
+  | { kind: "settings"; section?: SettingsSection }
+  /** `then` opens once Steam is connected. */
+  | { kind: "setup"; then?: Dialog }
+  | { kind: "welcome" }
+  | { kind: "change"; game: Game; request: ChangeRequest };
 
 export const games = signal<Game[] | null>(null);
 export const gamesError = signal<string | null>(null);
 export const gamesLoading = signal(false);
 export const steam = signal<SteamStatus | null>(null);
-export const preferences = signal<Preferences>({ theme: "system", language: "auto", cloudDelete: false });
+export const preferences = signal<Preferences>({
+  theme: "system",
+  language: "auto",
+  cloudChanges: false,
+  notifications: false,
+  welcomed: true,
+});
 export const operations = signal<Operation[]>([]);
 export const selectedGame = signal<Game | null>(null);
 export const showsActivity = signal(false);
 export const dialog = signal<Dialog | null>(null);
+/** The operation shown in the corner. */
+export const followedOperation = signal<number | null>(null);
+/** A release newer than this copy. */
+export const release = signal<Release | null>(null);
 
 export const running = computed(() => operations().filter((operation) => operation.state === "running"));
 
@@ -40,6 +78,44 @@ export function openGame(game: Game) {
   showsActivity.set(false);
 }
 
+export async function backUp(game: Game, names: string[] = []) {
+  followedOperation.set(await Operations.backup(game.appId, gameTitle(game), names));
+}
+
+export async function backUpAccount() {
+  const all = (games() ?? []).map((game) => ({ appId: game.appId, name: gameTitle(game) }));
+  followedOperation.set(await Operations.backupAccount(all));
+}
+
+/** Copies files into a folder the user picks, under the game's name. */
+export async function saveCopies(game: Game, names: string[] = []) {
+  const folder = await Dialogs.pickFolder(t("action.saveCopies"));
+  if (!folder) return;
+  const safe = gameTitle(game).replace(/[\\/:*?"<>|]/g, "_");
+  followedOperation.set(await Operations.export(game.appId, gameTitle(game), names, `${folder}/${safe}`));
+}
+
+/** Shows what the change would do; asks for the Steam connection first when it needs one. */
+export function review(game: Game, request: ChangeRequest) {
+  const change: Dialog = { kind: "change", game, request };
+  const needsSteam = request.kind !== "restore";
+  dialog.set(needsSteam && !steam()?.reachable ? { kind: "setup", then: change } : change);
+}
+
+export async function pickAndUpload(game: Game) {
+  const picked = await Dialogs.pickFiles(t("action.uploadFiles"));
+  if (picked.length > 0) review(game, { kind: "upload", picked });
+}
+
+export async function saveReport() {
+  const folder = await Dialogs.pickFolder(t("settings.reportWhere"));
+  if (!folder) return null;
+  const path = `${folder}/steam-cloud-file-manager-report.txt`;
+  const game = selectedGame();
+  await Support.saveReport(path, game ? [game.appId] : []);
+  return path;
+}
+
 export async function savePreferences(change: Partial<Preferences>) {
   const next = { ...preferences(), ...change };
   applyPreferences(next);
@@ -50,6 +126,7 @@ function applyPreferences(next: Preferences) {
   preferences.set(next);
   setColorScheme(next.theme === "light" || next.theme === "dark" ? next.theme : "system");
   setLocale(next.language === "auto" ? null : next.language);
+  void Settings.useEnglish(!locale().startsWith("zh"));
 }
 
 export async function refreshSteam() {
@@ -71,9 +148,11 @@ async function followOperations() {
     try {
       const list = await Operations.watch(revision);
       revision = list.revision;
-      const before = running().length;
+      const before = running().map((operation) => operation.id);
       operations.set(list.operations);
-      if (running().length < before) void loadGames();
+      const ended = list.operations.filter((operation) => before.includes(operation.id) && operation.state !== "running");
+      if (ended.length > 0) void loadGames();
+      for (const operation of ended) notify(operation);
     } catch (error) {
       console.warn("Operations:", error);
       await wait(4000);
@@ -81,14 +160,52 @@ async function followOperations() {
   }
 }
 
+function notify(operation: Operation) {
+  if (!preferences().notifications || windowState()?.focused) return;
+  Notifications.show({ id: `operation:${operation.id}`, title: operation.appName || t("activity.title"), body: outcomeText(operation) }).catch(
+    (error) => console.warn("Notification:", error),
+  );
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+// Asks GitHub at most once a day, also across launches.
+async function followReleases() {
+  for (;;) {
+    const checked = JSON.parse((await Storage.getItem("release")) ?? "null") as { at: number; found: Release | null } | null;
+    const age = Date.now() - (checked?.at ?? 0);
+    if (checked && age < DAY) {
+      const { version } = await Support.about();
+      release.set(checked.found?.version === version ? null : checked.found);
+      await wait(DAY - age);
+    } else {
+      await checkForRelease().catch((error) => console.warn("Updates:", error));
+      await wait(DAY);
+    }
+  }
+}
+
+export async function checkForRelease() {
+  const found = (await Support.newerRelease()) ?? null;
+  release.set(found);
+  await Storage.setItem("release", JSON.stringify({ at: Date.now(), found }));
+}
+
 let started = false;
 
-/** Loads the library and settings, then keeps following Steam and the running operations. */
+/** Loads the library and settings, then keeps following Steam, the running operations and new releases. */
 export function start() {
   if (started) return;
   started = true;
   void loadGames();
-  Settings.read().then(applyPreferences, (error) => console.warn("Settings:", error));
+  Settings.read().then(
+    (saved) => {
+      applyPreferences(saved);
+      if (!saved.welcomed) dialog.set({ kind: "welcome" });
+    },
+    (error) => console.warn("Settings:", error),
+  );
   void followSteam();
   void followOperations();
+  void followReleases();
 }

@@ -1,10 +1,24 @@
 import { expect, open, test } from "nsh/test";
-import type { CloudFile, Game, GameFiles, Operation, OperationList, Preferences, SteamStatus } from "engine-bridge";
+import type {
+  CloudFile,
+  Game,
+  GameFiles,
+  LocalFile,
+  Operation,
+  OperationKind,
+  OperationList,
+  Place,
+  PlannedChange,
+  Preferences,
+  Snapshot,
+  SteamStatus,
+} from "engine-bridge";
 
 const game: Game = { appId: 480, name: "Spacewar", fileCount: 2, totalSize: 50, installed: true };
+const TIME = 1_700_000_000_000;
 
-function cloudFile(name: string): CloudFile {
-  const version = { size: 25, time: 1_700_000_000_000, sha1: `sha-${name}` };
+function cloudFile(name: string, change: Partial<CloudFile> = {}): CloudFile {
+  const version = { size: 25, time: TIME, sha1: `sha-${name}` };
   return {
     cloudName: name,
     name,
@@ -16,19 +30,36 @@ function cloudFile(name: string): CloudFile {
     localPath: `/saves/${name}`,
     syncState: 1,
     persistState: 0,
+    ...change,
   };
 }
+
+const snapshot: Snapshot = {
+  path: "/backups/480/1",
+  createdAt: TIME,
+  reason: "manual",
+  files: [{ cloudName: "a.sav", path: "/backups/480/1/files/Default/a.sav", wasLocal: false, size: 20, sha1: "old", time: TIME }],
+};
 
 interface Setup {
   steam?: Partial<SteamStatus>;
   preferences?: Partial<Preferences>;
   files?: Partial<GameFiles>;
-  /** The operation a deletion turns into. */
+  places?: Place[];
+  picked?: LocalFile[];
+  /** The operation a change turns into. */
   result?: Partial<Operation>;
 }
 
+interface Asked {
+  kind: OperationKind;
+  changes: PlannedChange[];
+}
+
 async function openApp(setup: Setup = {}) {
-  const deletions: unknown[][] = [];
+  const asked: Asked[] = [];
+  const retried: number[] = [];
+  const saved: Preferences[] = [];
   let list: OperationList = { revision: 0, operations: [] };
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -44,63 +75,95 @@ async function openApp(setup: Setup = {}) {
           files: [cloudFile("a.sav"), cloudFile("b.sav")],
           ...setup.files,
         }),
-        "Steam.status": async () => ({ path: "/steam", userName: "Ada", running: true, reachable: true, ...setup.steam }),
-        "Settings.read": async () => ({ theme: "system", language: "en", cloudDelete: true, ...setup.preferences }),
-        "Settings.folders": async () => ({ backups: "/backups", logs: "/logs", config: "/config" }),
+        "Library.places": async () => setup.places ?? [],
+        "Steam.status": async () => ({ path: "/steam", userName: "Ada", running: true, reachable: true, online: true, ...setup.steam }),
+        "Settings.read": async () => ({
+          theme: "system",
+          language: "en",
+          cloudChanges: true,
+          notifications: false,
+          welcomed: true,
+          ...setup.preferences,
+        }),
+        "Settings.write": async (preferences: Preferences) => void saved.push(preferences),
+        "Settings.useEnglish": async () => {},
+        "Settings.folders": async () => ({ backups: "/backups", customBackups: false, logs: "/logs", config: "/config" }),
+        "Support.about": async () => ({ version: "1.0.0", managed: false }),
+        "Support.newerRelease": async () => null,
+        "Dialogs.pickFiles": async () => setup.picked ?? [],
         "History.syncs": async () => [],
-        "History.snapshots": async () => [],
+        "History.snapshots": async () => [snapshot],
         "Operations.watch": async (revision: number | null) => {
           // A test waits for every answer, so this one cannot stay open until something changes: the app asks again later.
           if (revision === list.revision) throw new Error("no change");
           return list;
         },
-        "Operations.deleteFromCloud": async (...args: unknown[]) => {
-          deletions.push(args);
+        "Operations.change": async (kind: OperationKind, _app: number, _name: string, changes: PlannedChange[]) => {
+          asked.push({ kind, changes });
           const operation: Operation = {
             id: 1,
-            kind: "cloudDelete",
+            kind,
             appId: 480,
             appName: "Spacewar",
             state: "done",
             steps: [],
-            files: [{ cloudName: "b.sav", size: 25, state: "done" }],
+            files: changes.map((change) => ({ cloudName: change.cloudName, size: 25, state: "done" })),
             ...setup.result,
           };
           list = { revision: 1, operations: [operation] };
           return 1;
         },
+        "Operations.retry": async (id: number) => {
+          retried.push(id);
+          return id;
+        },
       },
     },
   });
-  await app.press("Spacewar");
-  return { app, deletions };
+  return { app, asked, retried, saved };
 }
 
-test("deleting from the cloud is not offered while the experiment is off", async () => {
-  const { app } = await openApp({ preferences: { cloudDelete: false } });
+async function openGame(setup: Setup = {}) {
+  const opened = await openApp(setup);
+  await opened.app.press("Spacewar");
+  return opened;
+}
+
+test("changing the cloud is not offered while the experiment is off", async () => {
+  const { app } = await openGame({ preferences: { cloudChanges: false } });
   await app.press("label:Select b.sav");
   expect(app.shows("Back Up")).toBe(true);
   expect(app.shows("Delete from Cloud…")).toBe(false);
+  expect(app.shows("label:Upload Files…")).toBe(false);
 });
 
 test("only the confirmed file is deleted, and the result says so", async () => {
-  const { app, deletions } = await openApp();
+  const { app, asked } = await openGame();
   await app.press("label:Select b.sav");
   await app.press("Delete from Cloud…");
-  expect(app.shows("Delete 1 file from Steam Cloud")).toBe(true);
-  expect(deletions).toEqual([]);
+  expect(app.shows("Deletes 1 file (25 B). No computer can download it afterwards.")).toBe(true);
+  expect(asked).toEqual([]);
 
   await app.press("Back Up and Delete");
 
-  expect(deletions).toEqual([
-    [480, "Spacewar", [{ cloudName: "b.sav", sha1: "sha-b.sav", time: 1_700_000_000_000, size: 25 }]],
-  ]);
+  expect(asked[0].kind).toBe("cloudDelete");
+  expect(asked[0].changes).toMatchObject([{ cloudName: "b.sav", cloudSeen: "sha-b.sav", cloud: "delete", local: null }]);
   await app.clock!.runFor(4000);
   await app.waitFor("text:Deleted 1 file from Steam Cloud. The cloud was checked again.");
 });
 
-test("a failed backup is reported as nothing deleted", async () => {
-  const { app } = await openApp({
+test("the local copy goes to the recycle bin only when asked", async () => {
+  const { app, asked } = await openGame();
+  await app.press("label:Select b.sav");
+  await app.press("Delete from Cloud…");
+  await app.press("label:Also move the files on this computer to the recycle bin");
+  await app.press("Back Up and Delete");
+  expect(asked[0].changes[0].local).toBe("trash");
+  expect(asked[0].changes[0].localSeen).toEqual({ size: 25, time: TIME });
+});
+
+test("a failed backup is reported as nothing changed and can be tried again", async () => {
+  const { app, retried } = await openGame({
     result: {
       state: "failed",
       files: [{ cloudName: "b.sav", size: 25, state: "pending" }],
@@ -115,24 +178,89 @@ test("a failed backup is reported as nothing deleted", async () => {
   await app.press("Delete from Cloud…");
   await app.press("Back Up and Delete");
   await app.clock!.runFor(4000);
-  await app.waitFor("text:The backup did not succeed, so nothing was deleted.");
+  await app.waitFor("text:The backup did not succeed, so nothing was changed.");
   expect(app.shows("disk full")).toBe(true);
+  await app.press("Try the Rest Again");
+  expect(retried).toEqual([1]);
 });
 
-test("without debug mode the list says where it comes from and leads to the guide", async () => {
-  const { app } = await openApp({ steam: { reachable: false }, files: { live: false, liveError: "refused" } });
+test("without debug mode a change asks for the connection first, then goes on", async () => {
+  const { app } = await openGame({ steam: { reachable: false }, files: { live: false, liveError: "refused" } });
   expect(app.shows("Showing Steam's record of its last sync")).toBe(true);
-  await app.press("Get live data");
+  await app.press("label:Select b.sav");
+  await app.press("Delete from Cloud…");
   expect(app.shows("Steam runs in debug mode")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(true);
+  expect(app.shows("Continue")).toBe(true);
 });
 
 test("files hidden by a search are not acted on", async () => {
-  const { app, deletions } = await openApp();
+  const { app, asked } = await openGame();
   await app.press("label:Select a.sav");
   await app.press("label:Select b.sav");
   await app.type("label:Search files or folders", "b.sav");
   await app.press("Delete from Cloud…");
   await app.press("Back Up and Delete");
-  expect((deletions[0][2] as { cloudName: string }[]).map((file) => file.cloudName)).toEqual(["b.sav"]);
+  expect(asked[0].changes.map((change) => change.cloudName)).toEqual(["b.sav"]);
+});
+
+test("a backup is restored to both sides as they were seen", async () => {
+  const { app, asked } = await openGame({
+    places: [{ cloudName: "a.sav", path: "/saves/a.sav", file: { size: 25, time: TIME, sha1: "sha-a.sav" } }],
+  });
+  await app.press("Backups");
+  await app.press("Restore…");
+  await app.press("Restore");
+  expect(asked[0]).toEqual({
+    kind: "restore",
+    changes: [
+      {
+        cloudName: "a.sav",
+        cloudSeen: "sha-a.sav",
+        localSeen: { size: 25, time: TIME },
+        cloud: "upload",
+        local: "write",
+        source: "/backups/480/1/files/Default/a.sav",
+        sourceTime: null,
+      },
+    ],
+  });
+});
+
+test("while the experiment is off a backup is restored to this computer only", async () => {
+  const { app, asked } = await openGame({
+    preferences: { cloudChanges: false },
+    places: [{ cloudName: "a.sav", path: "/saves/a.sav" }],
+  });
+  await app.press("Backups");
+  await app.press("Restore…");
+  await app.press("Restore");
+  expect(asked[0].changes).toMatchObject([{ cloud: null, local: "write", localSeen: null }]);
+});
+
+test("uploaded files go to the folder most files are in and say what they replace", async () => {
+  const { app, asked } = await openGame({
+    files: { files: [cloudFile("%GameInstall%Saves/1.sav"), cloudFile("%GameInstall%Saves/2.sav"), cloudFile("top.sav")] },
+    picked: [
+      { path: "/desktop/2.sav", name: "2.sav", size: 5, time: TIME },
+      { path: "/desktop/3.sav", name: "3.sav", size: 5, time: TIME },
+    ],
+  });
+  await app.press("label:Upload Files…");
+  expect(app.shows("Adds 1 files and replaces 1 (10 B).")).toBe(true);
+  await app.press("Upload");
+  expect(asked[0].changes).toMatchObject([
+    { cloudName: "%GameInstall%Saves/2.sav", cloudSeen: "sha-%GameInstall%Saves/2.sav", source: "/desktop/2.sav" },
+    { cloudName: "%GameInstall%Saves/3.sav", cloudSeen: null, source: "/desktop/3.sav" },
+  ]);
+});
+
+test("the introduction shows once", async () => {
+  const { app, saved } = await openApp({ preferences: { welcomed: false } });
+  expect(app.shows("See what Steam keeps in the cloud")).toBe(true);
+  await app.press("Next");
+  await app.press("Next");
+  await app.press("Get Started");
+  expect(saved[saved.length - 1].welcomed).toBe(true);
+  expect(app.shows("Get Started")).toBe(false);
 });

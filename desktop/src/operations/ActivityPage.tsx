@@ -2,10 +2,10 @@ import { List, Text, View, signal } from "nsh";
 import { Collapsible, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Operation } from "engine-bridge";
-import { operations } from "../state";
+import { backUpAccount, games, operations } from "../state";
 import { DisclosureRow } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
-import { Empty } from "../ui/controls";
+import { Button, Empty } from "../ui/controls";
 import { formatTime } from "../ui/format";
 import { FailedFiles, OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline, operationIcons } from "./OperationTimeline";
@@ -15,7 +15,10 @@ export function ActivityPage() {
   return (
     <View class="flex-1 bg-background">
       <TitleBar class="h-12 flex-row items-center border-b border-border">
-        <Text role="header" class="px-4 text-base font-semibold text-foreground">{t("activity.title")}</Text>
+        <View class="flex-1 flex-row items-center px-4">
+          <Text role="header" class="flex-1 text-base font-semibold text-foreground">{t("activity.title")}</Text>
+          <Button icon="archive" label={t("action.backupAccount")} disabled={!games()?.length} onPress={() => void backUpAccount()} />
+        </View>
       </TitleBar>
       {operations().length === 0 ? (
         <Empty icon="activity" title={t("activity.empty")} text={t("activity.emptyText")} />
@@ -53,7 +56,7 @@ function OperationCard(props: { operation: Operation }) {
           <View class="flex-1 gap-0.5">
             <Text class="text-sm text-foreground">{outcomeText(props.operation)}</Text>
             <Text class="text-xs text-muted-foreground">
-              {`${props.operation.appName} · ${formatTime(props.operation.id)}`}
+              {[props.operation.appName, formatTime(props.operation.id)].filter(Boolean).join(" · ")}
             </Text>
           </View>
         </DisclosureRow>

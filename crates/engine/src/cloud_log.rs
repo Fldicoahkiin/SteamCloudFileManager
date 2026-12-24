@@ -47,6 +47,8 @@ pub struct SyncSession {
     pub batch_id: Option<String>,
     pub outcome: SyncOutcome,
     pub conflict: bool,
+    /// 失败时 Steam 没有连上服务器。
+    pub offline: bool,
     pub events: Vec<SyncEvent>,
     /// 日志原文，不含 App ID。
     pub lines: Vec<(i64, String)>,
@@ -89,6 +91,7 @@ fn parse(text: &str, app_id: u32) -> Vec<SyncSession> {
                 batch_id: None,
                 outcome: SyncOutcome::Unfinished,
                 conflict: false,
+                offline: false,
                 events: Vec::new(),
                 lines: Vec::new(),
             });
@@ -145,6 +148,7 @@ impl SyncSession {
             self.outcome = SyncOutcome::Synced;
         } else if message.starts_with("Failed sync") {
             self.outcome = SyncOutcome::Failed;
+            self.offline = message.contains("[login=false]");
         } else if (message == "Eval complete" || message == "Init cache request complete")
             && self.outcome == SyncOutcome::Unfinished
         {

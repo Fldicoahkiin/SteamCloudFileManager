@@ -2,8 +2,9 @@ import { Clipboard, Scroll, Text, View, resource, signal } from "nsh";
 import { Collapsible } from "nsh/base";
 import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { History, type CloudFile, type SyncAction, type Version } from "engine-bridge";
-import { operations } from "../state";
+import { History, type CloudFile, type Game, type OperationKind, type SyncAction, type Version } from "engine-bridge";
+import { applies } from "../operations/plan";
+import { operations, preferences, review } from "../state";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Button, Field, IconButton } from "../ui/controls";
@@ -11,7 +12,7 @@ import { baseName, folderOf, formatSize, formatTime } from "../ui/format";
 import { statusIcons } from "./status";
 
 /** Everything known about one file: what its state means, both versions, the path it maps to and what happened to it. */
-export function Inspector(props: { appId: number; file: CloudFile; onClose: () => void }) {
+export function Inspector(props: { game: Game; file: CloudFile; onClose: () => void }) {
   return (
     <View class="flex-1 border-l border-border bg-background">
       <View class="flex-row items-start gap-2 px-4 pt-3">
@@ -32,6 +33,7 @@ export function Inspector(props: { appId: number; file: CloudFile; onClose: () =
             </View>
             <Text class="text-sm text-muted-foreground">{t(`statusMeaning.${props.file.status}`)}</Text>
           </View>
+          <NextSteps game={props.game} file={props.file} />
           <VersionBlock icon="cloud" title={t("side.cloud")} version={props.file.cloud ?? null} missing={t("inspector.notInCloud")} />
           <VersionBlock icon="hard-drive" title={t("side.local")} version={props.file.local ?? null} missing={t("inspector.notOnDisk")} />
           {props.file.local && props.file.localPath ? (
@@ -39,11 +41,31 @@ export function Inspector(props: { appId: number; file: CloudFile; onClose: () =
               <Button icon="folder-open" label={t("action.reveal")} onPress={() => void revealPath(props.file.localPath!)} />
             </View>
           ) : null}
-          <FileHistory appId={props.appId} file={props.file} />
+          <FileHistory appId={props.game.appId} file={props.file} />
           <Technical file={props.file} />
         </View>
       </Scroll>
     </View>
+  );
+}
+
+/** What brings the two sides together again when they differ. */
+function NextSteps(props: { game: Game; file: CloudFile }) {
+  const upload = () => preferences().cloudChanges && applies("upload", props.file);
+  const download = () => applies("download", props.file);
+  return (
+    <>
+      {upload() || download() ? (
+        <View class="gap-2">
+          {download() ? (
+            <Button icon="arrow-down" label={t("action.download")} onPress={() => review(props.game, { kind: "download", files: [props.file] })} />
+          ) : null}
+          {upload() ? (
+            <Button icon="arrow-up" label={t("action.upload")} onPress={() => review(props.game, { kind: "upload", files: [props.file] })} />
+          ) : null}
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -76,17 +98,32 @@ const actionIcons: Record<SyncAction, { name: IconName; tone: Tone }> = {
   forgotten: { name: "cloud-off", tone: "muted-foreground" },
 };
 
+const operationMoments: Record<OperationKind, { name: IconName; tone: Tone }> = {
+  backup: { name: "archive", tone: "synced" },
+  accountBackup: { name: "archive", tone: "synced" },
+  export: { name: "download", tone: "muted-foreground" },
+  cloudDelete: { name: "trash-2", tone: "destructive" },
+  forget: { name: "cloud-off", tone: "muted-foreground" },
+  restore: { name: "rotate-ccw", tone: "synced" },
+  upload: { name: "arrow-up", tone: "local" },
+  download: { name: "arrow-down", tone: "cloud" },
+};
+
 interface Moment {
   time: number;
   text: string;
   icon: { name: IconName; tone: Tone };
 }
 
+// How many moments show before the user asks for all.
+const RECENT = 6;
+
 function FileHistory(props: { appId: number; file: CloudFile }) {
   const syncs = resource(
     () => props.appId,
     (appId) => History.syncs(appId),
   );
+  const showsAll = signal(false);
   const moments = (): Moment[] => {
     const fromSteam = (syncs() ?? [])
       .flatMap((session) => session.events)
@@ -98,24 +135,28 @@ function FileHistory(props: { appId: number; file: CloudFile }) {
       .map((operation) => ({
         time: operation.id,
         text: t(`fileMoment.${operation.kind}`),
-        icon:
-          operation.kind === "backup"
-            ? { name: "archive" as const, tone: "synced" as const }
-            : { name: "trash-2" as const, tone: "destructive" as const },
+        icon: operationMoments[operation.kind],
       }));
-    return [...fromSteam, ...fromApp].sort((a, b) => b.time - a.time).slice(0, 12);
+    return [...fromSteam, ...fromApp].sort((a, b) => b.time - a.time);
   };
   return (
     <View class="gap-2">
       <Text role="header" class="text-xs font-medium text-muted-foreground">{t("inspector.history")}</Text>
       {moments().length === 0 ? <Text class="text-sm text-muted-foreground">{t("inspector.noHistory")}</Text> : null}
-      {moments().map((moment) => (
+      {moments().slice(0, showsAll() ? undefined : RECENT).map((moment) => (
         <View class="flex-row items-center gap-2">
           <Icon size={14} {...moment.icon} />
           <Text class="flex-1 text-sm text-foreground">{moment.text}</Text>
           <Text class="text-xs text-muted-foreground">{formatTime(moment.time)}</Text>
         </View>
       ))}
+      {moments().length > RECENT ? (
+        <Disclosure
+          open={showsAll()}
+          onChange={(open) => showsAll.set(open)}
+          label={showsAll() ? t("inspector.recent") : t("inspector.all", { count: moments().length })}
+        />
+      ) : null}
     </View>
   );
 }

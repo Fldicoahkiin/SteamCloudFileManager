@@ -2,26 +2,22 @@ import { Text, View, computed, keymap, linkedSignal, resource, signal } from "ns
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import { Menu, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { Library, Operations, type CloudFile, type Game } from "engine-bridge";
+import { Dialogs, Library, type CloudFile, type Game } from "engine-bridge";
 import { SnapshotList } from "../history/SnapshotList";
 import { SyncHistory } from "../history/SyncHistory";
-import { dialog, gameTitle, operations, preferences, showsActivity, steam } from "../state";
+import { applies, type SelectionKind } from "../operations/plan";
+import { backUp, dialog, gameTitle, operations, pickAndUpload, preferences, review, saveCopies, steam } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading, SearchField, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatSize } from "../ui/format";
 import { FileTable } from "./FileTable";
 import { Inspector } from "./Inspector";
-import { canDeleteFromCloud } from "./status";
 
 type Section = "files" | "syncs" | "backups";
 
 export function GameView(props: { game: Game }) {
   const section = signal<Section>("files");
-  const backUp = (names: string[]) => {
-    void Operations.backup(props.game.appId, gameTitle(props.game), names);
-    showsActivity.set(true);
-  };
   return (
     <View class="flex-1 bg-background">
       <TitleBar class="h-12 flex-row items-center border-b border-border">
@@ -31,7 +27,7 @@ export function GameView(props: { game: Game }) {
             {`App ${props.game.appId} · ${t(props.game.installed ? "game.installed" : "game.notInstalled")}`}
           </Text>
           <IconButton icon="search" label={t("commands.open", { key: keymap.label("mod+k") })} onPress={() => dialog.set({ kind: "commands" })} />
-          <Button icon="archive" variant="primary" label={t("action.backupAll")} onPress={() => backUp([])} />
+          <Button icon="archive" variant="primary" label={t("action.backupAll")} onPress={() => void backUp(props.game)} />
         </View>
       </TitleBar>
       <View class="px-4 pt-3">
@@ -47,21 +43,21 @@ export function GameView(props: { game: Game }) {
         />
       </View>
       {section() === "files" ? (
-        <Files game={props.game} onBackup={backUp} />
+        <Files game={props.game} />
       ) : section() === "syncs" ? (
         <SyncHistory appId={props.game.appId} />
       ) : (
-        <SnapshotList appId={props.game.appId} />
+        <SnapshotList game={props.game} />
       )}
     </View>
   );
 }
 
-function Files(props: { game: Game; onBackup: (names: string[]) => void }) {
+function Files(props: { game: Game }) {
   // Read again when an operation on this game ends, and when Steam becomes reachable or goes away.
   const source = computed(() => {
     const finished = operations().filter((item) => item.appId === props.game.appId && item.state !== "running").length;
-    return `${props.game.appId}:${finished}:${steam()?.reachable ?? "unknown"}`;
+    return `${props.game.appId}:${finished}:${steam()?.online ?? "unknown"}`;
   });
   const loaded = resource(source, () => Library.files(props.game.appId));
   // While another game loads, `loaded` still holds the previous game's files.
@@ -90,42 +86,63 @@ function Files(props: { game: Game; onBackup: (names: string[]) => void }) {
     }
     checked.set(next);
   };
-  const askToDelete = (files: CloudFile[]) => {
-    if (!steam()?.reachable) dialog.set({ kind: "setup" });
-    else dialog.set({ kind: "delete", game: props.game, files });
+  // Each change takes the files it makes sense for.
+  const suited = (kind: SelectionKind, files: CloudFile[]) => files.filter((file) => applies(kind, file));
+  const ask = (kind: SelectionKind, files: CloudFile[]) => review(props.game, { kind, files: suited(kind, files) });
+  const changeItem = (kind: SelectionKind, files: CloudFile[]) => ({
+    label: t(`action.${kind}`),
+    disabled: suited(kind, files).length === 0,
+    onSelect: () => ask(kind, files),
+  });
+  const menuItems = (files: CloudFile[]) => {
+    const [only] = files.length === 1 ? files : [];
+    const names = files.map((file) => file.cloudName);
+    const experiment = preferences().cloudChanges;
+    return [
+      { label: t("action.backup"), onSelect: () => void backUp(props.game, names) },
+      { label: t("action.saveCopies"), onSelect: () => void saveCopies(props.game, names) },
+      only?.local && only.localPath ? { label: t("action.reveal"), onSelect: () => void revealPath(only.localPath!) } : null,
+      { type: "separator" as const },
+      changeItem("download", files),
+      experiment ? changeItem("upload", files) : null,
+      experiment ? { type: "separator" as const } : null,
+      experiment ? changeItem("forget", files) : null,
+      experiment ? changeItem("cloudDelete", files) : null,
+    ];
   };
-  const deletable = (files: CloudFile[]) => files.length > 0 && files.every(canDeleteFromCloud);
   const openMenu = (file: CloudFile, at: { x: number; y: number }) => {
-    const files = checked().has(file.cloudName) ? picked() : [file];
-    Menu.popup(
-      [
-        { label: t("action.backup"), onSelect: () => props.onBackup(files.map((item) => item.cloudName)) },
-        file.local && file.localPath
-          ? { label: t("action.reveal"), onSelect: () => void revealPath(file.localPath!) }
-          : null,
-        { type: "separator" },
-        preferences().cloudDelete
-          ? { label: t("action.deleteFromCloud"), disabled: !deletable(files), onSelect: () => askToDelete(files) }
-          : null,
-      ],
-      at,
-    );
+    void Menu.popup(menuItems(checked().has(file.cloudName) ? picked() : [file]), at);
+  };
+  const dropping = signal(false);
+  const drop = async (uris: string[]) => {
+    dropping.set(false);
+    const paths = uris.filter((uri) => uri.startsWith("file:")).map((uri) => decodeURIComponent(new URL(uri).pathname));
+    const files = await Dialogs.filesAt(paths);
+    if (files.length > 0) review(props.game, { kind: "upload", picked: files });
   };
 
   keymap.bind("mod+a", () => check(visible().map((file) => file.cloudName), true), { when: "notEditing", overFocused: true });
-  keymap.bind("escape", () => checked.set(new Set()), { when: "notEditing" });
-  keymap.bind(["backspace", "delete"].reduce<Record<string, () => void>>((keys, key) => {
-    keys[key] = () => {
-      if (preferences().cloudDelete && deletable(picked())) askToDelete(picked());
-    };
-    return keys;
-  }, {}), { when: "notEditing" });
+  keymap.bind("escape", () => (checked().size > 0 ? checked.set(new Set()) : inspectedName.set(null)), { when: "notEditing" });
+  const deletePicked = () => {
+    if (preferences().cloudChanges && suited("cloudDelete", picked()).length > 0) ask("cloudDelete", picked());
+  };
+  keymap.bind({ backspace: deletePicked, delete: deletePicked, "mod+r": () => void loaded.refetch() }, { when: "notEditing" });
 
   return (
-    <View class="flex-1 pt-3">
+    <View
+      class="flex-1 pt-3"
+      onFileDragEnter={() => dropping.set(preferences().cloudChanges)}
+      onFileDragLeave={() => dropping.set(false)}
+      onFileDrop={(event) => {
+        if (preferences().cloudChanges) void drop(event.uris);
+      }}
+    >
       <View class="flex-row items-center gap-3 border-b border-border px-4 pb-3">
         <Source live={current()?.live ?? null} error={current()?.liveError ?? null} />
         <SearchField class="w-56" value={query()} onChange={(value) => query.set(value)} placeholder={t("files.search")} />
+        {preferences().cloudChanges ? (
+          <IconButton icon="upload" label={t("action.uploadFiles")} onPress={() => void pickAndUpload(props.game)} />
+        ) : null}
         <IconButton icon="refresh-cw" label={t("files.refresh")} spin={loaded.loading()} onPress={() => void loaded.refetch()} />
       </View>
       {loaded.error() ? (
@@ -151,7 +168,7 @@ function Files(props: { game: Game; onBackup: (names: string[]) => void }) {
           </ResizablePanel>
           <ResizablePanel fixed size={320} minSize={260} maxSize={480} visible={inspected() !== null}>
             {inspected() ? (
-              <Inspector appId={props.game.appId} file={inspected()!} onClose={() => inspectedName.set(null)} />
+              <Inspector game={props.game} file={inspected()!} onClose={() => inspectedName.set(null)} />
             ) : null}
           </ResizablePanel>
         </ResizablePanelGroup>
@@ -164,19 +181,26 @@ function Files(props: { game: Game; onBackup: (names: string[]) => void }) {
             })}
           </Text>
           <Button variant="ghost" label={t("action.uncheck")} onPress={() => checked.set(new Set())} />
-          <Button icon="archive" label={t("action.backup")} onPress={() => props.onBackup(picked().map((file) => file.cloudName))} />
-          {preferences().cloudDelete ? (
+          <Button icon="archive" label={t("action.backup")} onPress={() => void backUp(props.game, picked().map((file) => file.cloudName))} />
+          <IconButton icon="ellipsis" label={t("action.more")} onPress={() => void Menu.popup(menuItems(picked()))} />
+          {preferences().cloudChanges ? (
             <>
               <View class="mx-1 h-5 w-px bg-border" />
               <Button
                 variant="danger"
                 icon="trash-2"
-                label={t("action.deleteFromCloud")}
-                disabled={steam()?.reachable === true && !deletable(picked())}
-                onPress={() => askToDelete(picked())}
+                label={t("action.cloudDelete")}
+                disabled={steam()?.reachable === true && suited("cloudDelete", picked()).length === 0}
+                onPress={() => ask("cloudDelete", picked())}
               />
             </>
           ) : null}
+        </View>
+      ) : null}
+      {dropping() ? (
+        <View class="absolute inset-2 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ring bg-background/90">
+          <Icon name="upload" size={28} />
+          <Text class="text-sm font-medium text-foreground">{t("files.drop")}</Text>
         </View>
       ) : null}
     </View>
@@ -190,9 +214,16 @@ function Source(props: { live: boolean | null; error: string | null }) {
       {props.live === null ? null : (
         <>
           <Icon size={14} name={props.live ? "cloud" : "clock"} tone={props.live ? "synced" : "muted-foreground"} />
-          <Text class="shrink text-sm text-muted-foreground">{t(props.live ? "source.live" : "source.recorded")}</Text>
+          <Text class="shrink text-sm text-muted-foreground">
+            {t(props.live ? "source.live" : steam()?.reachable && !steam()?.online ? "source.offline" : "source.recorded")}
+          </Text>
           {props.live ? null : (
-            <Button variant="ghost" label={t("source.connect")} hint={props.error ?? undefined} onPress={() => dialog.set({ kind: "setup" })} />
+            <Button
+              variant="ghost"
+              label={t(steam()?.reachable ? "action.details" : "source.connect")}
+              hint={props.error ?? undefined}
+              onPress={() => dialog.set({ kind: "setup" })}
+            />
           )}
         </>
       )}

@@ -121,14 +121,7 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
     Ok(files
         .into_values()
         .map(|mut file| {
-            file.local_path = resolve_cloud_file_path(
-                file.root,
-                &file.name,
-                steam.get_steam_path(),
-                steam.get_user_id(),
-                app_id,
-            )
-            .ok();
+            file.local_path = local_path(steam, app_id, &file.cloud_name);
             file.local = file
                 .local_path
                 .as_deref()
@@ -137,6 +130,19 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
             file
         })
         .collect())
+}
+
+/// 一个云文件在这台电脑上的位置，不管现在有没有。
+pub fn local_path(steam: &VdfParser, app_id: u32, cloud_name: &str) -> Option<PathBuf> {
+    let (root, name) = split_cloud_name(cloud_name);
+    resolve_cloud_file_path(
+        root,
+        name,
+        steam.get_steam_path(),
+        steam.get_user_id(),
+        app_id,
+    )
+    .ok()
 }
 
 /// 云服务里的名字：Root 0 直接用文件名，其余在前面加 `%Root 名%`。

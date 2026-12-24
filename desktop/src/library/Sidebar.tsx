@@ -2,9 +2,9 @@ import { List, Text, View, computed, platform, signal } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Game } from "engine-bridge";
-import { dialog, gameTitle, games, gamesError, gamesLoading, loadGames, openGame, running, selectedGame, showsActivity, steam } from "../state";
+import { dialog, gameTitle, games, gamesError, gamesLoading, loadGames, openGame, release, running, selectedGame, showsActivity, steam } from "../state";
 import { Icon } from "../ui/Icon";
-import { Empty, IconButton, Loading, SearchField } from "../ui/controls";
+import { Button as ActionButton, Empty, IconButton, Loading, SearchField } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatSize } from "../ui/format";
 
@@ -35,11 +35,17 @@ export function Sidebar() {
         <SearchField value={query()} onChange={(value) => query.set(value)} placeholder={t("search.placeholder")} />
       </View>
       {gamesError() ? (
-        <Empty icon="circle-alert" title={t("games.failed")} text={gamesError()!} />
+        <Empty icon="circle-alert" title={t("games.failed")} text={gamesError()!}>
+          <ActionButton label={t("setup.title")} onPress={() => dialog.set({ kind: "setup" })} />
+        </Empty>
       ) : !games() ? (
         <Loading text={t("games.loading")} />
       ) : visible().length === 0 ? (
-        <Empty icon="search" title={t(games()!.length === 0 ? "games.empty" : "games.noMatch")} />
+        <Empty
+          icon="search"
+          title={t(games()!.length === 0 ? "games.empty" : "games.noMatch")}
+          text={games()!.length === 0 ? t("games.emptyText") : undefined}
+        />
       ) : (
         <List each={visible()} keyExtractor={(game) => String(game.appId)} estimatedItemSize={50} class="flex-1">
           {(game) => <GameRow game={game()} />}
@@ -55,6 +61,15 @@ export function Sidebar() {
           <Text class="flex-1 text-sm text-sidebar-foreground">{t("activity.title")}</Text>
           {running().length > 0 ? <Text class="text-xs text-muted-foreground">{String(running().length)}</Text> : null}
         </Button>
+        {release() ? (
+          <Button
+            onPress={() => dialog.set({ kind: "settings", section: "about" })}
+            class="h-8 flex-row items-center gap-2 rounded-(--radius) px-2 transition-colors hover:bg-accent/60"
+          >
+            <Icon name="download" tone="muted-foreground" />
+            <Text class="flex-1 truncate text-sm text-sidebar-foreground">{t("settings.newVersion", { version: release()!.version })}</Text>
+          </Button>
+        ) : null}
         <View class="flex-row items-center gap-1">
           <SteamRow />
           <IconButton icon="settings" label={t("settings.title")} onPress={() => dialog.set({ kind: "settings" })} />
@@ -85,7 +100,8 @@ export function steamStateText(): string {
   if (!status) return t("steam.checking");
   if (!status.path) return t("steam.notFound");
   if (!status.running) return t("steam.notRunning");
-  return t(status.reachable ? "steam.live" : "steam.recorded");
+  if (!status.reachable) return t("steam.recorded");
+  return t(status.online ? "steam.live" : "steam.offline");
 }
 
 function SteamRow() {
@@ -95,7 +111,7 @@ function SteamRow() {
       accessibilityLabel={`Steam: ${steamStateText()}`}
       class="h-10 flex-1 flex-row items-center gap-2 rounded-(--radius) px-2 transition-colors hover:bg-accent/60"
     >
-      <Icon name={steam()?.reachable ? "cloud" : "cloud-off"} tone={steam()?.reachable ? "synced" : "muted-foreground"} />
+      <Icon name={steam()?.online ? "cloud" : "cloud-off"} tone={steam()?.online ? "synced" : "muted-foreground"} />
       <View class="flex-1">
         <Text class="truncate text-sm text-sidebar-foreground">{steam()?.userName ?? "Steam"}</Text>
         <Text class="truncate text-xs text-muted-foreground">{steamStateText()}</Text>

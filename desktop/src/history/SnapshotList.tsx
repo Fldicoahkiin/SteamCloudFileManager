@@ -1,21 +1,21 @@
 import { List, Text, View, computed, resource, signal } from "nsh";
-import { Collapsible } from "nsh/base";
+import { AlertDialog, Collapsible } from "nsh/base";
 import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { History, type Snapshot } from "engine-bridge";
-import { operations } from "../state";
+import { History, type Game, type Snapshot } from "engine-bridge";
+import { backUp, operations, review } from "../state";
 import { DisclosureRow } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
-import { Button, Empty, Loading } from "../ui/controls";
+import { Button, Empty, IconButton, Loading } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatSize, formatTime } from "../ui/format";
 
-export function SnapshotList(props: { appId: number }) {
+export function SnapshotList(props: { game: Game }) {
   const source = computed(() => {
-    const finished = operations().filter((item) => item.appId === props.appId && item.state !== "running").length;
-    return `${props.appId}:${finished}`;
+    const finished = operations().filter((item) => (item.appId === props.game.appId || item.kind === "accountBackup") && item.state !== "running").length;
+    return `${props.game.appId}:${finished}`;
   });
-  const snapshots = resource(source, () => History.snapshots(props.appId));
+  const snapshots = resource(source, () => History.snapshots(props.game.appId));
   return (
     <View class="mt-3 flex-1 border-t border-border">
       {snapshots.error() ? (
@@ -23,17 +23,68 @@ export function SnapshotList(props: { appId: number }) {
       ) : !snapshots() ? (
         <Loading text={t("backups.loading")} />
       ) : snapshots()!.length === 0 ? (
-        <Empty icon="archive" title={t("backups.empty")} text={t("backups.emptyText")} />
+        <Empty icon="archive" title={t("backups.empty")} text={t("backups.emptyText")}>
+          <Button icon="archive" variant="primary" label={t("action.backupAll")} onPress={() => void backUp(props.game)} />
+        </Empty>
       ) : (
         <List each={snapshots()!} keyExtractor={(snapshot) => snapshot.path} estimatedItemSize={60} class="flex-1">
-          {(snapshot) => <SnapshotRow snapshot={snapshot()} />}
+          {(snapshot, index) => (
+            <SnapshotRow
+              game={props.game}
+              snapshot={snapshot()}
+              earlier={snapshots()![index() + 1] ?? null}
+              onTrashed={() => void snapshots.refetch()}
+            />
+          )}
         </List>
       )}
     </View>
   );
 }
 
-function SnapshotRow(props: { snapshot: Snapshot }) {
+interface Difference {
+  added: number;
+  changed: number;
+  removed: number;
+}
+
+/** What is different from the backup before. */
+function difference(snapshot: Snapshot, earlier: Snapshot): Difference {
+  const before = new Map(earlier.files.map((file) => [file.cloudName, file.sha1]));
+  const now = new Map(snapshot.files.map((file) => [file.cloudName, file.sha1]));
+  return {
+    added: [...now.keys()].filter((name) => !before.has(name)).length,
+    changed: [...now].filter(([name, sha1]) => before.has(name) && before.get(name) !== sha1).length,
+    removed: [...before.keys()].filter((name) => !now.has(name)).length,
+  };
+}
+
+function differenceText(snapshot: Snapshot, earlier: Snapshot | null): string | null {
+  // Automatic backups hold only the files a change touched, so a comparison would mislead.
+  if (!earlier || snapshot.reason !== "manual" || earlier.reason !== "manual") return null;
+  const { added, changed, removed } = difference(snapshot, earlier);
+  const parts = [
+    changed > 0 ? t("backups.changed", { count: changed }) : null,
+    added > 0 ? t("backups.added", { count: added }) : null,
+    removed > 0 ? t("backups.removed", { count: removed }) : null,
+  ].filter((part) => part !== null);
+  return parts.length > 0 ? parts.join(t("listSeparator")) : t("backups.same");
+}
+
+function SnapshotRow(props: { game: Game; snapshot: Snapshot; earlier: Snapshot | null; onTrashed: () => void }) {
+  const trash = async () => {
+    const answer = await AlertDialog.show({
+      title: t("backups.trashTitle"),
+      description: t("backups.trashText"),
+      actions: [
+        { id: "cancel", label: t("action.cancel"), role: "cancel" },
+        { id: "trash", label: t("backups.trash"), role: "destructive" },
+      ],
+    });
+    if (answer.action !== "trash") return;
+    await History.trashSnapshot(props.snapshot.path);
+    props.onTrashed();
+  };
   const open = signal(false);
   const size = () => props.snapshot.files.reduce((sum, file) => sum + file.size, 0);
   return (
@@ -46,7 +97,8 @@ function SnapshotRow(props: { snapshot: Snapshot }) {
             {props.snapshot.files.map((file) => (
               <View class="flex-row gap-3">
                 <Text class="flex-1 select-text truncate font-mono text-xs text-foreground">{file.cloudName}</Text>
-                <Text class="select-text font-mono text-xs text-muted-foreground">{file.sha1.slice(0, 12)}</Text>
+                {file.wasLocal ? <Text class="text-xs text-muted-foreground">{t("side.local")}</Text> : null}
+                <Text class="select-text font-mono text-xs text-muted-foreground">{file.sha1?.slice(0, 12) ?? "–"}</Text>
                 <Text class="w-20 text-right text-xs text-muted-foreground">{formatSize(file.size)}</Text>
               </View>
             ))}
@@ -58,10 +110,18 @@ function SnapshotRow(props: { snapshot: Snapshot }) {
           <View class="flex-1 gap-0.5">
             <Text class="text-sm text-foreground">{formatTime(props.snapshot.createdAt)}</Text>
             <Text class="text-xs text-muted-foreground">
-              {`${t(`backupReason.${props.snapshot.reason}`)} · ${counted("files.checked", props.snapshot.files.length, { size: formatSize(size()) })}`}
+              {[
+                t(`backupReason.${props.snapshot.reason}`),
+                counted("files.checked", props.snapshot.files.length, { size: formatSize(size()) }),
+                differenceText(props.snapshot, props.earlier),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
           </View>
-          <Button variant="ghost" icon="folder-open" label={t("action.reveal")} onPress={() => void revealPath(props.snapshot.path)} />
+          <Button icon="rotate-ccw" label={t("action.restore")} onPress={() => review(props.game, { kind: "restore", snapshot: props.snapshot })} />
+          <IconButton icon="folder-open" label={t("action.reveal")} onPress={() => void revealPath(props.snapshot.path)} />
+          <IconButton icon="trash-2" label={t("backups.trash")} onPress={() => void trash()} />
         </DisclosureRow>
       </Collapsible>
     </View>

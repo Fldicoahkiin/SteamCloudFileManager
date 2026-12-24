@@ -78,8 +78,15 @@ pub struct BackupResult {
     pub failed_files: Vec<(String, String)>,
 }
 
-// 获取备份根目录
+// 获取备份根目录：用户在设置里选的，或默认位置
 pub fn get_backup_root_dir() -> Result<PathBuf> {
+    match crate::config::get_config().backup.folder {
+        Some(folder) => Ok(folder),
+        None => default_backup_root_dir(),
+    }
+}
+
+fn default_backup_root_dir() -> Result<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         // Windows: exe 目录下的 backups/

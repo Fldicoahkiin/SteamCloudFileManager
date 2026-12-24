@@ -25,6 +25,14 @@ pub struct AppConfig {
     #[serde(default)]
     pub steam: SteamConfig,
 
+    // 备份
+    #[serde(default)]
+    pub backup: BackupConfig,
+
+    // 界面记住的东西
+    #[serde(default)]
+    pub ui: UiConfig,
+
     // 软链接配置
     #[serde(default)]
     pub symlinks: Vec<SymlinkConfigEntry>,
@@ -95,6 +103,28 @@ pub struct UfsGameConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct BackupConfig {
+    // 备份放在哪里（None = 默认位置），可以是网盘的同步文件夹
+    pub folder: Option<PathBuf>,
+    // 每个游戏最多留几个自动备份（None = 全部保留），手动备份不受影响
+    pub keep_automatic: Option<usize>,
+    // 备份同步到的 rclone 位置，例如 "nas:steam-saves"（None = 不同步）
+    pub remote: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct UiConfig {
+    // 看过第一次打开时的引导
+    #[serde(default)]
+    pub welcomed: bool,
+    // 游戏列表的宽度
+    pub sidebar_width: Option<f64>,
+    // 备份、删除这类操作结束时发系统通知
+    #[serde(default)]
+    pub notifications: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PathsConfig {
     // 自定义 Steam 路径（None = 自动检测）
     pub steam_path: Option<PathBuf>,
@@ -155,9 +185,9 @@ pub struct SteamConfig {
     // 实验功能：允许把 UFS 配置注入 appinfo.vdf，默认关闭
     #[serde(default)]
     pub ufs_injection_enabled: bool,
-    // 实验功能：借用 Steam 客户端的连接，从云端删除文件，默认关闭
+    // 实验功能：借用 Steam 客户端的连接，直接上传、删除云端文件，默认关闭
     #[serde(default)]
-    pub cloud_delete_enabled: bool,
+    pub cloud_changes_enabled: bool,
 }
 
 fn default_auto_open_cloud_page() -> bool {
@@ -169,7 +199,7 @@ impl Default for SteamConfig {
         Self {
             auto_open_cloud_page: default_auto_open_cloud_page(),
             ufs_injection_enabled: false,
-            cloud_delete_enabled: false,
+            cloud_changes_enabled: false,
         }
     }
 }
