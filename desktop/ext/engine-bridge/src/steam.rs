@@ -38,6 +38,11 @@ impl Steam {
             for update in updates {
                 match update {
                     steam_process::RestartStatus::Success => return Ok(()),
+                    steam_process::RestartStatus::Error(e)
+                        if e.contains(steam_process::MANUAL_OPERATION_REQUIRED) =>
+                    {
+                        return Err(anyhow!(steam_process::manual_instructions()));
+                    }
                     steam_process::RestartStatus::Error(e) => return Err(anyhow!(e)),
                     steam_process::RestartStatus::Closing
                     | steam_process::RestartStatus::Starting => {}

@@ -237,6 +237,15 @@ pub fn resolve_root_base_path(
     user_id: &str,
     app_id: u32,
 ) -> Result<PathBuf> {
+    if cfg!(target_os = "linux")
+        && let Some(path) = linux_base_path(
+            root_type,
+            &linux_home(steam_path)?,
+            proton_drive(steam_path, app_id).as_deref(),
+        )
+    {
+        return Ok(path);
+    }
     match root_type {
         // Root 0: API 默认路径 (userdata/.../remote/)
         RootType::DefaultApi => Ok(steam_path
@@ -488,6 +497,64 @@ pub fn resolve_root_base_path(
     }
 }
 
+// Flatpak 版 Steam 里的程序把 `~/.var/app/com.valvesoftware.Steam` 当作用户目录
+const FLATPAK_STEAM: &str = ".var/app/com.valvesoftware.Steam";
+
+fn linux_home(steam_path: &Path) -> Result<PathBuf> {
+    let flatpak = steam_path
+        .ancestors()
+        .find(|path| path.ends_with(FLATPAK_STEAM));
+    match flatpak {
+        Some(home) => Ok(home.to_path_buf()),
+        None => Ok(PathBuf::from(std::env::var("HOME")?)),
+    }
+}
+
+// 用 Proton 运行的 Windows 游戏有自己的 C 盘；没用 Proton 跑过时没有
+fn proton_drive(steam_path: &Path, app_id: u32) -> Option<PathBuf> {
+    crate::game_scanner::discover_library_steamapps(steam_path)
+        .into_iter()
+        .map(|steamapps| {
+            steamapps
+                .join("compatdata")
+                .join(app_id.to_string())
+                .join("pfx/drive_c")
+        })
+        .find(|drive| drive.is_dir())
+}
+
+// Linux 上和默认规则不同的 Root：Proton 游戏的 Windows 目录，以及游戏眼里的用户目录
+fn linux_base_path(root: RootType, home: &Path, drive: Option<&Path>) -> Option<PathBuf> {
+    if let Some(drive) = drive {
+        let user = drive.join("users/steamuser");
+        let path = match root {
+            RootType::WinMyDocuments => Some(user.join("Documents")),
+            RootType::WinAppDataLocal => Some(user.join("AppData/Local")),
+            RootType::WinAppDataLocalLow => Some(user.join("AppData/LocalLow")),
+            RootType::WinAppDataRoaming => Some(user.join("AppData/Roaming")),
+            RootType::WinSavedGames => Some(user.join("Saved Games")),
+            RootType::WinProgramData => Some(drive.join("ProgramData")),
+            RootType::WindowsHome => Some(user),
+            _ => None,
+        };
+        if path.is_some() {
+            return path;
+        }
+    }
+    // 本程序自己装成 Flatpak 时，XDG 变量指向自己的目录，不是游戏的
+    let xdg = |name: &str, usual: &str| {
+        std::env::var_os(name)
+            .filter(|_| std::env::var_os("FLATPAK_ID").is_none() && !home.ends_with(FLATPAK_STEAM))
+            .map_or_else(|| home.join(usual), PathBuf::from)
+    };
+    match root {
+        RootType::LinuxHome => Some(home.to_path_buf()),
+        RootType::LinuxXdgDataHome => Some(xdg("XDG_DATA_HOME", ".local/share")),
+        RootType::LinuxXdgConfigHome => Some(xdg("XDG_CONFIG_HOME", ".config")),
+        _ => None,
+    }
+}
+
 // 解析云文件的完整路径。文件名来自服务器，会离开 Root 目录的一律拒绝
 pub fn resolve_cloud_file_path(
     root: u32,
@@ -504,14 +571,20 @@ pub fn resolve_cloud_file_path(
     // 获取 root 名称
     let root_name = root_type.to_name();
 
-    // 检查是否有 rootoverrides 配置
-    if let Some(overrides) = get_root_overrides_cache(app_id)
+    // 检查是否有 rootoverrides 配置。Proton 里的游戏以为自己在 Windows 上，Linux 的规则对它无效
+    let in_proton = cfg!(target_os = "linux") && proton_drive(steam_path, app_id).is_some();
+    if !in_proton
+        && let Some(overrides) = get_root_overrides_cache(app_id)
         && let Some((new_root, add_path, path_transforms)) =
             apply_root_override(root_name, &overrides)
     {
         // 解析新的 root 类型
         if let Some(new_root_type) = RootType::from_name(&new_root) {
-            let base_path = resolve_root_base_path(new_root_type, steam_path, user_id, app_id)?;
+            let base_path = if new_root_type == RootType::GameInstall {
+                get_game_install_dir(steam_path, app_id)?
+            } else {
+                resolve_root_base_path(new_root_type, steam_path, user_id, app_id)?
+            };
 
             return if !path_transforms.is_empty() {
                 transformed_path(&base_path, filename, &path_transforms)
@@ -1282,5 +1355,47 @@ mod tests {
     #[test]
     fn a_name_that_leaves_its_root_after_the_replacement_is_rejected() {
         assert!(replacing("x", "", ".x./.x./1.sav").is_err());
+    }
+
+    #[test]
+    fn a_windows_game_in_proton_saves_in_its_own_drive() {
+        let home = Path::new("/home/deck");
+        let drive = Path::new("/lib/steamapps/compatdata/7/pfx/drive_c");
+        for (root, expected) in [
+            (RootType::WinMyDocuments, "users/steamuser/Documents"),
+            (RootType::WinAppDataLocal, "users/steamuser/AppData/Local"),
+            (
+                RootType::WinAppDataLocalLow,
+                "users/steamuser/AppData/LocalLow",
+            ),
+            (
+                RootType::WinAppDataRoaming,
+                "users/steamuser/AppData/Roaming",
+            ),
+            (RootType::WinSavedGames, "users/steamuser/Saved Games"),
+            (RootType::WindowsHome, "users/steamuser"),
+            (RootType::WinProgramData, "ProgramData"),
+        ] {
+            assert_eq!(
+                linux_base_path(root, home, Some(drive)),
+                Some(drive.join(expected))
+            );
+            assert_eq!(linux_base_path(root, home, None), None);
+        }
+        assert_eq!(
+            linux_base_path(RootType::LinuxHome, home, Some(drive)),
+            Some(home.to_path_buf())
+        );
+    }
+
+    #[test]
+    fn games_of_flatpak_steam_have_its_folder_as_home() {
+        let app = Path::new("/home/ada/.var/app/com.valvesoftware.Steam");
+        let home = linux_home(&app.join(".local/share/Steam")).unwrap();
+        assert_eq!(home, app);
+        assert_eq!(
+            linux_base_path(RootType::LinuxXdgDataHome, &home, None),
+            Some(app.join(".local/share"))
+        );
     }
 }

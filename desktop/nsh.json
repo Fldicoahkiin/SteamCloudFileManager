@@ -27,5 +27,36 @@
 		"engine-bridge": {
 			"path": "ext/engine-bridge"
 		}
+	},
+	"linux": {
+		"flatpak": {
+			"finishArgs": [
+				"--filesystem=home",
+				"--talk-name=org.freedesktop.Notifications"
+			]
+		}
+	},
+	"store": {
+		"locales": {
+			"en": {
+				"subtitle": "See, back up and restore Steam Cloud saves",
+				"description": "See what Steam Cloud holds for every game, next to the files on this computer. Back up a game or all of them, go back to an earlier save, and upload or delete cloud files that games do not let you change, such as Steam Input layouts. Every change makes a backup first.",
+				"keywords": [
+					"steam",
+					"cloud",
+					"saves",
+					"backup"
+				]
+			}
+		},
+		"linux": {
+			"license": "GPL-3.0-only",
+			"developer": "Flacier",
+			"homepage": "https://github.com/Fldicoahkiin/SteamCloudFileManager",
+			"categories": [
+				"Utility",
+				"Game"
+			]
+		}
 	}
 }

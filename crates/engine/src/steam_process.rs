@@ -13,6 +13,32 @@ pub enum RestartStatus {
     Error(String),
 }
 
+/// 关不掉或启动不了 Steam、要用户自己来时的错误内容。
+pub const MANUAL_OPERATION_REQUIRED: &str = "MANUAL_OPERATION_REQUIRED";
+
+/// 用户怎么自己让 Steam 进入调试模式。
+pub fn manual_instructions() -> String {
+    if cfg!(target_os = "linux") {
+        say!(
+            "请完全退出 Steam，再在终端运行：steam -cef-enable-debugging（Flatpak 版是 flatpak run com.valvesoftware.Steam -cef-enable-debugging）",
+            "Quit Steam completely, then run in a terminal: steam -cef-enable-debugging (for the Flatpak: flatpak run com.valvesoftware.Steam -cef-enable-debugging)"
+        )
+    } else {
+        say!(
+            "请从托盘或菜单栏完全退出 Steam，再用 -cef-enable-debugging 参数启动它",
+            "Quit Steam completely from the tray or menu bar, then start it with -cef-enable-debugging"
+        )
+    }
+}
+
+fn start_timed_out() -> String {
+    let manual = manual_instructions();
+    say!(
+        "等了一会儿，Steam 还没有启动。{manual}",
+        "Steam did not start in time. {manual}"
+    )
+}
+
 // 检测 Steam 是否正在运行
 pub fn is_steam_running() -> bool {
     #[cfg(target_os = "windows")]
@@ -78,6 +104,9 @@ pub fn is_steam_running() -> bool {
 
     #[cfg(target_os = "linux")]
     {
+        if in_sandbox() {
+            return std::net::TcpStream::connect(("127.0.0.1", 8080)).is_ok();
+        }
         Command::new("pgrep")
             .arg("-x")
             .arg("steam")
@@ -288,7 +317,7 @@ fn close_steam_macos() -> Result<()> {
     // 等待进程关闭
     if !wait_for_steam_shutdown(5) {
         tracing::warn!("自动关闭 Steam 失败，需要手动操作");
-        return Err(anyhow!("MANUAL_OPERATION_REQUIRED"));
+        return Err(anyhow!(MANUAL_OPERATION_REQUIRED));
     }
 
     Ok(())
@@ -307,9 +336,7 @@ fn start_steam_macos() -> Result<()> {
 
     // 等待进程启动
     if !wait_for_steam_startup(30) {
-        return Err(anyhow!(
-            "Steam 启动超时，请检查 Steam 是否正常运行\n\n如果 Steam 未启动，请手动执行：\nopen -a Steam --args -cef-enable-debugging"
-        ));
+        return Err(anyhow!(start_timed_out()));
     }
 
     tracing::info!("Steam 已成功启动");
@@ -344,7 +371,7 @@ fn close_steam_windows() -> Result<()> {
         .ok();
 
     if !wait_for_steam_shutdown(5) {
-        return Err(anyhow!("MANUAL_OPERATION_REQUIRED"));
+        return Err(anyhow!(MANUAL_OPERATION_REQUIRED));
     }
     Ok(())
 }
@@ -375,9 +402,7 @@ fn start_steam_windows() -> Result<()> {
 
     // 等待进程启动
     if !wait_for_steam_startup(30) {
-        return Err(anyhow!(
-            "Steam 启动超时，请检查 Steam 是否正常运行\n\n如果 Steam 未启动，请手动启动并添加启动参数：-cef-enable-debugging"
-        ));
+        return Err(anyhow!(start_timed_out()));
     }
 
     tracing::info!("Steam 已成功启动");
@@ -390,60 +415,52 @@ fn close_steam_linux() -> Result<()> {
     Command::new("pkill").arg("-x").arg("steam").status().ok();
 
     if !wait_for_steam_shutdown(5) {
-        return Err(anyhow!("MANUAL_OPERATION_REQUIRED"));
+        return Err(anyhow!(MANUAL_OPERATION_REQUIRED));
     }
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
 fn start_steam_linux() -> Result<()> {
-    tracing::debug!("正在启动 Steam，添加参数: -cef-enable-debugging");
-
-    // 使用 sh -c 在后台启动 Steam，避免阻塞和闪退
-    let result = Command::new("sh")
-        .arg("-c")
-        .arg("nohup steam -cef-enable-debugging >/dev/null 2>&1 &")
-        .spawn();
-
-    match result {
-        Ok(_) => {
-            // 给 Steam 一点时间启动
-            std::thread::sleep(std::time::Duration::from_secs(2));
-
-            // 等待进程启动
-            if !wait_for_steam_startup(30) {
-                return Err(anyhow!(
-                    "Steam 启动超时，请检查 Steam 是否正常运行\n\n如果 Steam 未启动，请手动在终端执行：\nsteam -cef-enable-debugging"
-                ));
-            }
-
-            tracing::info!("Steam 已成功启动");
-            Ok(())
-        }
-        Err(e) => {
-            tracing::warn!("使用 nohup 启动失败，尝试直接启动: {}", e);
-
-            // 降级方案：直接启动但分离进程
-            Command::new("steam")
-                .arg("-cef-enable-debugging")
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|e| anyhow!(say!("无法启动 Steam: {e}", "Cannot start Steam: {e}")))?;
-
-            std::thread::sleep(std::time::Duration::from_secs(2));
-
-            if !wait_for_steam_startup(30) {
-                return Err(anyhow!(
-                    "Steam 启动超时，请检查 Steam 是否正常运行\n\n如果 Steam 未启动，请手动在终端执行：\nsteam -cef-enable-debugging"
-                ));
-            }
-
-            tracing::info!("Steam 已成功启动");
-            Ok(())
-        }
+    use std::process::Stdio;
+    if in_sandbox() {
+        return Err(anyhow!(MANUAL_OPERATION_REQUIRED));
     }
+    tracing::debug!("正在启动 Steam，添加参数: -cef-enable-debugging");
+    let from_flatpak = crate::vdf_parser::VdfParser::find_steam_path()
+        .is_ok_and(|path| path.to_string_lossy().contains("com.valvesoftware.Steam"));
+    let mut command = if from_flatpak {
+        let mut command = Command::new("flatpak");
+        command.args(["run", "com.valvesoftware.Steam"]);
+        command
+    } else {
+        Command::new("steam")
+    };
+    command
+        .arg("-cef-enable-debugging")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    {
+        // 自己一个进程组，本程序退出时 Steam 不会跟着收到信号
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
+        .spawn()
+        .map_err(|e| anyhow!(say!("无法启动 Steam: {e}", "Cannot start Steam: {e}")))?;
+
+    if !wait_for_steam_startup(30) {
+        return Err(anyhow!(start_timed_out()));
+    }
+    tracing::info!("Steam 已成功启动");
+    Ok(())
+}
+
+// 装成 Flatpak 时看不到、也启动不了沙箱外的程序
+#[cfg(target_os = "linux")]
+fn in_sandbox() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some()
 }
 
 // Steam 账号名只允许字母、数字和下划线；写入 VDF / 注册表前校验，避免引号等字符破坏文件

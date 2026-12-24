@@ -142,17 +142,19 @@ impl VdfParser {
         #[cfg(target_os = "linux")]
         {
             let home = std::env::var("HOME")?;
-            let paths = vec![
-                PathBuf::from(&home).join(".steam").join("steam"),
-                PathBuf::from(&home)
-                    .join(".local")
-                    .join("share")
-                    .join("Steam"),
-            ];
+            let home = PathBuf::from(home);
+            // 系统包、Flatpak、Snap；卸载后可能剩下空目录，所以看有没有 userdata
+            let paths = [
+                ".steam/steam",
+                ".local/share/Steam",
+                ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+                "snap/steam/common/.local/share/Steam",
+            ]
+            .map(|path| home.join(path));
 
-            for path in paths {
-                if path.exists() {
-                    return Ok(path);
+            for wanted in ["userdata", ""] {
+                if let Some(path) = paths.iter().find(|path| path.join(wanted).exists()) {
+                    return Ok(path.clone());
                 }
             }
         }
