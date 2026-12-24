@@ -813,10 +813,14 @@ fn draw_about_content(
         ui.add_space(8.0);
 
         ui.horizontal(|ui| {
-            let button_text = i18n.download_and_install();
-
-            if ui.button(button_text).clicked() {
-                download_release = Some(release.clone());
+            // 包管理器装的副本由它更新，自己替换文件会和它的记录对不上
+            let source = crate::update::InstallSource::current();
+            if source == crate::update::InstallSource::Download {
+                if ui.button(i18n.download_and_install()).clicked() {
+                    download_release = Some(release.clone());
+                }
+            } else {
+                ui.label(i18n.update_with_package_manager(source.upgrade_command()));
             }
             if ui.button(i18n.view_details()).clicked() {
                 should_open_page = true;

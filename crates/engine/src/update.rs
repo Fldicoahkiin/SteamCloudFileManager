@@ -32,6 +32,9 @@ pub struct ReleaseAsset {
     pub name: String,
     pub browser_download_url: String,
     pub size: u64,
+    /// GitHub 算出的校验值，形如 `sha256:…`；早期的发布没有。
+    #[serde(default)]
+    pub digest: Option<String>,
 }
 
 /// 程序是怎么装的；由包管理器装的不自己更新。
@@ -101,6 +104,21 @@ pub enum UpdateStatus {
     ReadyToInstall(std::path::PathBuf), // 已下载，等用户确认重启安装
     CheckFailed(String),                // 检查更新失败
     Error(String),                      // 下载或安装失败
+}
+
+// Inno Setup 在安装目录里留下的卸载程序
+fn installed_by_setup() -> bool {
+    std::env::current_exe().is_ok_and(|path| path.with_file_name("unins000.exe").is_file())
+}
+
+fn matches_digest(path: &Path, digest: Option<&str>) -> bool {
+    use sha2::{Digest, Sha256};
+    let Some(expected) = digest.and_then(|digest| digest.strip_prefix("sha256:")) else {
+        return true;
+    };
+    fs::read(path).is_ok_and(|data| {
+        crate::cloud_service::hex(&Sha256::digest(&data)) == expected.to_lowercase()
+    })
 }
 
 // 用户有没有设置代理环境变量（和 ureq 读取的一致）
@@ -333,11 +351,14 @@ impl UpdateManager {
                 asset.size,
                 &progress_tx,
             ) {
-                Ok(()) => {
+                Ok(()) if matches_digest(&download_path, asset.digest.as_deref()) => {
                     tracing::info!("下载完成: {}", download_path.display());
                     return Ok(download_path);
                 }
-                Err(e) => {
+                downloaded => {
+                    let e = downloaded
+                        .err()
+                        .unwrap_or_else(|| "下载的文件和发布的校验值不一致".to_string());
                     tracing::error!("下载失败 (尝试 {}/{}): {}", attempt, MAX_RETRIES, e);
                     last_error = e;
                     // 清理不完整的文件，下次重头开始
@@ -429,16 +450,17 @@ impl UpdateManager {
             _ => return Err(anyhow!("不支持的平台: {} ({})", platform, arch)),
         };
 
-        // macOS 优先选择 tar.gz（自动更新用），Windows 选择 zip，Linux 选择 tar.gz
-        let extension = if platform == "macos" || platform == "linux" {
-            ".tar.gz"
-        } else {
-            ".zip"
+        // 用安装包装的，用新的安装包更新，这样「应用和功能」里的版本号也跟着变
+        let ending = match platform {
+            "windows" if installed_by_setup() => "-setup.exe",
+            "windows" => ".zip",
+            _ => ".tar.gz",
         };
+        let name_ends = format!("-{pattern}{ending}");
 
         assets
             .iter()
-            .find(|a| a.name.contains(pattern) && a.name.ends_with(extension))
+            .find(|a| a.name.starts_with("SteamCloudFileManager-") && a.name.ends_with(&name_ends))
             .cloned()
             .ok_or_else(|| anyhow!("未找到适合当前平台的安装包"))
     }
@@ -474,6 +496,17 @@ impl UpdateManager {
 
     // 安装更新
     fn install_update(&self, download_path: &std::path::Path) -> Result<()> {
+        if download_path.extension().is_some_and(|kind| kind == "exe") {
+            std::process::Command::new(download_path)
+                .args([
+                    "/VERYSILENT",
+                    "/SUPPRESSMSGBOXES",
+                    "/NORESTART",
+                    "/UPDATE=1",
+                ])
+                .spawn()?;
+            std::process::exit(0);
+        }
         let current_exe = std::env::current_exe()?;
         let exe_dir = current_exe
             .parent()
@@ -725,6 +758,16 @@ impl UpdateManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_download_that_does_not_match_its_digest_is_rejected() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), b"abc").unwrap();
+        let abc = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(matches_digest(file.path(), Some(abc)));
+        assert!(!matches_digest(file.path(), Some("sha256:00")));
+        assert!(matches_digest(file.path(), None));
+    }
 
     #[test]
     fn the_install_source_follows_from_where_the_program_is() {

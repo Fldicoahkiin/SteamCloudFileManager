@@ -1360,6 +1360,13 @@ pub fn disconnected() -> &'static str {
     "已断开连接"
 }
 
+pub fn update_with_package_manager(command: Option<&str>) -> String {
+    match command {
+        Some(command) => format!("更新命令: {command}"),
+        None => "请用包管理器更新".to_string(),
+    }
+}
+
 pub fn error_backup_before_delete(error: &str) -> String {
     format!("没能先备份本地文件，所以什么都没删: {}", error)
 }

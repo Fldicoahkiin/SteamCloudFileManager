@@ -2500,6 +2500,13 @@ impl I18n {
         }
     }
 
+    pub fn update_with_package_manager(&self, command: Option<&str>) -> String {
+        match self.lang {
+            Language::English => en::update_with_package_manager(command),
+            Language::Chinese => zh::update_with_package_manager(command),
+        }
+    }
+
     pub fn error_backup_before_delete(&self, error: &str) -> String {
         match self.lang {
             Language::English => en::error_backup_before_delete(error),

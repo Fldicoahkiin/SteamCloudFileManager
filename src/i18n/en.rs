@@ -1405,6 +1405,13 @@ pub fn disconnected() -> &'static str {
     "Disconnected"
 }
 
+pub fn update_with_package_manager(command: Option<&str>) -> String {
+    match command {
+        Some(command) => format!("Update with: {command}"),
+        None => "Update it with your package manager".to_string(),
+    }
+}
+
 pub fn error_backup_before_delete(error: &str) -> String {
     format!(
         "Could not back up the local files first, so nothing was deleted: {}",
