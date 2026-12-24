@@ -286,6 +286,7 @@ impl Operations {
                 recorder,
                 service: service.as_ref().map_err(|e| format!("{e:#}")),
                 place: &place,
+                is_save: &|app_id, name| game_files::is_save(&steam, app_id, name),
                 files: &files,
                 snapshots: &snapshots,
                 app: &app,
@@ -626,6 +627,7 @@ impl StepRecorder<'_> {
 // ---- 执行 ----
 
 type Place<'a> = &'a dyn Fn(u32, &str) -> Option<PathBuf>;
+type IsSave<'a> = &'a dyn Fn(u32, &str) -> bool;
 type Files<'a> = &'a dyn Fn(
     u32,
     Option<&[crate::cloud_service::RemoteFile]>,
@@ -638,6 +640,8 @@ struct Runner<'a, S = SteamClientConnection> {
     service: Result<&'a CloudService<S>, String>,
     /// 云文件在这台电脑上的位置。
     place: Place<'a>,
+    /// 这个名字是不是这个应用的存档。
+    is_save: IsSave<'a>,
     /// 一个应用的全部文件，两侧合在一起。
     files: Files<'a>,
     snapshots: &'a Snapshots,

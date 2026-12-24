@@ -9,10 +9,10 @@ impl<S: SteamService> Runner<'_, S> {
     pub(super) fn copy_backups(&self, remote: &str, fetch: bool) -> Result<OperationState> {
         self.recorder.step(StepKind::Check, |step| {
             ensure!(
-                !remote.trim().is_empty() && !remote.starts_with('-'),
+                is_named_destination(remote),
                 say!(
-                    "远端位置不对: {remote}",
-                    "This is not an rclone destination: {remote}"
+                    "请填 rclone 里配置好的远端名字，例如 nas:steam-saves；不接受带参数的写法，里面可能有密码",
+                    "Use the name of a remote set up in rclone, such as nas:steam-saves; connection strings are not taken because they can hold a password"
                 )
             );
             let version = rclone(&["version"])
@@ -83,6 +83,12 @@ impl<S: SteamService> Runner<'_, S> {
     }
 }
 
+// 本地文件夹或 `名字:路径`。`:webdav,pass=…:` 和 `nas,pass=…:` 这类写法带参数，会随操作记录存下来
+fn is_named_destination(remote: &str) -> bool {
+    let name = remote.split(':').next().unwrap_or_default();
+    !name.trim().is_empty() && !name.starts_with('-') && !name.contains([',', '='])
+}
+
 fn missing() -> String {
     say!(
         "没有找到 rclone，请先安装它（rclone.org）并配置好远端",
@@ -102,11 +108,39 @@ fn rclone(arguments: &[&str]) -> Command {
     command
 }
 
-// 从 Finder 打开的程序拿不到终端里的 PATH，Homebrew 的位置要单独看
+// 从 Finder 打开的程序拿不到终端里的 PATH，Homebrew 的位置要单独看；
+// 其他系统只按 PATH 找，这些路径在 Windows 上谁都能建
 fn program() -> PathBuf {
-    ["/opt/homebrew/bin/rclone", "/usr/local/bin/rclone"]
+    let homebrew = ["/opt/homebrew/bin/rclone", "/usr/local/bin/rclone"];
+    homebrew
         .into_iter()
+        .filter(|_| cfg!(target_os = "macos"))
         .map(PathBuf::from)
         .find(|path| path.exists())
         .unwrap_or_else(|| PathBuf::from("rclone"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_named_destination;
+
+    #[test]
+    fn only_named_remotes_and_folders_are_destinations() {
+        for remote in [
+            "nas:steam-saves",
+            "nas:a,b=c",
+            "/Volumes/usb/saves",
+            r"D:\saves",
+        ] {
+            assert!(is_named_destination(remote), "{remote}");
+        }
+        for remote in [
+            "",
+            ":webdav,pass=x:saves",
+            "nas,pass=x:saves",
+            "--config=/tmp/x",
+        ] {
+            assert!(!is_named_destination(remote), "{remote}");
+        }
+    }
 }

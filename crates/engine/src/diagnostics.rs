@@ -79,6 +79,9 @@ pub fn report(version: &str, app_ids: &[u32], operations: &[Operation]) -> Resul
         }
     }
 
+    if let Some(remote) = &settings.backup.remote {
+        text = text.replace(remote.as_str(), "<remote>");
+    }
     let account = steam.as_ref().ok().map(|steam| steam.get_user_id());
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
     Ok(redact(&text, account, home.as_deref().map(Path::new)))

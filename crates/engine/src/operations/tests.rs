@@ -130,6 +130,7 @@ impl Computer {
                 Ok(&self.steam)
             },
             place: &|_, name| Some(self.local(name)),
+            is_save: &|_, name| !name.starts_with("%MacHome%"),
             files: &|_, live| Ok(self.files(live)),
             snapshots: &self.snapshots(),
             app: &app,
@@ -583,4 +584,19 @@ fn an_offline_backup_keeps_local_files_and_names_the_ones_it_could_not_get() {
     assert_eq!(operation.state, OperationState::Partial);
     assert_eq!(operation.state_of("a"), FileState::Done);
     assert_eq!(operation.state_of("b"), FileState::Failed);
+}
+
+#[test]
+fn a_backup_cannot_write_outside_the_games_saves() {
+    let computer = Computer::new(FakeSteam::with(&[]));
+    let name = "%MacHome%.zshrc";
+    let restore = Change {
+        cloud: None,
+        ..computer.restore(name, b"planted")
+    };
+
+    let operation = computer.change(vec![restore]);
+
+    assert_eq!(operation.state, OperationState::Failed);
+    assert!(!computer.local(name).exists());
 }

@@ -142,6 +142,14 @@ impl<S: SteamService> Runner<'_, S> {
                 source.check()?;
             }
 
+            // 云端列着的名字是 Steam 自己也会写到本地的；来自备份的要另外确认
+            let is_save = || remote.is_some() || (self.is_save)(self.app.id, name);
+            if matches!(change.local, Some(LocalChange::Write(_))) && !is_save() {
+                bail!(say!(
+                    "这不是这个游戏的存档位置，没有写入: {name}",
+                    "This is not a save location of the game, so nothing was written: {name}"
+                ));
+            }
             let local_path = match change.local {
                 None => None,
                 Some(_) => Some(self.local_place(change, &mut places)?),

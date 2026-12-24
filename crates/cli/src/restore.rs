@@ -32,10 +32,13 @@ pub fn plan(
         let source = source(snapshot, file)?;
         let cloud_seen = cloud.get(&file.cloud_name).cloned();
         let place = game_files::local_path(&steam, app_id, &file.cloud_name)
-            .filter(|_| target != Target::Cloud);
+            .filter(|_| target != Target::Cloud)
+            .filter(|_| {
+                cloud_seen.is_some() || game_files::is_save(&steam, app_id, &file.cloud_name)
+            });
         ensure!(
             place.is_some() || target != Target::Local,
-            "this computer has no place for {}; is the game installed?",
+            "{} is not in a save location of the game on this computer; is the game installed?",
             file.cloud_name
         );
         let to_cloud = target != Target::Local && cloud_seen.as_ref() != Some(&source.sha1);
@@ -48,7 +51,7 @@ pub fn plan(
                 cloud_seen,
                 local_seen: place.as_deref().and_then(LocalSeen::at),
                 cloud: to_cloud.then(|| CloudChange::Upload(source.clone())),
-                local: to_local.then(|| LocalChange::Write(source)),
+                local: to_local.then_some(LocalChange::Write(source)),
             });
         }
     }

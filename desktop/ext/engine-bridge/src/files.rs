@@ -80,7 +80,7 @@ pub struct GameFiles {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Place {
     pub cloud_name: String,
-    /// `null` when its root has no path here, as for a game that is not installed.
+    /// `null` when its root has no path here, as for a game that is not installed, or when the name is not one of the game's saves.
     pub path: Option<String>,
     /// `null` when there is no file.
     pub file: Option<Version>,
@@ -109,7 +109,8 @@ impl Library {
             Ok(names
                 .into_iter()
                 .map(|cloud_name| {
-                    let path = game_files::local_path(&steam, app_id, &cloud_name);
+                    let path = game_files::local_path(&steam, app_id, &cloud_name)
+                        .filter(|_| game_files::is_save(&steam, app_id, &cloud_name));
                     Place {
                         file: path.as_deref().and_then(version_at),
                         path: path.map(|path| path.display().to_string()),

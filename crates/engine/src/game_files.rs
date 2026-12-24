@@ -1,7 +1,7 @@
 //! 一个游戏的云文件：把云端、本地磁盘和 Steam 的本地记录合到一起。
 
 use crate::cloud_service::RemoteFile;
-use crate::path_resolver::{get_root_type_name, resolve_cloud_file_path};
+use crate::path_resolver::{RootType, SaveFileConfig, get_root_type_name, resolve_cloud_file_path};
 use crate::vdf_parser::VdfParser;
 use anyhow::Result;
 use sha1::{Digest, Sha1};
@@ -150,6 +150,68 @@ pub fn local_path(steam: &VdfParser, app_id: u32, cloud_name: &str) -> Option<Pa
     .ok()
 }
 
+/// 这个名字是不是这个应用的存档：在 Steam 的记录里，或符合应用的存档规则。
+/// 备份清单可能来自别处，写到本地之前要用它确认，否则清单能把文件写到用户目录的任何地方。
+pub fn is_save(steam: &VdfParser, app_id: u32, cloud_name: &str) -> bool {
+    let (root, name) = split_cloud_name(cloud_name);
+    let recorded = || {
+        steam
+            .parse_remotecache(app_id)
+            .unwrap_or_default()
+            .iter()
+            .any(|record| record.root == root && record.filename == name)
+    };
+    let ruled = || {
+        steam
+            .get_ufs_config(app_id)
+            .is_ok_and(|ufs| ufs.savefiles.iter().any(|rule| follows(rule, root, name)))
+    };
+    // Root 0 是 Steam 给这个应用单独留的目录
+    root == 0 || recorded() || ruled()
+}
+
+fn follows(rule: &SaveFileConfig, root: u32, name: &str) -> bool {
+    if rule.root_type.map(RootType::to_u32) != Some(root) {
+        return false;
+    }
+    let parts = |path: &str| -> Vec<String> {
+        path.split(['/', '\\'])
+            .filter(|part| !part.is_empty() && *part != ".")
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (folder, name) = (parts(&rule.path), parts(name));
+    let Some((file, folders)) = name.split_last() else {
+        return false;
+    };
+    folders.len() >= folder.len()
+        && (rule.recursive || folders.len() == folder.len())
+        // `{64BitSteamID}` 这类占位符对应账号编号
+        && folder.iter().zip(folders).all(|(rule, part)| {
+            rule == part || (rule.starts_with('{') && part.chars().all(|c| c.is_ascii_digit()))
+        })
+        && matches_pattern(&rule.pattern.to_lowercase(), file)
+}
+
+// 只有 `*` 是通配符；空的规则表示全部
+fn matches_pattern(pattern: &str, name: &str) -> bool {
+    let Some((start, rest)) = pattern.split_once('*') else {
+        return pattern.is_empty() || pattern == name;
+    };
+    let Some(mut name) = name.strip_prefix(start) else {
+        return false;
+    };
+    let mut pieces: Vec<&str> = rest.split('*').collect();
+    let end = pieces.pop().unwrap_or_default();
+    for piece in pieces {
+        match name.find(piece) {
+            Some(at) => name = &name[at + piece.len()..],
+            None => return false,
+        }
+    }
+    name.ends_with(end)
+}
+
 /// 云服务里的名字：Root 0 直接用文件名，其余在前面加 `%Root 名%`。
 pub fn cloud_name(root: u32, name: &str) -> String {
     match root {
@@ -241,6 +303,39 @@ mod tests {
             (1, "Saves/1.sav")
         );
         assert_eq!(split_cloud_name("100%.sav"), (0, "100%.sav"));
+    }
+
+    #[test]
+    fn only_names_under_the_games_save_rules_are_its_saves() {
+        let rule = SaveFileConfig {
+            root_type: Some(RootType::MacHome),
+            path: "Library/Game/{64BitSteamID}".to_string(),
+            pattern: "*.sav".to_string(),
+            recursive: true,
+            ..Default::default()
+        };
+        for (name, expected) in [
+            ("Library/Game/76561/1.sav", true),
+            (r"library\game\76561\slot\1.sav", true),
+            ("Library/Game/76561/run.sh", false),
+            ("Library/Game/other/1.sav", false),
+            (".zshrc", false),
+        ] {
+            assert_eq!(
+                follows(&rule, RootType::MacHome.to_u32(), name),
+                expected,
+                "{name}"
+            );
+        }
+        assert!(!follows(&rule, 1, "Library/Game/76561/1.sav"));
+    }
+
+    #[test]
+    fn a_pattern_matches_whole_names() {
+        assert!(matches_pattern("save*.d*t", "save01.dat"));
+        assert!(matches_pattern("", "anything"));
+        assert!(!matches_pattern("*.sav", "1.sav.exe"));
+        assert!(!matches_pattern("save.dat", "save.dat2"));
     }
 
     #[test]

@@ -149,7 +149,7 @@ fn import_game(
         let mut writer =
             snapshots.create_at(app.id, &app.name, SnapshotReason::Imported, moment.when)?;
         for (cloud_name, stored) in files {
-            let data = std::fs::read(stored).with_context(|| format!("{}", stored.display()))?;
+            let data = read_inside(folder, stored)?;
             writer.add(cloud_name, Side::Local, &data, None)?;
         }
         writer.finish()?;
@@ -163,6 +163,22 @@ fn import_game(
         )
     );
     Ok(count)
+}
+
+// 备份文件夹可能来自别处，里面的链接不能指到外面
+fn read_inside(folder: &Path, stored: &Path) -> Result<Vec<u8>> {
+    let shown = stored.display();
+    let real = stored
+        .canonicalize()
+        .with_context(|| say!("备份里缺少文件 {shown}", "The backup is missing {shown}"))?;
+    ensure!(
+        real.starts_with(folder.canonicalize()?) && real.is_file(),
+        say!(
+            "备份里的文件指向文件夹外面: {shown}",
+            "A file of the backup points outside its folder: {shown}"
+        )
+    );
+    Ok(std::fs::read(real)?)
 }
 
 // Windows 的路径不区分大小写，两种斜杠都可能出现
@@ -430,6 +446,20 @@ backups:
             std::fs::read(&moments[0].files["/saves/1.sav"]).unwrap(),
             b"one"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_backup_is_not_followed() {
+        let folder = tempfile::tempdir().unwrap();
+        let game = folder.path().join("game");
+        std::fs::create_dir(&game).unwrap();
+        std::fs::write(folder.path().join("secret"), b"x").unwrap();
+        std::fs::write(game.join("1.sav"), b"one").unwrap();
+        std::os::unix::fs::symlink(folder.path().join("secret"), game.join("2.sav")).unwrap();
+
+        assert_eq!(read_inside(&game, &game.join("1.sav")).unwrap(), b"one");
+        assert!(read_inside(&game, &game.join("2.sav")).is_err());
     }
 
     #[test]
