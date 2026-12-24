@@ -1358,7 +1358,10 @@ pub fn ufs_inject_to_vdf() -> String {
 }
 
 pub fn ufs_inject_success(savefiles: usize, overrides: usize) -> String {
-    format!("Injected {} savefiles, {} overrides", savefiles, overrides)
+    format!(
+        "Injected {} savefiles, {} overrides. Restart Steam for it to take effect",
+        savefiles, overrides
+    )
 }
 
 pub fn ufs_inject_empty() -> &'static str {

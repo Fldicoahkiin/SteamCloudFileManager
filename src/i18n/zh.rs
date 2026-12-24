@@ -1313,7 +1313,10 @@ pub fn ufs_inject_to_vdf() -> String {
 }
 
 pub fn ufs_inject_success(savefiles: usize, overrides: usize) -> String {
-    format!("已注入 {} 个存档路径, {} 个路径映射", savefiles, overrides)
+    format!(
+        "已注入 {} 个存档路径, {} 个路径映射，重启 Steam 后生效",
+        savefiles, overrides
+    )
 }
 
 pub fn ufs_inject_empty() -> &'static str {
