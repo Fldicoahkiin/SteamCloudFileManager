@@ -146,3 +146,42 @@ jobs:
               with:
                   name: windows-setup
                   path: SteamCloudFileManager-*-setup.exe
+    integrations:
+        name: Decky and Playnite
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - name: Test the Playnite extension
+              shell: powershell
+              run: |
+                  Install-Module Pester -MinimumVersion 5.0 -Force -SkipPublisherCheck -Scope CurrentUser
+                  Invoke-Pester integrations/playnite -CI
+    decky:
+        name: Decky plugin
+        needs: engine
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: pnpm/action-setup@v4
+              with:
+                  package_json_file: integrations/decky/package.json
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 22
+            - name: Check, test and build
+              working-directory: integrations/decky
+              run: |
+                  pnpm install --frozen-lockfile
+                  pnpm run check
+                  pnpm run test
+                  pnpm run build
+            - uses: actions/download-artifact@v8
+              with:
+                  name: scfm-Linux
+                  path: scfm
+            - name: Make the zip
+              run: integrations/decky/package.sh scfm/scfm 0.1.0 decky-steam-cloud-saves.zip
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: decky-plugin
+                  path: decky-steam-cloud-saves.zip

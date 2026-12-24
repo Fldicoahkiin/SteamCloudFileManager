@@ -1,0 +1,15 @@
+{
+	"name": "Steam Cloud Saves",
+	"author": "Flacier",
+	"flags": [],
+	"api_version": 1,
+	"publish": {
+		"tags": [
+			"saves",
+			"backup",
+			"cloud"
+		],
+		"description": "Backs up a game's Steam Cloud saves before and after you play, and puts an earlier one back with one press.",
+		"image": "https://raw.githubusercontent.com/Fldicoahkiin/SteamCloudFileManager/master/assets/steam_cloud-macOS-Default-1024x1024@1x.png"
+	}
+}

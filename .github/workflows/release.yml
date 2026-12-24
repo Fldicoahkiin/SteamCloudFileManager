@@ -380,6 +380,20 @@ jobs:
                     x86_64-apple-darwin) tar czf "$GITHUB_WORKSPACE/scfm-${{ env.VERSION }}-mac-x64.tar.gz" scfm ;;
                     aarch64-apple-darwin) tar czf "$GITHUB_WORKSPACE/scfm-${{ env.VERSION }}-mac-arm64.tar.gz" scfm ;;
                   esac
+            - name: Package the Decky plugin
+              if: matrix.os == 'ubuntu-22.04'
+              run: |
+                  npm install --global pnpm@10.28.0
+                  (cd integrations/decky && pnpm install --frozen-lockfile && pnpm run build)
+                  integrations/decky/package.sh target/${{ matrix.target }}/release/scfm "$VERSION" "decky-steam-cloud-saves-$VERSION.zip"
+            - name: Package the Playnite extension
+              if: matrix.os == 'windows-latest'
+              shell: bash
+              run: |
+                  mkdir playnite
+                  sed "s/^Version: .*/Version: $VERSION/" integrations/playnite/extension.yaml > playnite/extension.yaml
+                  cp integrations/playnite/SteamCloudSaves.psm1 LICENSE target/${{ matrix.target }}/release/scfm.exe playnite/
+                  cd playnite && 7z a -tzip "../SteamCloudSaves-$VERSION.pext" .
             - name: Upload artifact
               uses: actions/upload-artifact@v7
               with:
@@ -390,6 +404,8 @@ jobs:
                       SteamCloudFileManager-*.tar.gz
                       SteamCloudFileManager-*.dmg
                       scfm-*
+                      decky-*.zip
+                      SteamCloudSaves-*.pext
                       target/${{ matrix.target }}/debian/*.deb
                       target/${{ matrix.target }}/generate-rpm/*.rpm
                       SteamCloudFileManager-*.AppImage
@@ -474,7 +490,7 @@ jobs:
                   echo "artifacts/SteamCloudFileManager-linux-x86_64/SteamCloudFileManager-${VERSION}-linux-x86_64-aur.tar.gz" >> $GITHUB_OUTPUT
 
                   echo "artifacts/SteamCloudFileManager-windows-x86_64/SteamCloudFileManager-${VERSION}-windows-x86_64-setup.exe" >> $GITHUB_OUTPUT
-                  find artifacts -name "scfm-*" -type f -print | sort >> $GITHUB_OUTPUT
+                  find artifacts \( -name "scfm-*" -o -name "decky-*.zip" -o -name "*.pext" \) -type f -print | sort >> $GITHUB_OUTPUT
 
                   # 安装脚本、Scoop 和 winget 都按它核对下载的文件
                   find artifacts -type f -print0 | sort -z | xargs -0 sha256sum | sed -E 's|  .*/|  |' > SHA256SUMS.txt

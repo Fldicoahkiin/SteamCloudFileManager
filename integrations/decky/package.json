@@ -1,0 +1,27 @@
+{
+	"name": "steam-cloud-saves",
+	"version": "0.1.0",
+	"description": "Back up Steam Cloud saves around every game and go back to an earlier one",
+	"type": "module",
+	"private": true,
+	"license": "GPL-3.0-only",
+	"packageManager": "pnpm@10.28.0",
+	"scripts": {
+		"build": "rollup -c",
+		"check": "tsc --noEmit",
+		"test": "python3 -m unittest discover -s tests"
+	},
+	"dependencies": {
+		"@decky/api": "^1.1.3",
+		"react-icons": "^5.3.0",
+		"tslib": "^2.7.0"
+	},
+	"devDependencies": {
+		"@decky/rollup": "^1.0.2",
+		"@decky/ui": "^4.11.0",
+		"@types/react": "19.1.1",
+		"@types/react-dom": "19.1.1",
+		"rollup": "^4.53.3",
+		"typescript": "^5.6.2"
+	}
+}

@@ -1,0 +1,9 @@
+Id: Flacier_SteamCloudSaves
+Name: Steam Cloud Saves
+Author: Flacier
+Version: 0.1.0
+Module: SteamCloudSaves.psm1
+Type: Script
+Links:
+    - Name: Website
+      Url: https://github.com/Fldicoahkiin/SteamCloudFileManager
