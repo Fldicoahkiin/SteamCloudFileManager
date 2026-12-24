@@ -392,7 +392,7 @@ function Effect(props: { icon: IconName; title: string; text: string }) {
       <View class="h-5 justify-center">
         <Icon name={props.icon} tone="muted-foreground" />
       </View>
-      <Text class="w-12 text-sm font-medium text-foreground">{props.title}</Text>
+      <Text class="w-16 text-sm font-medium text-foreground">{props.title}</Text>
       <Text class="flex-1 select-text text-sm text-foreground">{props.text}</Text>
     </View>
   );
