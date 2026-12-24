@@ -1405,6 +1405,13 @@ pub fn disconnected() -> &'static str {
     "Disconnected"
 }
 
+pub fn error_backup_before_delete(error: &str) -> String {
+    format!(
+        "Could not back up the local files first, so nothing was deleted: {}",
+        error
+    )
+}
+
 pub fn error_install_failed(error: &str) -> String {
     format!("Install failed: {}\n\nPlease download manually", error)
 }
@@ -1736,6 +1743,10 @@ pub fn failure_write_cloud(error: &str) -> String {
 
 pub fn failure_local_missing() -> &'static str {
     "the local file does not exist"
+}
+
+pub fn failure_another_game() -> &'static str {
+    "another game is connected; connect to this one and try again"
 }
 
 pub fn failure_unresolved_path() -> &'static str {

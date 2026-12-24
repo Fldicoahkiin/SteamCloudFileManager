@@ -15,19 +15,48 @@ use std::thread;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum WorkerRequest {
-    Connect { app_id: u32 },
+    Connect {
+        app_id: u32,
+    },
     Disconnect,
     GetFiles,
-    ReadFile { filename: String },
-    WriteFile { filename: String, data: Vec<u8> },
-    DeleteFile { filename: String },
-    ForgetFile { filename: String },
+    ReadFile {
+        filename: String,
+    },
+    WriteFile {
+        filename: String,
+        #[serde(with = "base64_text")]
+        data: Vec<u8>,
+    },
+    DeleteFile {
+        filename: String,
+    },
+    ForgetFile {
+        filename: String,
+    },
     IsCloudEnabledForAccount,
     IsCloudEnabledForApp,
-    SetCloudEnabledForApp { enabled: bool },
+    SetCloudEnabledForApp {
+        enabled: bool,
+    },
     SyncCloudFiles,
     Ping,
     Exit,
+}
+
+// 文件内容在 JSON 里写成 base64，比数字数组小得多
+mod base64_text {
+    use base64::{Engine, prelude::BASE64_STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(data: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&BASE64_STANDARD.encode(data))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        BASE64_STANDARD.decode(text).map_err(D::Error::custom)
+    }
 }
 
 // IPC 响应
@@ -35,12 +64,27 @@ pub enum WorkerRequest {
 #[serde(tag = "type")]
 pub enum WorkerResponse {
     Ok,
-    Error { message: String },
-    Connected { app_id: u32, account_id: u32 },
-    Files { files: Vec<WorkerCloudFile> },
-    Quota { total: u64, available: u64 },
-    FileData { data: Vec<u8> },
-    Bool { value: bool },
+    Error {
+        message: String,
+    },
+    Connected {
+        app_id: u32,
+        account_id: u32,
+    },
+    Files {
+        files: Vec<WorkerCloudFile>,
+    },
+    Quota {
+        total: u64,
+        available: u64,
+    },
+    FileData {
+        #[serde(with = "base64_text")]
+        data: Vec<u8>,
+    },
+    Bool {
+        value: bool,
+    },
     Pong,
 }
 
@@ -57,6 +101,11 @@ pub struct WorkerCloudFile {
 }
 
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+// 传文件时按大小放宽，按最慢每秒 1 MB 算；中途杀掉 Worker 会让 Steam 删掉写了一半的本地文件
+fn transfer_timeout(size: u64) -> std::time::Duration {
+    REQUEST_TIMEOUT + std::time::Duration::from_secs(size / (1024 * 1024))
+}
 // 状态查询在 UI 线程上执行，用短超时
 const STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -356,10 +405,12 @@ impl SteamWorkerManager {
     }
 
     pub fn read_file(&mut self, filename: &str) -> Result<Vec<u8>> {
-        self.request(
+        // 读之前不知道大小，按允许上传的最大文件算
+        self.request_with_timeout(
             &WorkerRequest::ReadFile {
                 filename: filename.to_string(),
             },
+            transfer_timeout(crate::file_manager::MAX_FILE_SIZE),
             |r| match r {
                 WorkerResponse::FileData { data } => Ok(data),
                 other => Err(anyhow!("意外响应: {:?}", other)),
@@ -380,12 +431,17 @@ impl SteamWorkerManager {
 }
 
 impl RemoteStorage for SteamWorkerManager {
+    fn connected_app(&self) -> u32 {
+        self.app_id
+    }
+
     fn write_file(&mut self, filename: &str, data: &[u8]) -> Result<bool> {
-        self.request(
+        self.request_with_timeout(
             &WorkerRequest::WriteFile {
                 filename: filename.to_string(),
                 data: data.to_vec(),
             },
+            transfer_timeout(data.len() as u64),
             |r| match r {
                 WorkerResponse::Ok => Ok(true),
                 other => Err(anyhow!("意外响应: {:?}", other)),

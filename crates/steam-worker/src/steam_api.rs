@@ -268,7 +268,7 @@ impl SteamCloudManager {
             .join(self.app_id.to_string())
             .join("remote")
             .join(filename);
-        let backup =
+        let original =
             if local_copy.is_file() {
                 Some(std::fs::read(&local_copy).map_err(|e| {
                     anyhow!("写入前无法备份本地文件 {}: {}", local_copy.display(), e)
@@ -277,9 +277,16 @@ impl SteamCloudManager {
                 None
             };
 
+        // 内存里的这份随 Worker 一起消失，所以磁盘上也留一份
+        if let Some(original) = &original
+            && original != data
+        {
+            back_up_original(self.app_id, filename, original)?;
+        }
+
         let written = write_cloud_file_atomically(filename, data);
         if written.is_err()
-            && let Some(original) = &backup
+            && let Some(original) = &original
         {
             restore_local_copy(&local_copy, original);
         }
@@ -373,6 +380,20 @@ impl Drop for SteamCloudManager {
 
         Self::cleanup_app_id_file();
     }
+}
+
+// 被替换的内容存成一个备份，在程序里可以恢复
+fn back_up_original(app_id: u32, filename: &str, data: &[u8]) -> Result<()> {
+    use steam_cloud_engine::snapshot::{Side, SnapshotReason, Snapshots};
+    let snapshots = Snapshots::new(steam_cloud_engine::backup::get_backup_root_dir()?);
+    let mut writer = snapshots.create(
+        app_id,
+        &format!("App {app_id}"),
+        SnapshotReason::BeforeUpload,
+    )?;
+    writer.add(filename, Side::Local, data, None)?;
+    writer.finish()?;
+    Ok(())
 }
 
 // 写入失败后，本地文件丢失或内容变化时写回备份

@@ -7,6 +7,10 @@ use steam_cloud_engine::steam_worker::{WorkerCloudFile, WorkerRequest, WorkerRes
 
 // Worker 子进程主循环
 pub fn run() {
+    // 自定义的 Steam 路径在配置里
+    if let Err(e) = steam_cloud_engine::config::init_config() {
+        eprintln!("配置初始化失败: {e:#}");
+    }
     let mut steam_manager = steam_api::SteamCloudManager::new();
     let reader = BufReader::new(stdin());
 

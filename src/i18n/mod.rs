@@ -2500,6 +2500,13 @@ impl I18n {
         }
     }
 
+    pub fn error_backup_before_delete(&self, error: &str) -> String {
+        match self.lang {
+            Language::English => en::error_backup_before_delete(error),
+            Language::Chinese => zh::error_backup_before_delete(error),
+        }
+    }
+
     pub fn error_install_failed(&self, error: &str) -> String {
         match self.lang {
             Language::English => en::error_install_failed(error),
@@ -3007,6 +3014,13 @@ impl I18n {
         match self.lang {
             Language::English => en::failure_local_missing(),
             Language::Chinese => zh::failure_local_missing(),
+        }
+    }
+
+    pub fn failure_another_game(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::failure_another_game(),
+            Language::Chinese => zh::failure_another_game(),
         }
     }
 

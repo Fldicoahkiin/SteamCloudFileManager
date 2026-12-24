@@ -93,5 +93,6 @@ fn failure_reason(reason: &FailureReason, i18n: &I18n) -> String {
         FailureReason::WriteCloud(e) => i18n.failure_write_cloud(e),
         FailureReason::LocalMissing => i18n.failure_local_missing().to_string(),
         FailureReason::UnresolvedPath => i18n.failure_unresolved_path().to_string(),
+        FailureReason::AnotherGame => i18n.failure_another_game().to_string(),
     }
 }

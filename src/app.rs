@@ -855,7 +855,7 @@ impl eframe::App for SteamCloudApp {
                 self.game_library.cdp_count,
                 &self.misc.i18n,
             );
-            if let Some(app_id) = selected_app_id {
+            if let Some(app_id) = selected_app_id.filter(|_| !self.connection.is_connecting) {
                 self.connection.app_id_input = app_id.to_string();
                 self.game_library.show_game_selector = false;
                 self.connect_to_steam();

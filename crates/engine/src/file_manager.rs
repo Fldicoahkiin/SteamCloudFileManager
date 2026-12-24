@@ -632,6 +632,52 @@ impl<S: RemoteStorage> FileOperations<S> {
     }
 
     // 删除指定索引的文件
+    // 列表是 `app_id` 的，云端操作却作用在实际连上的应用；两者不同时什么都不做
+    fn another_game(
+        &self,
+        app_id: u32,
+        files: &[CloudFile],
+        selected: &[usize],
+    ) -> Option<Vec<FileFailure>> {
+        let connected = self
+            .steam_manager
+            .lock()
+            .map_or(0, |manager| manager.connected_app());
+        (connected != app_id).then(|| {
+            selected
+                .iter()
+                .filter_map(|index| files.get(*index))
+                .map(|file| FileFailure::new(&file.name, FailureReason::AnotherGame))
+                .collect()
+        })
+    }
+
+    /// 删除之前，把选中文件的本地内容存成一个备份；本地都没有时返回 `None`。
+    pub fn back_up_before_delete(
+        app: &crate::operations::App,
+        files: &[CloudFile],
+        selected: &[usize],
+        local_save_paths: &[(String, PathBuf)],
+        snapshots: &crate::snapshot::Snapshots,
+    ) -> Result<Option<crate::snapshot::Snapshot>> {
+        use crate::snapshot::{Side, SnapshotReason};
+        let steam = crate::vdf_parser::VdfParser::new().ok();
+        let mut writer = snapshots.create(app.id, &app.name, SnapshotReason::BeforeDelete)?;
+        for file in selected.iter().filter_map(|index| files.get(*index)) {
+            let path = crate::conflict::local_copy(file, app.id, steam.as_ref(), local_save_paths);
+            let Some(path) = path.filter(|path| path.is_file()) else {
+                continue;
+            };
+            let name = crate::game_files::cloud_name(file.root, &file.name);
+            let time = file.timestamp.map(|time| time.timestamp());
+            writer.add(&name, Side::Local, &std::fs::read(&path)?, time)?;
+        }
+        if writer.is_empty() {
+            return Ok(None);
+        }
+        writer.finish().map(Some)
+    }
+
     pub fn delete_by_indices(
         &self,
         app_id: u32,
@@ -639,6 +685,13 @@ impl<S: RemoteStorage> FileOperations<S> {
         selected_files: &[usize],
         local_save_paths: &[(String, PathBuf)],
     ) -> DeleteOutcome {
+        if let Some(failed) = self.another_game(app_id, files, selected_files) {
+            return DeleteOutcome {
+                failed,
+                ..Default::default()
+            };
+        }
+
         // 按 root 类型分类文件
         let mut api_cloud_files = Vec::new(); // root=0, 云端已同步，用 API 删除
         let mut ufs_files = Vec::new(); // root!=0, 自动云同步文件
@@ -680,12 +733,7 @@ impl<S: RemoteStorage> FileOperations<S> {
         }
 
         // 自动云同步文件 (root != 0)：通过删除本地文件触发云同步
-        let steam_info = crate::vdf_parser::VdfParser::new().ok().map(|p| {
-            (
-                p.get_steam_path().to_path_buf(),
-                p.get_user_id().to_string(),
-            )
-        });
+        let steam = crate::vdf_parser::VdfParser::new().ok();
 
         if !ufs_files.is_empty() {
             tracing::info!(
@@ -694,52 +742,12 @@ impl<S: RemoteStorage> FileOperations<S> {
             );
 
             for file in &ufs_files {
-                // 优先用 local_save_paths（已应用 rootoverrides），再用 resolve_cloud_file_path 兜底
-                // 两者不一致时优先用存在的路径
-                let local_path = crate::conflict::find_local_path_for_file(file, local_save_paths)
-                    .map(|base| base.join(&file.name));
-
-                let resolved_path = if let Some((steam_path, user_id)) = &steam_info {
-                    crate::path_resolver::resolve_cloud_file_path(
-                        file.root, &file.name, steam_path, user_id, app_id,
-                    )
-                    .ok()
-                } else {
-                    None
-                };
-
-                let path_to_use = match (&local_path, &resolved_path) {
-                    (Some(lp), Some(rp)) if lp != rp => {
-                        // rootoverrides 导致路径不一致，优先用存在的
-                        if lp.exists() {
-                            tracing::debug!(
-                                "自动云同步路径不一致，使用 local_save_paths 路径 (存在): {}",
-                                lp.display()
-                            );
-                            Some(lp.clone())
-                        } else if rp.exists() {
-                            tracing::debug!(
-                                "自动云同步路径不一致，使用 resolve 路径 (存在): {}",
-                                rp.display()
-                            );
-                            Some(rp.clone())
-                        } else {
-                            tracing::warn!(
-                                "自动云同步路径均不存在: local_save_paths={}, resolve={}",
-                                lp.display(),
-                                rp.display()
-                            );
-                            Some(lp.clone())
-                        }
-                    }
-                    (Some(lp), _) => Some(lp.clone()),
-                    (_, Some(rp)) => Some(rp.clone()),
-                    _ => None,
-                };
+                let path_to_use =
+                    crate::conflict::local_copy(file, app_id, steam.as_ref(), local_save_paths);
 
                 if let Some(path) = path_to_use {
                     if path.exists() {
-                        match std::fs::remove_file(&path) {
+                        match trash::delete(&path) {
                             Ok(_) => {
                                 tracing::info!(
                                     "已删除自动云同步文件的本地副本 (root={}): {}",
@@ -813,8 +821,8 @@ impl<S: RemoteStorage> FileOperations<S> {
             ufs_failed = delete_failed;
 
             if !ufs_failed.is_empty() {
-                ufs_game_installed = steam_info.as_ref().is_some_and(|(steam_path, _)| {
-                    crate::path_resolver::is_game_installed(steam_path, app_id)
+                ufs_game_installed = steam.as_ref().is_some_and(|steam| {
+                    crate::path_resolver::is_game_installed(steam.get_steam_path(), app_id)
                 });
                 if ufs_game_installed {
                     tracing::warn!(
@@ -832,23 +840,12 @@ impl<S: RemoteStorage> FileOperations<S> {
 
         // 仅本地存在的 root=0 文件：直接删除本地文件
         for file in &local_only_files {
-            let full_path = if let Some((steam_path, user_id)) = &steam_info {
-                crate::path_resolver::resolve_cloud_file_path(
-                    file.root, &file.name, steam_path, user_id, app_id,
-                )
-                .ok()
-            } else {
-                None
-            };
-
-            let path_to_use = full_path.or_else(|| {
-                crate::conflict::find_local_path_for_file(file, local_save_paths)
-                    .map(|base| base.join(&file.name))
-            });
+            let path_to_use =
+                crate::conflict::local_copy(file, app_id, steam.as_ref(), local_save_paths);
 
             if let Some(path) = path_to_use {
                 if path.exists() {
-                    match std::fs::remove_file(&path) {
+                    match trash::delete(&path) {
                         Ok(_) => {
                             tracing::info!("已删除本地文件: {}", path.display());
                             total_deleted += 1;
@@ -906,16 +903,18 @@ impl<S: RemoteStorage> FileOperations<S> {
         selected_files: &[usize],
         local_save_paths: &[(String, PathBuf)],
     ) -> SyncOutcome {
+        if let Some(failed) = self.another_game(app_id, files, selected_files) {
+            return SyncOutcome {
+                failed,
+                ..Default::default()
+            };
+        }
+
         let mut synced_count = 0;
         let mut skipped_count = 0;
         let mut failed_files = Vec::new();
 
-        let steam_info = crate::vdf_parser::VdfParser::new().ok().map(|p| {
-            (
-                p.get_steam_path().to_path_buf(),
-                p.get_user_id().to_string(),
-            )
-        });
+        let steam = crate::vdf_parser::VdfParser::new().ok();
 
         for &index in selected_files {
             if let Some(file) = files.get(index) {
@@ -924,19 +923,8 @@ impl<S: RemoteStorage> FileOperations<S> {
                     continue;
                 }
 
-                let full_path = if let Some((steam_path, user_id)) = &steam_info {
-                    crate::path_resolver::resolve_cloud_file_path(
-                        file.root, &file.name, steam_path, user_id, app_id,
-                    )
-                    .ok()
-                } else {
-                    None
-                };
-
-                let path_to_use = full_path.or_else(|| {
-                    crate::conflict::find_local_path_for_file(file, local_save_paths)
-                        .map(|base| base.join(&file.name))
-                });
+                let path_to_use =
+                    crate::conflict::local_copy(file, app_id, steam.as_ref(), local_save_paths);
 
                 if let Some(path) = path_to_use {
                     if path.exists() {
@@ -999,6 +987,7 @@ pub enum FailureReason {
     WriteCloud(String), // 写入云端出错
     LocalMissing,  // 本地文件不存在
     UnresolvedPath, // 无法解析本地路径
+    AnotherGame,   // 列表和实际连上的不是同一个游戏
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1451,6 +1440,9 @@ mod tests {
     struct RefusingStorage;
 
     impl RemoteStorage for RefusingStorage {
+        fn connected_app(&self) -> u32 {
+            0
+        }
         fn write_file(&mut self, _: &str, _: &[u8]) -> anyhow::Result<bool> {
             Ok(false)
         }
@@ -1511,6 +1503,46 @@ mod tests {
                 FailureReason::ForgetRefused
             )]
         );
+    }
+
+    #[test]
+    fn nothing_is_deleted_while_another_game_is_connected() {
+        let files = [cloud_only_file("save.dat", 0)];
+
+        let outcome = refusing_operations().delete_by_indices(480, &files, &[0], &[]);
+
+        assert_eq!(
+            outcome.failed,
+            [FileFailure::new("save.dat", FailureReason::AnotherGame)]
+        );
+    }
+
+    #[test]
+    fn the_local_content_is_kept_before_a_delete() {
+        let folder = tempfile::tempdir().unwrap();
+        let saves = folder.path().join("saves");
+        std::fs::create_dir(&saves).unwrap();
+        std::fs::write(saves.join("save.dat"), b"mine").unwrap();
+        let snapshots = crate::snapshot::Snapshots::new(folder.path().join("backups"));
+        // 没有游戏用这个编号，路径只能来自扫描到的目录
+        let app = crate::operations::App {
+            id: u32::MAX,
+            name: "Game".to_string(),
+        };
+
+        let snapshot = FileOperations::<RefusingStorage>::back_up_before_delete(
+            &app,
+            &[cloud_only_file("save.dat", 1)],
+            &[0],
+            &[("GameInstall (1)".to_string(), saves)],
+            &snapshots,
+        )
+        .unwrap()
+        .unwrap();
+
+        let file = &snapshot.manifest.files[0];
+        assert_eq!(file.cloud_name, "%GameInstall%save.dat");
+        assert_eq!(snapshot.read(file).unwrap(), b"mine");
     }
 
     fn task(name: &str) -> UploadTask {

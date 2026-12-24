@@ -1360,6 +1360,10 @@ pub fn disconnected() -> &'static str {
     "已断开连接"
 }
 
+pub fn error_backup_before_delete(error: &str) -> String {
+    format!("没能先备份本地文件，所以什么都没删: {}", error)
+}
+
 pub fn error_install_failed(error: &str) -> String {
     format!("安装失败: {}\n\n请手动下载更新", error)
 }
@@ -1649,6 +1653,10 @@ pub fn failure_write_cloud(error: &str) -> String {
 
 pub fn failure_local_missing() -> &'static str {
     "本地文件不存在"
+}
+
+pub fn failure_another_game() -> &'static str {
+    "连接的是另一个游戏，请连接这个游戏后重试"
 }
 
 pub fn failure_unresolved_path() -> &'static str {

@@ -277,7 +277,32 @@ pub fn detect_all(
     comparisons
 }
 
-pub fn find_local_path_for_file(
+/// 一个云文件在本地的位置。以 `resolve_cloud_file_path` 为准，它应用了 rootoverrides 和 addpath；
+/// 只有它解析不了时，才按 Root 说明在扫描到的目录里找。
+pub fn local_copy(
+    file: &crate::cloud_file::CloudFile,
+    app_id: u32,
+    steam: Option<&crate::vdf_parser::VdfParser>,
+    local_save_paths: &[(String, PathBuf)],
+) -> Option<PathBuf> {
+    steam
+        .and_then(|steam| {
+            crate::path_resolver::resolve_cloud_file_path(
+                file.root,
+                &file.name,
+                steam.get_steam_path(),
+                steam.get_user_id(),
+                app_id,
+            )
+            .ok()
+        })
+        .or_else(|| {
+            let base = find_local_path_for_file(file, local_save_paths)?;
+            crate::downloader::path_within(&base, &file.name).ok()
+        })
+}
+
+fn find_local_path_for_file(
     cloud_file: &crate::cloud_file::CloudFile,
     local_save_paths: &[(String, PathBuf)],
 ) -> Option<PathBuf> {

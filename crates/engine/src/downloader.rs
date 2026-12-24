@@ -179,6 +179,21 @@ pub fn path_within(base_dir: &Path, cloud_name: &str) -> Result<PathBuf> {
     Ok(base_dir.join(cloud_name))
 }
 
+// 连不上 15 秒放弃；传输按文件大小没法预估，给足 5 分钟
+fn fetch(url: &str) -> Result<Vec<u8>> {
+    let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(15)))
+        .timeout_global(Some(std::time::Duration::from_secs(300)))
+        .build()
+        .new_agent();
+    let mut response = agent.get(url).call()?;
+    Ok(response
+        .body_mut()
+        .with_config()
+        .limit(crate::file_manager::MAX_FILE_SIZE * 2)
+        .read_to_vec()?)
+}
+
 // 完整下载单个文件（CDP -> Steam API -> 本地复制）
 pub fn download_file_full(
     file: &CloudFile,
@@ -193,6 +208,9 @@ pub fn download_file_full(
         std::fs::create_dir_all(parent)?;
     }
 
+    // 其他办法也不行时，把网络失败的原因告诉用户
+    let mut network_error = None;
+
     // 使用 CDP URL 下载
     if file.root_description.starts_with("CDP:") {
         let content = &file.root_description[4..];
@@ -201,16 +219,14 @@ pub fn download_file_full(
         if !url.is_empty() {
             tracing::debug!("CDP 下载: {} -> {}", file.name, target_path.display());
 
-            match ureq::get(url).call() {
-                Ok(resp) => {
-                    let mut data = Vec::new();
-                    std::io::Read::read_to_end(&mut resp.into_body().into_reader(), &mut data)
-                        .map_err(|e| anyhow!("读取响应失败: {}", e))?;
+            match fetch(url) {
+                Ok(data) => {
                     std::fs::write(target_path, &data)?;
                     return Ok(());
                 }
                 Err(e) => {
-                    tracing::warn!("CDP 下载失败，尝试其他方式: {}", e);
+                    tracing::warn!("CDP 下载失败，尝试其他方式: {e:#}");
+                    network_error = Some(e);
                 }
             }
         }
@@ -251,19 +267,11 @@ pub fn download_file_full(
                 }
             }
         }
-
-        // 直接匹配文件名
-        for (_desc, base_path) in local_save_paths {
-            let local_file_path = base_path.join(&file.name);
-            if local_file_path.exists() {
-                tracing::debug!("从本地复制: {} -> {:?}", file.name, local_file_path);
-                let data = std::fs::read(&local_file_path)?;
-                std::fs::write(target_path, &data)?;
-                return Ok(());
-            }
-        }
     }
 
+    if let Some(e) = network_error {
+        return Err(e.context(say!("从 Steam 下载失败", "The download from Steam failed")));
+    }
     Err(anyhow!("文件既不在云端也无法从本地找到"))
 }
 
