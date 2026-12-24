@@ -42,6 +42,27 @@ jobs:
                   path: |
                       target/release/scfm
                       target/release/scfm.exe
+    interop:
+        name: Real rclone and Ludusavi
+        runs-on: ubuntu-24.04
+        env:
+            LUDUSAVI: https://github.com/mtkennerly/ludusavi/releases/download/v0.31.0/ludusavi-v0.31.0-linux.tar.gz
+            LUDUSAVI_SHA256: 7322ff45d41eae7ae064a80d8c9ecccc5b8fb6fc090a603a66369cd4b054068d
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@1.99.1
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: engine
+            - name: Install rclone and Ludusavi
+              run: |
+                  sudo apt-get update && sudo apt-get install -y rclone
+                  curl -fsSL -o "$RUNNER_TEMP/ludusavi.tar.gz" "$LUDUSAVI"
+                  echo "$LUDUSAVI_SHA256  $RUNNER_TEMP/ludusavi.tar.gz" | sha256sum -c -
+                  mkdir "$RUNNER_TEMP/bin" && tar -xzf "$RUNNER_TEMP/ludusavi.tar.gz" -C "$RUNNER_TEMP/bin"
+                  echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+            - name: Test
+              run: cargo test -p steam-cloud-cli --locked -- --ignored
     app:
         name: App on ${{ matrix.os }}
         runs-on: ${{ matrix.os }}
