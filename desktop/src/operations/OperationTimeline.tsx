@@ -30,7 +30,7 @@ export function OperationTimeline(props: { operation: Operation }) {
     <View>
       {props.operation.steps.map((step, index) => (
         <StepRow
-          kind={props.operation.kind}
+          skippedText={t(props.operation.state === "done" ? "step.notNeeded" : "step.notDone")}
           step={step}
           last={index === props.operation.steps.length - 1}
         />
@@ -39,13 +39,15 @@ export function OperationTimeline(props: { operation: Operation }) {
   );
 }
 
-function StepRow(props: { kind: Operation["kind"]; step: Step; last: boolean }) {
+function StepRow(props: { step: Step; skippedText: string; last: boolean }) {
   const open = signal(false);
   const hasDetails = () => props.step.calls.length > 0 || props.step.facts.length > 0;
   const elapsed = () =>
     props.step.startedAt != null && props.step.finishedAt != null
       ? formatDuration(props.step.finishedAt - props.step.startedAt)
-      : "";
+      : props.step.state === "skipped"
+        ? props.skippedText
+        : "";
   return (
     <View class="flex-row gap-3">
       <View class="items-center">
@@ -71,7 +73,7 @@ function StepRow(props: { kind: Operation["kind"]; step: Step; last: boolean }) 
             {props.step.total > 0 ? (
               <Text class="text-xs text-muted-foreground">{`${props.step.done} / ${props.step.total}`}</Text>
             ) : null}
-            <Text class="w-16 text-right font-mono text-xs text-muted-foreground">{elapsed()}</Text>
+            <Text class="min-w-16 text-right font-mono text-xs text-muted-foreground">{elapsed()}</Text>
           </View>
           {props.step.state === "running" && props.step.total > 0 ? (
             <Progress

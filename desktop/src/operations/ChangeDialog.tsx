@@ -8,7 +8,7 @@ import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName } from "../ui/Icon";
 import { Button, Checkbox, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatSize, formatTime } from "../ui/format";
+import { formatExactTime, formatSize } from "../ui/format";
 import { FailedFiles, OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline } from "./OperationTimeline";
 import { cloudFolder, compare, planRestore, planSelection, planUpload, requestsOf, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
@@ -51,7 +51,7 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
       <View class="gap-1 px-5 pt-5">
         <View class="flex-row items-center gap-2">
           <Text role="header" class="flex-1 text-base font-semibold text-foreground">{t(`change.${props.request.kind}.name`)}</Text>
-          {props.request.kind === "download" ? null : <ExperimentTag />}
+          {props.request.kind === "download" || !preferences().cloudChanges ? null : <ExperimentTag />}
         </View>
         <Text class="text-sm text-muted-foreground">{`${gameTitle(props.game)} · App ${props.game.appId}`}</Text>
       </View>
@@ -222,7 +222,7 @@ function RestorePreview(props: PreviewProps & { game: Game; snapshot: Snapshot }
           list={
             <View class="gap-0.5 p-1.5">
               <View class="flex-row items-center gap-2 px-1.5 pb-1">
-                <Text class="flex-1 text-xs text-muted-foreground">{t("change.restore.from", { time: formatTime(props.snapshot.createdAt) })}</Text>
+                <Text class="flex-1 text-xs text-muted-foreground">{t("change.restore.from", { time: formatExactTime(props.snapshot.createdAt) })}</Text>
                 <Text class="w-20 text-xs text-muted-foreground">{t("side.cloud")}</Text>
                 <Text class="w-20 text-xs text-muted-foreground">{t("side.local")}</Text>
               </View>
@@ -232,7 +232,7 @@ function RestorePreview(props: PreviewProps & { game: Game; snapshot: Snapshot }
                   <Text class="flex-1 select-text truncate font-mono text-xs text-foreground">
                     {file.wasLocal ? t("change.restore.localVersion", { name: file.cloudName }) : file.cloudName}
                   </Text>
-                  <RelationText relation={compare(file, cloudVersion(file))} />
+                  <RelationText relation={now()!.live ? compare(file, cloudVersion(file)) : "unread"} />
                   <RelationText relation={compare(file, localVersion(file))} />
                 </View>
               ))}
@@ -289,6 +289,7 @@ const relationTones: Record<Relation, string> = {
   unknown: "text-muted-foreground",
   differs: "text-local",
   missing: "text-cloud",
+  unread: "text-muted-foreground",
 };
 
 function RelationText(props: { relation: Relation }) {

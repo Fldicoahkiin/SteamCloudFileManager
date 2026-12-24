@@ -8,7 +8,7 @@ import { DisclosureRow } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatSize, formatTime } from "../ui/format";
+import { formatExactTime, formatSize } from "../ui/format";
 
 export function SnapshotList(props: { game: Game }) {
   const source = computed(() => {
@@ -108,7 +108,7 @@ function SnapshotRow(props: { game: Game; snapshot: Snapshot; earlier: Snapshot 
         <DisclosureRow open={open()} onChange={(next) => open.set(next)} class="gap-3 px-3 py-2">
           <Icon name="archive" tone="muted-foreground" />
           <View class="flex-1 gap-0.5">
-            <Text class="text-sm text-foreground">{formatTime(props.snapshot.createdAt)}</Text>
+            <Text class="text-sm text-foreground">{formatExactTime(props.snapshot.createdAt)}</Text>
             <Text class="text-xs text-muted-foreground">
               {[
                 t(`backupReason.${props.snapshot.reason}`),

@@ -17,6 +17,11 @@ export function formatTime(milliseconds: number | null | undefined): string {
   return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** With seconds, to tell apart things made in the same minute. */
+export function formatExactTime(milliseconds: number): string {
+  return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "medium" });
+}
+
 /** The time of day to the millisecond, as logs show it. */
 export function formatClock(milliseconds: number): string {
   const time = new Date(milliseconds);

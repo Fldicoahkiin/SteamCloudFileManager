@@ -97,7 +97,8 @@ export function planUpload(files: LocalFile[], folder: string, existing: CloudFi
   });
 }
 
-export type Relation = "same" | "differs" | "missing" | "unknown";
+/** `unknown`: the same size, with nothing to compare the content by. `unread`: that side could not be looked at. */
+export type Relation = "same" | "differs" | "missing" | "unknown" | "unread";
 
 /** How a version compares with the one kept in a backup. */
 export function compare(kept: SnapshotFile, now: Version | null | undefined): Relation {

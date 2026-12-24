@@ -1056,6 +1056,15 @@ fileMoment.fetchBackups:
 change.restore.notSaves:
   en: "Some files are not saves of this game and are left out."
   zh: "有的文件不是这个游戏的存档，不会恢复。"
+relation.unread:
+  en: "Unknown"
+  zh: "未知"
+step.notNeeded:
+  en: "Not needed"
+  zh: "不需要"
+step.notDone:
+  en: "Not done"
+  zh: "没有执行"
 fileMoment.cloudDelete:
   en: "Deleted from the cloud with this app"
   zh: "用本程序从云端删除"
