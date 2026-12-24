@@ -129,6 +129,51 @@ jobs:
               run: nsh --verbose test App.test.tsx < /dev/null
             - name: Package
               run: nsh package ${{ matrix.package }} .
+            - name: Start the installed app on Linux
+              if: runner.os == 'Linux'
+              run: |
+                  sudo apt-get install -y xvfb imagemagick "$PWD"/.nsh/out/*.deb
+                  export HOME=$(mktemp -d)
+                  python3 ../packaging/ci/sample_steam.py "$HOME/.local/share/Steam"
+                  mkdir -p shots
+                  shoot() {
+                    xvfb-run -a -s "-screen 0 1280x800x24" bash -c "
+                      GSK_RENDERER=cairo com.flacier.steamcloudfilemanager > '$PWD/shots/$1.log' 2>&1 &
+                      sleep 12; kill -0 \$! && import -window root '$PWD/shots/$1.png'; kill \$!" || cat "shots/$1.log"
+                  }
+                  shoot first-launch
+                  mkdir -p "$HOME/.config/SteamCloudFileManager"
+                  printf '[ui]\nwelcomed = true\n' > "$HOME/.config/SteamCloudFileManager/config.toml"
+                  shoot games
+                  test -s shots/games.png
+            - name: Start the app on Windows
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  $steam = "$env:RUNNER_TEMP\Steam"
+                  python ../packaging/ci/sample_steam.py $steam
+                  $env:STEAM_PATH = $steam
+                  $exe = Get-ChildItem .nsh/out -Recurse -Filter *.exe | Select-Object -First 1
+                  New-Item shots -ItemType Directory | Out-Null
+                  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+                  function Shoot($name) {
+                      $app = Start-Process $exe.FullName -PassThru
+                      Start-Sleep 12
+                      if ($app.HasExited) { throw "the app ended with code $($app.ExitCode)" }
+                      $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+                      $image = New-Object Drawing.Bitmap $area.Width, $area.Height
+                      [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+                      $image.Save("$PWD\shots\$name.png")
+                      Stop-Process $app
+                  }
+                  Shoot first-launch
+                  Set-Content "$($exe.DirectoryName)\config.toml" "[ui]`nwelcomed = true"
+                  Shoot games
+            - uses: actions/upload-artifact@v7
+              if: ${{ !cancelled() && runner.os != 'macOS' }}
+              with:
+                  name: screens-${{ runner.os }}
+                  path: desktop/shots
             - uses: actions/upload-artifact@v7
               with:
                   name: app-${{ runner.os }}
