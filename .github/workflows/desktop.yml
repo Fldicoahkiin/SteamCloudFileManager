@@ -138,7 +138,7 @@ jobs:
                   mkdir -p shots
                   shoot() {
                     xvfb-run -a -s "-screen 0 1280x800x24" bash -c "
-                      GSK_RENDERER=cairo com.flacier.steamcloudfilemanager > '$PWD/shots/$1.log' 2>&1 &
+                      GSK_RENDERER=cairo SteamCloudFileManager > '$PWD/shots/$1.log' 2>&1 &
                       sleep 12; kill -0 \$! && import -window root '$PWD/shots/$1.png'; kill \$!" || cat "shots/$1.log"
                   }
                   shoot first-launch
