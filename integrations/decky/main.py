@@ -31,7 +31,7 @@ class Plugin:
 
     async def restore(self, app_id: int, name: str) -> str | None:
         """Puts a backup back on this device; returns why it did not succeed."""
-        result = await self._run("restore", str(app_id), name, "--yes")
+        result = await self._run("restore", "--yes", "--", str(app_id), name)
         # Without a state there was nothing to change.
         return scfm.problem(result) if "state" in result else None
 

@@ -13,6 +13,10 @@ InModuleScope SteamCloudSaves {
             $operation = ConvertFrom-ScfmOutput '{"state":"partial","steps":[{"error":null},{"error":"offline"}]}'
             Get-ScfmProblem $operation | Should -Be 'offline'
         }
+        It 'keeps a name with quotes and spaces as one argument' {
+            ConvertTo-Argument 'a" --to cloud' | Should -Be '"a\" --to cloud"'
+            ConvertTo-Argument 'ends with \' | Should -Be '"ends with \\"'
+        }
         It 'knows the games of the Steam library only' {
             $steam = [PSCustomObject]@{ PluginId = [Guid]'CB91DFC9-B977-43BF-8E70-55F46E410FAB'; GameId = '480' }
             $other = [PSCustomObject]@{ PluginId = [Guid]::NewGuid(); GameId = '480' }

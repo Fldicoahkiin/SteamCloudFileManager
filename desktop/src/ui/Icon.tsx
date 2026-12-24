@@ -79,7 +79,7 @@ export function Icon(props: { name: IconName; tone?: Tone; size?: number; spin?:
   return (
     <Image
       src={icons[props.name]}
-      class={props.spin ? "animate-spin" : ""}
+      class={props.spin ? "animate-spin motion-reduce:animate-none" : ""}
       style={{ width: props.size ?? 16, height: props.size ?? 16, tintColor: token(props.tone ?? "foreground") }}
     />
   );

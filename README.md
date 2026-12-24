@@ -54,13 +54,29 @@ A cloud save management utility built with Rust and the Steamworks SDK. By direc
 
 This tool works with Steam through interfaces that Valve does not document for players. Read this before you use it.
 
-- **Deletion is permanent.** Delete removes a file from Steam Cloud and also deletes the local copy. Forget removes it from Steam Cloud and keeps the local copy. Neither can be undone. Use Backup before you delete.
+- **Deletion in the cloud is permanent.** Delete removes a file from Steam Cloud and moves the local copy to the recycle bin; the local content is saved as a backup first. A file that is only in the cloud has no local content to save, so back it up before you delete it. Forget removes a file from Steam Cloud and keeps the local copy.
 - **Steam debug mode.** The file list and download links come from Steam's own logged-in web pages, read through the `-cef-enable-debugging` launch option. The tool only reads these pages. Steam client or page changes can break this at any time.
 - **Steamworks API as the game.** To change cloud files, a worker process loads the Steamworks SDK with the game's App ID. While it is connected, Steam shows you as playing that game.
 - **UFS injection (experimental, off by default).** It modifies Steam's local `appinfo.vdf`. Steam overwrites the change when it receives new app info, and wrong rules can make Steam sync the wrong folder. It must be enabled in Settings → Advanced, after a risk notice. `appinfo.vdf` is backed up before every injection.
 - **Account switching** writes Steam's login settings: `loginusers.vdf`, plus `registry.vdf` on macOS/Linux or the `AutoLoginUser` registry value on Windows.
 - **Terms of Service.** The [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) forbids modifying Steam software (section 2.G) and tampering with the execution of Steam or using unauthorized third-party software to interact with its processes (section 4.B). Valve may restrict or terminate accounts without notice (sections 4.D and 9.C). UFS injection is closest to these clauses. We know of no public case of an account penalized for tools like this one, but there is no guarantee. Use at your own risk; the software comes with no warranty (see [License](#license)).
 - **What it does not do.** No DLL injection, no hooking of the Steam client, no emulation of Steam's network protocols, and no support for games you do not own.
+
+## Command Line and Plugins
+
+`scfm` does the same work in a terminal and in scripts. It is a separate download on the [releases page](https://github.com/Fldicoahkiin/SteamCloudFileManager/releases); every command takes `--json`.
+
+```bash
+scfm status                 # games with cloud saves
+scfm status 504230          # the files of one game, on both sides
+scfm snapshot 504230        # back up a game; --all for every game
+scfm restore 504230         # what the latest backup would change; --yes to do it
+```
+
+- **Decky** (Steam Deck): back up a game around every session and restore an earlier save from the quick access menu. Install `decky-steam-cloud-saves-*.zip` from the releases page in Decky's developer settings. Not yet tested on a Deck.
+- **Playnite**: the same, from a game's menu. Open `SteamCloudSaves-*.pext` from the releases page. Not yet tested in Playnite.
+
+Backups are plain files; [BACKUP_FORMAT.md](BACKUP_FORMAT.md) describes them.
 
 ## Platform Compatibility
 
@@ -72,6 +88,23 @@ Build artifacts include standard installers and portable versions (Generic Binar
 ## Installation
 
 ### Windows
+
+**Setup:** download [![Setup-x64](https://img.shields.io/badge/Setup-x64-0078D6.svg?logo=windows)](https://github.com/Fldicoahkiin/SteamCloudFileManager/releases) and run it, or let PowerShell do both:
+
+```powershell
+irm https://raw.githubusercontent.com/Fldicoahkiin/SteamCloudFileManager/master/install.ps1 | iex
+```
+
+It installs for your user only and needs no administrator. The setup is not signed, so Windows may ask before it runs: choose "More info", then "Run anyway".
+
+**Scoop:**
+
+```powershell
+scoop bucket add steam-cloud-file-manager https://github.com/Fldicoahkiin/SteamCloudFileManager
+scoop install steam-cloud-file-manager
+```
+
+**Portable:**
 
 1. Download [![Portable-x64](https://img.shields.io/badge/Portable-x64-0078D6.svg?logo=windows)](https://github.com/Fldicoahkiin/SteamCloudFileManager/releases)
 2. Extract to any location
@@ -114,6 +147,14 @@ brew install steam-cloud-file-manager
    ```bash
    xattr -c "/Applications/Steam Cloud File Manager.app"
    ```
+
+### macOS and Linux with one command
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Fldicoahkiin/SteamCloudFileManager/master/install.sh | sh
+```
+
+Installs into your home folder without root and checks the download against the release's `SHA256SUMS.txt`. Add `-s -- --uninstall` after `sh` to remove it.
 
 ### Arch Linux (AUR)
 

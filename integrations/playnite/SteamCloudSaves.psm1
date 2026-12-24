@@ -35,6 +35,14 @@ function Invoke-Scfm {
     return $answer
 }
 
+# One argument of a Windows command line. PowerShell 5.1 has no ProcessStartInfo.ArgumentList.
+function ConvertTo-Argument {
+    param([string]$Text)
+    # Backslashes count double only before a quote, the closing one included.
+    $escaped = $Text -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
+}
+
 function ConvertFrom-ScfmOutput {
     param([string]$Text)
     if (-not $Text) { throw 'scfm gave no answer.' }
@@ -130,7 +138,7 @@ function Restore-FromMenu {
         $text = "Go back to $($picked.Name)?`nThe saves on this computer are backed up first, then replaced. Quit the game before you continue."
         $answer = $PlayniteApi.Dialogs.ShowMessage($text, $game.Name, [System.Windows.MessageBoxButton]::YesNo)
         if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
-        $result = Invoke-Scfm "restore $id $($picked.Description) --yes"
+        $result = Invoke-Scfm "restore --yes -- $id $(ConvertTo-Argument $picked.Description)"
         $problem = if ($result.state) { Get-ScfmProblem $result } else { $null }
         if ($problem) { throw $problem }
         $PlayniteApi.Dialogs.ShowMessage('The saves are restored.', $game.Name) | Out-Null

@@ -54,13 +54,29 @@
 
 本工具通过 Valve 没有向玩家公开文档的接口与 Steam 交互，使用前请先阅读以下内容。
 
-- **删除不可撤销。** 「删除」会从 Steam 云移除文件，同时删除本地副本；「移出云端」只从 Steam 云移除，保留本地副本。两者都无法撤销，删除前请先用「备份」。
+- **云端删除不可撤销。** 「删除」会从 Steam 云移除文件，并把本地副本移到回收站；动手前会先把本地内容存成一个备份。只在云端的文件没有本地内容可存，删除前请先用「备份」。「移出云端」只从 Steam 云移除，保留本地副本。
 - **Steam 调试模式。** 文件列表和下载链接来自 Steam 自己已登录的网页，通过 `-cef-enable-debugging` 启动参数读取。工具只读取这些页面，不做修改。Steam 客户端或网页结构变化可能随时导致这项功能失效。
 - **以游戏身份调用 Steamworks API。** 修改云文件时，Worker 进程会用该游戏的 App ID 加载 Steamworks SDK。连接期间，Steam 会显示你正在玩这个游戏。
 - **UFS 注入（实验功能，默认关闭）。** 它会修改 Steam 的本地文件 `appinfo.vdf`。Steam 取到新的游戏信息时会覆盖修改；规则写错时，Steam 可能同步错误的目录。需要在 设置 → 高级 中阅读风险提示后才能开启。每次注入前都会备份 `appinfo.vdf`。
 - **账号切换** 会写入 Steam 的登录设置：`loginusers.vdf`，以及 macOS/Linux 上的 `registry.vdf` 或 Windows 注册表中的 `AutoLoginUser`。
 - **服务条款。** [《Steam 订户协议》](https://store.steampowered.com/subscriber_agreement/)禁止修改 Steam 软件（第 2.G 条），也禁止篡改 Steam 的运行或使用未经授权的第三方软件与其进程交互（第 4.B 条）。Valve 有权不经通知限制或注销账号（第 4.D 条、第 9.C 条）。UFS 注入最接近这些条款。目前没有查到因同类工具受处罚的公开案例，但不能保证。使用风险自负，本软件不提供任何担保（见[许可证](#许可证)）。
 - **本工具不做的事。** 不注入 DLL，不 hook Steam 客户端，不模拟 Steam 的网络协议，不支持你未拥有的游戏。
+
+## 命令行和插件
+
+`scfm` 在终端和脚本里做同样的事，在[发布页面](https://github.com/Fldicoahkiin/SteamCloudFileManager/releases)单独下载，每条命令都支持 `--json`。
+
+```bash
+scfm status                 # 有云存档的游戏
+scfm status 504230          # 一个游戏的文件，云端和本地两侧
+scfm snapshot 504230        # 备份一个游戏；--all 备份全部
+scfm restore 504230         # 最近的备份会改动什么；加 --yes 才执行
+```
+
+- **Decky**（Steam Deck）：每次玩之前和之后自动备份，在快捷菜单里恢复较早的存档。在 Decky 的开发者设置里安装发布页面的 `decky-steam-cloud-saves-*.zip`。还没有在 Deck 上测试过。
+- **Playnite**：同样的功能，在游戏的菜单里。打开发布页面的 `SteamCloudSaves-*.pext` 安装。还没有在 Playnite 里测试过。
+
+备份就是普通文件，格式说明见 [BACKUP_FORMAT.md](BACKUP_FORMAT.md)。
 
 ## 平台兼容性
 
@@ -72,6 +88,23 @@
 ## 安装
 
 ### Windows
+
+**安装包**：下载 [![Setup-x64](https://img.shields.io/badge/Setup-x64-0078D6.svg?logo=windows)](https://github.com/Fldicoahkiin/SteamCloudFileManager/releases) 并运行，或用 PowerShell 一步完成：
+
+```powershell
+irm https://raw.githubusercontent.com/Fldicoahkiin/SteamCloudFileManager/master/install.ps1 | iex
+```
+
+只为当前用户安装，不需要管理员权限。安装包没有签名，Windows 可能会拦一下：点「更多信息」，再点「仍要运行」。
+
+**Scoop**：
+
+```powershell
+scoop bucket add steam-cloud-file-manager https://github.com/Fldicoahkiin/SteamCloudFileManager
+scoop install steam-cloud-file-manager
+```
+
+**免安装版**：
 
 1. 下载 [![Portable-x64](https://img.shields.io/badge/Portable-x64-0078D6.svg?logo=windows)](https://github.com/Fldicoahkiin/SteamCloudFileManager/releases)
 2. 解压到任意位置
@@ -114,6 +147,14 @@ brew install steam-cloud-file-manager
    ```bash
    xattr -c "/Applications/Steam Cloud File Manager.app"
    ```
+
+### 一条命令安装（macOS 和 Linux）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Fldicoahkiin/SteamCloudFileManager/master/install.sh | sh
+```
+
+装在用户目录里，不需要 root，会按发布里的 `SHA256SUMS.txt` 核对下载的文件。在 `sh` 后面加 `-s -- --uninstall` 可以卸载。
 
 ### Arch Linux (AUR)
 
