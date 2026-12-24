@@ -146,13 +146,14 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
 /// 一个云文件在这台电脑上的位置，不管现在有没有。
 pub fn local_path(steam: &VdfParser, app_id: u32, cloud_name: &str) -> Option<PathBuf> {
     let (root, name) = split_cloud_name(cloud_name);
-    // 没有这些规则会算出另一个文件夹
-    crate::path_resolver::ensure_root_overrides(app_id, || {
-        steam
-            .get_ufs_config(app_id)
-            .map(|ufs| ufs.rootoverrides)
-            .unwrap_or_default()
-    });
+    // 不知道有没有替换规则时不猜位置，否则会读写另一个文件夹；Root 0 没有这种规则
+    if root != 0 {
+        crate::path_resolver::ensure_root_overrides(app_id, || {
+            Ok(steam.get_ufs_config(app_id)?.rootoverrides)
+        })
+        .inspect_err(|e| tracing::warn!("读不到 App {app_id} 的路径规则: {e:#}"))
+        .ok()?;
+    }
     resolve_cloud_file_path(
         root,
         name,

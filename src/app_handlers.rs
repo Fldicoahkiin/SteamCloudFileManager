@@ -985,6 +985,13 @@ fn back_up_before_delete(
         &file_list.selected_files,
         &file_list.local_save_paths,
         &Snapshots::new(crate::backup::get_backup_root_dir()?),
-        &|file| crate::downloader::cloud_content(file, &file_list.local_save_paths, steam_manager),
+        &|file| {
+            crate::downloader::cloud_content(
+                file,
+                app_id,
+                &file_list.local_save_paths,
+                steam_manager,
+            )
+        },
     )
 }

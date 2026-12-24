@@ -138,7 +138,7 @@ jobs:
               if: runner.os == 'Windows'
               shell: pwsh
               run: |
-                  $exe = Get-ChildItem .nsh/out -Recurse -Filter *.exe | Select-Object -First 1
+                  $exe = Get-ChildItem .nsh/out -Recurse -Filter *.exe | Where-Object Name -notlike "*-setup.exe" | Select-Object -First 1
                   ../packaging/ci/screens.ps1 $exe.FullName shots
             - uses: actions/upload-artifact@v7
               if: ${{ !cancelled() && runner.os != 'macOS' }}

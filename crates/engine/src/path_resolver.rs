@@ -49,11 +49,15 @@ pub fn set_root_overrides_cache(app_id: u32, overrides: Vec<RootOverrideConfig>)
     }
 }
 
-// 还没有读过这个 app 的规则时，用 `read` 读进来
-pub(crate) fn ensure_root_overrides(app_id: u32, read: impl FnOnce() -> Vec<RootOverrideConfig>) {
+// 还没有读过这个 app 的规则时，用 `read` 读进来；读失败不留下空规则
+pub(crate) fn ensure_root_overrides(
+    app_id: u32,
+    read: impl FnOnce() -> Result<Vec<RootOverrideConfig>>,
+) -> Result<()> {
     if get_root_overrides_cache(app_id).is_none() {
-        set_root_overrides_cache(app_id, read());
+        set_root_overrides_cache(app_id, read()?);
     }
+    Ok(())
 }
 
 // 获取某个 app 的 rootoverrides 缓存

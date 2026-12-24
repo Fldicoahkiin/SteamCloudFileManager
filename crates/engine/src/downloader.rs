@@ -194,11 +194,15 @@ fn fetch(url: &str) -> Result<Vec<u8>> {
         .read_to_vec()?)
 }
 
-/// 云端现在的内容。有下载地址时必须从那里取到，不拿可能过时的本地副本代替。
+/// 云端现在的内容，拿不准就返回错误。
+///
+/// 有下载地址时只从那里取。没有时向 Steam 读；自动云同步的文件读不到，
+/// 这时本地副本和 Steam 上次同步的记录完全一致，才当作云端的内容。
 pub fn cloud_content(
     file: &CloudFile,
+    app_id: u32,
     local_save_paths: &[(String, PathBuf)],
-    steam_manager: &Arc<std::sync::Mutex<crate::steam_worker::SteamWorkerManager>>,
+    steam_manager: &std::sync::Mutex<crate::steam_worker::SteamWorkerManager>,
 ) -> Result<Vec<u8>> {
     let url = file
         .root_description
@@ -208,14 +212,35 @@ pub fn cloud_content(
     if let Some(url) = url {
         return fetch(url);
     }
-    let folder = std::env::temp_dir().join(format!("scfm-{}", uuid::Uuid::new_v4().simple()));
-    let target = folder.join("content");
-    let content = download_file_full(file, &target, local_save_paths, Some(steam_manager))
-        .and_then(|()| Ok(std::fs::read(&target)?));
-    if let Err(e) = std::fs::remove_dir_all(&folder) {
-        tracing::warn!("无法清理临时文件 {}: {e}", folder.display());
-    }
-    content
+    let read = steam_manager
+        .lock()
+        .map_err(|_| anyhow!("worker lock"))
+        .and_then(|mut manager| manager.read_file(&file.name));
+    read.or_else(|e| synced_copy(file, app_id, local_save_paths).ok_or(e))
+}
+
+fn synced_copy(
+    file: &CloudFile,
+    app_id: u32,
+    local_save_paths: &[(String, PathBuf)],
+) -> Option<Vec<u8>> {
+    use sha1::{Digest, Sha1};
+    let steam = crate::vdf_parser::VdfParser::new().ok()?;
+    let path = crate::conflict::local_copy(file, app_id, Some(&steam), local_save_paths)?;
+    let data = std::fs::read(path).ok()?;
+    let sha1 = crate::cloud_service::hex(&Sha1::digest(&data));
+    let recorded = steam
+        .parse_remotecache(app_id)
+        .ok()?
+        .into_iter()
+        .any(|record| {
+            record.root == file.root
+                && record.filename == file.name
+                && record.has_cloud_copy()
+                && !record.is_changed_locally()
+                && record.sha.eq_ignore_ascii_case(&sha1)
+        });
+    recorded.then_some(data)
 }
 
 // 完整下载单个文件（CDP -> Steam API -> 本地复制）
