@@ -168,7 +168,7 @@ function Files(props: { game: Game }) {
           </ResizablePanel>
           <ResizablePanel fixed size={320} minSize={260} maxSize={480} visible={inspected() !== null}>
             {inspected() ? (
-              <Inspector game={props.game} file={inspected()!} onClose={() => inspectedName.set(null)} />
+              <Inspector game={props.game} file={inspected()!} live={current()!.live} onClose={() => inspectedName.set(null)} />
             ) : null}
           </ResizablePanel>
         </ResizablePanelGroup>

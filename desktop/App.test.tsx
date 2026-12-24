@@ -221,6 +221,7 @@ test("a backup is restored to both sides as they were seen", async () => {
         cloud: "upload",
         local: "write",
         source: "/backups/480/1/files/Default/a.sav",
+        sourceSha1: "old",
         sourceTime: null,
       },
     ],

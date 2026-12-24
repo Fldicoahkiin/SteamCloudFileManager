@@ -185,13 +185,13 @@ impl FileService {
                         }
 
                         tracing::debug!(
-                            "合并 CDP 文件: {} | Root={} | 本地存在={} | VDF: {} | CDP: {} | URL: {}",
+                            "合并 CDP 文件: {} | Root={} | 本地存在={} | VDF: {} | CDP: {} | 有下载地址={}",
                             f.name,
                             f.root,
                             f.exists,
                             vdf_root_desc,
                             cdp_folder,
-                            url
+                            !url.is_empty()
                         );
                     } else {
                         tracing::debug!(

@@ -73,8 +73,13 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
     for record in records {
         let cloud = (live.is_none() && record.has_cloud_copy()).then(|| FileVersion {
             size: record.size,
-            time: Some(record.timestamp).filter(|time| *time > 0),
-            sha1: known_sha(&record.sha),
+            time: Some(if record.is_changed_locally() {
+                record.remote_time
+            } else {
+                record.timestamp
+            })
+            .filter(|time| *time > 0),
+            sha1: known_sha(&record.sha).filter(|_| !record.is_changed_locally()),
         });
         let cloud_name = cloud_name(record.root, &record.filename);
         files.insert(

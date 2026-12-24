@@ -87,6 +87,10 @@ export async function backUpAccount() {
   followedOperation.set(await Operations.backupAccount(all));
 }
 
+export async function copyBackups(fetch: boolean) {
+  followedOperation.set(await Operations.copyBackups(fetch));
+}
+
 /** Copies files into a folder the user picks, under the game's name. */
 export async function saveCopies(game: Game, names: string[] = []) {
   const folder = await Dialogs.pickFolder(t("action.saveCopies"));
@@ -152,12 +156,18 @@ async function followOperations() {
       operations.set(list.operations);
       const ended = list.operations.filter((operation) => before.includes(operation.id) && operation.state !== "running");
       if (ended.length > 0) void loadGames();
+      if (preferences().remote && ended.some((operation) => madeBackup(operation))) void Operations.copyBackups(false);
       for (const operation of ended) notify(operation);
     } catch (error) {
       console.warn("Operations:", error);
       await wait(4000);
     }
   }
+}
+
+// Only a new backup is worth sending; copying backups itself is not one.
+function madeBackup(operation: Operation): boolean {
+  return operation.output != null && operation.kind !== "export";
 }
 
 function notify(operation: Operation) {

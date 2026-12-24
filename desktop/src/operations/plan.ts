@@ -24,6 +24,7 @@ function base(file: CloudFile): PlannedChange {
     cloud: null,
     local: null,
     source: null,
+    sourceSha1: null,
     sourceTime: null,
   };
 }
@@ -89,6 +90,7 @@ export function planUpload(files: LocalFile[], folder: string, existing: CloudFi
         cloud: "upload",
         local: null,
         source: file.path,
+        sourceSha1: null,
         sourceTime: file.time ?? null,
       },
     };
@@ -124,6 +126,7 @@ export function planRestore(files: SnapshotFile[], target: Target, cloud: CloudF
           cloud: toCloud ? ("upload" as const) : null,
           local: toLocal ? ("write" as const) : null,
           source: file.path,
+          sourceSha1: file.sha1 ?? null,
           sourceTime: null,
         },
       },

@@ -17,6 +17,7 @@ pub mod game_files;
 pub mod game_scanner;
 pub mod language;
 pub mod logger;
+pub mod ludusavi;
 pub mod operations;
 pub mod path_resolver;
 pub mod remote_storage;

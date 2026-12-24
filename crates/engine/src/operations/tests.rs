@@ -4,7 +4,7 @@ use crate::cloud_service::{
     BeginBatchRequest, BeginUploadRequest, CommitUploadRequest, CompleteBatchRequest,
     DeleteRequest, RESULT_FAIL, RemoteFile,
 };
-use crate::game_files::{FileStatus, FileVersion, GameFile};
+use crate::game_files::{FileStatus, FileVersion, GameFile, SyncRecord};
 use crate::snapshot::{Side, SnapshotReason};
 
 // 一台装着 Steam 的电脑：云端是 `steam`，本地文件在 `saves/` 里
@@ -47,9 +47,13 @@ impl Computer {
         self.steam.steam().files.borrow().get(name).cloned()
     }
 
+    // 没有 `live` 时是 Steam 的记录：本地有的已同步，其余只有记录
     fn files(&self, live: Option<&[RemoteFile]>) -> Vec<GameFile> {
-        live.unwrap_or_default()
-            .iter()
+        let Some(live) = live else {
+            let names = self.steam.steam().files.borrow();
+            return names.keys().map(|name| self.recorded(name)).collect();
+        };
+        live.iter()
             .map(|remote| GameFile {
                 cloud_name: remote.filename.clone(),
                 root: 0,
@@ -65,6 +69,32 @@ impl Computer {
                 status: FileStatus::CloudOnly,
             })
             .collect()
+    }
+
+    fn recorded(&self, name: &str) -> GameFile {
+        let path = self.local(name);
+        let local = LocalSeen::at(&path).map(|seen| FileVersion {
+            size: seen.size,
+            time: seen.time,
+            sha1: None,
+        });
+        GameFile {
+            cloud_name: name.to_string(),
+            root: 0,
+            name: name.to_string(),
+            cloud: local.clone(),
+            status: if local.is_some() {
+                FileStatus::Synced
+            } else {
+                FileStatus::RecordOnly
+            },
+            local,
+            local_path: Some(path),
+            record: Some(SyncRecord {
+                sync_state: 2,
+                persist_state: 0,
+            }),
+        }
     }
 
     fn perform(&self, kind: OperationKind, task: Task) -> Operation {
@@ -490,7 +520,10 @@ fn an_operation_cut_off_by_an_exit_is_read_back_as_interrupted() {
         id: 7,
         name: "Steam".to_string(),
     };
-    let task = Task::Backup { files: Vec::new() };
+    let task = Task::Backup {
+        files: Vec::new(),
+        automatic: false,
+    };
     operations.run(
         OperationKind::Backup,
         app,
@@ -512,4 +545,42 @@ fn an_operation_cut_off_by_an_exit_is_read_back_as_interrupted() {
     assert_eq!(history[0].state, OperationState::Interrupted);
     assert_eq!(history[0].steps[0].state, StepState::Failed);
     assert_eq!(history[0].steps[1].state, StepState::Skipped);
+}
+
+#[test]
+fn an_automatic_backup_of_unchanged_files_is_not_kept() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    let backup = |automatic| Task::Backup {
+        files: Vec::new(),
+        automatic,
+    };
+    computer.perform(OperationKind::Backup, backup(false));
+
+    let unchanged = computer.perform(OperationKind::Backup, backup(true));
+    assert_eq!(unchanged.state, OperationState::Done);
+    assert_eq!(computer.snapshots().list(7).len(), 1);
+
+    let files = &computer.steam.steam().files;
+    files.borrow_mut().insert("a".to_string(), b"new".to_vec());
+    computer.perform(OperationKind::Backup, backup(true));
+    assert_eq!(computer.snapshots().list(7).len(), 2);
+}
+
+#[test]
+fn an_offline_backup_keeps_local_files_and_names_the_ones_it_could_not_get() {
+    let computer = Computer {
+        offline: true,
+        ..Computer::new(FakeSteam::with(&["a", "b"]))
+    };
+    computer.save("a", b"local");
+    let backup = Task::Backup {
+        files: Vec::new(),
+        automatic: false,
+    };
+
+    let operation = computer.perform(OperationKind::Backup, backup);
+
+    assert_eq!(operation.state, OperationState::Partial);
+    assert_eq!(operation.state_of("a"), FileState::Done);
+    assert_eq!(operation.state_of("b"), FileState::Failed);
 }

@@ -18,10 +18,15 @@ pub struct VdfFileEntry {
     pub size: u64,
     pub timestamp: i64,
     pub sha: String,
+    /// 云端版本的时间，Unix 秒；从没上传过时为 0。
+    pub remote_time: i64,
     pub sync_state: i32,
     // SteamDatabase ECloudStoragePersistState: 0=Persisted, 1=Forgotten, 2=Deleted
     pub persist_state: i32,
 }
+
+// 本地改过、还没上传；这时 size 和 sha 是本地的
+const CHANGED_LOCALLY: i32 = 3;
 
 impl VdfFileEntry {
     // 云端是否有这个文件。实测 syncstate=1 的条目带 size/sha/remotetime，
@@ -29,7 +34,17 @@ impl VdfFileEntry {
     // 判断偏向“有”：误判为已在云端最多跳过一次同步，误判为仅本地会诱导用户覆盖存档。
     // persiststate 非 0（已移出或已删除）时云端没有。
     pub fn has_cloud_copy(&self) -> bool {
+        if self.is_changed_locally() && self.remote_time == 0 {
+            return false;
+        }
         self.persist_state == 0 && (self.sync_state == 1 || self.sha.chars().any(|c| c != '0'))
+    }
+}
+
+impl VdfFileEntry {
+    /// 本地改过还没上传，记录里的大小和 SHA-1 说的是本地。
+    pub fn is_changed_locally(&self) -> bool {
+        self.sync_state == CHANGED_LOCALLY
     }
 }
 
@@ -233,9 +248,14 @@ impl VdfParser {
             )));
         }
 
-        let content = fs::read_to_string(&vdf_path)?;
+        Ok(Self::parse_records(&fs::read_to_string(&vdf_path)?))
+    }
+
+    // 最外层是 App ID，里面每个块是一个文件；文件名可以全是数字
+    fn parse_records(content: &str) -> Vec<VdfFileEntry> {
         let mut files = Vec::new();
 
+        let mut in_app = false;
         let mut pending_key: Option<String> = None;
         let mut in_entry = false;
         let mut current: Option<VdfFileEntry> = None;
@@ -243,14 +263,13 @@ impl VdfParser {
         for raw in content.lines() {
             let line = raw.trim();
 
+            if !in_app {
+                in_app = line == "{";
+                continue;
+            }
             if !in_entry {
                 if line.starts_with('"') && line.ends_with('"') {
-                    let key = line.trim_matches('"');
-                    if key.chars().all(|c| c.is_ascii_digit()) {
-                        pending_key = None;
-                    } else {
-                        pending_key = Some(key.to_string());
-                    }
+                    pending_key = Some(line.trim_matches('"').to_string());
                 } else if line == "{"
                     && let Some(name) = pending_key.take()
                 {
@@ -261,6 +280,7 @@ impl VdfParser {
                         size: 0,
                         timestamp: 0,
                         sha: String::new(),
+                        remote_time: 0,
                         sync_state: 0,
                         persist_state: 0,
                     });
@@ -289,11 +309,17 @@ impl VdfParser {
                     "localtime" => {
                         e.timestamp = val.parse::<i64>().unwrap_or(0);
                     }
-                    "remotetime" | "time" if e.timestamp == 0 => {
+                    "time" if e.timestamp == 0 => {
                         e.timestamp = val.parse::<i64>().unwrap_or(0);
                     }
                     "sha" => {
                         e.sha = val.to_string();
+                    }
+                    "remotetime" => {
+                        e.remote_time = val.parse().unwrap_or(0);
+                        if e.timestamp == 0 {
+                            e.timestamp = e.remote_time;
+                        }
                     }
                     "syncstate" => {
                         e.sync_state = val.parse().unwrap_or(0);
@@ -306,7 +332,7 @@ impl VdfParser {
             }
         }
 
-        Ok(files)
+        files
     }
 
     fn extract_key_value(line: &str) -> Option<(&str, &str)> {
@@ -842,6 +868,7 @@ mod tests {
             size: 0,
             timestamp: 0,
             sha: sha.to_string(),
+            remote_time: 0,
             sync_state,
             persist_state: 0,
         }
@@ -869,6 +896,24 @@ mod tests {
     #[test]
     fn entry_with_sha_counts_regardless_of_syncstate() {
         assert!(entry("da39a3ee5e6b4b0d3255bfef95601890afd80709", 2).has_cloud_copy());
+    }
+
+    #[test]
+    fn a_file_changed_locally_and_never_uploaded_has_no_cloud_copy() {
+        let mut e = entry("8d4b0c4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c", 3);
+        assert!(!e.has_cloud_copy());
+
+        e.remote_time = 5;
+        assert!(e.has_cloud_copy());
+    }
+
+    #[test]
+    fn a_file_named_with_digits_is_read() {
+        let records = VdfParser::parse_records(
+            "\"480\"\n{\n\t\"ChangeNumber\"\t\t\"15\"\n\t\"1\"\n\t{\n\t\t\"root\"\t\t\"0\"\n\t\t\"size\"\t\t\"39\"\n\t}\n}\n",
+        );
+        assert_eq!(records.len(), 1);
+        assert_eq!((records[0].filename.as_str(), records[0].size), ("1", 39));
     }
 
     #[test]

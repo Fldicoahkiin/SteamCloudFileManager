@@ -1,10 +1,10 @@
 import { Notifications, Scroll, Text, View, openUrl, resource, signal } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
-import { Dialog } from "nsh/base";
+import { Dialog, Input } from "nsh/base";
 import { openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { Dialogs, Settings, Support, type SteamFolderProblem } from "engine-bridge";
-import { checkForRelease, dialog, loadGames, preferences, refreshSteam, release, savePreferences, saveReport, steam, type SettingsSection } from "../state";
+import { Backups, Dialogs, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
+import { checkForRelease, copyBackups, dialog, loadGames, preferences, refreshSteam, release, savePreferences, saveReport, steam, type SettingsSection } from "../state";
 import { Button, IconButton, Segments, Switch } from "../ui/controls";
 
 const REPOSITORY = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
@@ -149,7 +149,79 @@ function BackupSettings() {
           }))}
         />
       </Row>
+      <Remote />
+      <Ludusavi />
     </>
+  );
+}
+
+function Remote() {
+  const typed = signal<string | null>(null);
+  const value = () => typed() ?? preferences().remote ?? "";
+  const save = async () => {
+    if (typed() !== null) await savePreferences({ remote: value().trim() || null });
+  };
+  const copy = async (fetch: boolean) => {
+    await save();
+    await copyBackups(fetch);
+    dialog.set(null);
+  };
+  return (
+    <View class="gap-2">
+      <Row title={t("settings.remote")} text={t("settings.remoteText")} />
+      <View class="flex-row items-center gap-2">
+        <Input
+          value={value()}
+          onChange={({ value: next }) => typed.set(next)}
+          onBlur={() => void save()}
+          placeholder="nas:steam-saves"
+          accessibilityLabel={t("settings.remote")}
+          class="h-8 flex-1 rounded-(--radius) border border-input bg-background px-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:border-ring"
+        />
+        <Button label={t("action.fetchBackups")} disabled={!value().trim()} onPress={() => void copy(true)} />
+        <Button label={t("action.sendBackups")} disabled={!value().trim()} onPress={() => void copy(false)} />
+      </View>
+    </View>
+  );
+}
+
+function Ludusavi() {
+  const report = signal<LudusaviReport | null>(null);
+  const error = signal<string | null>(null);
+  const busy = signal(false);
+  const run = async (work: (folder: string) => Promise<LudusaviReport>) => {
+    const folder = await Dialogs.pickFolder(t("settings.ludusavi"));
+    if (!folder) return;
+    busy.set(true);
+    error.set(null);
+    try {
+      report.set(await work(folder));
+    } catch (failure) {
+      error.set(String(failure));
+    }
+    busy.set(false);
+  };
+  return (
+    <View class="gap-2">
+      <Row title={t("settings.ludusavi")} text={t("settings.ludusaviText")}>
+        <View class="flex-row gap-2">
+          <Button busy={busy()} label={t("action.import")} onPress={() => void run((folder) => Backups.importLudusavi(folder))} />
+          <Button busy={busy()} label={t("action.exportTo")} onPress={() => void run((folder) => Backups.exportLudusavi(folder))} />
+        </View>
+      </Row>
+      {report() ? (
+        <View class="gap-0.5">
+          <Text class="text-xs text-foreground">{t("ludusavi.done", { count: report()!.backups })}</Text>
+          {report()!.skipped.length > 0 ? (
+            <Text class="text-xs text-muted-foreground">{t("ludusavi.skipped", { count: report()!.skipped.length })}</Text>
+          ) : null}
+          {report()!.skipped.map((item) => (
+            <Text class="select-text text-xs text-muted-foreground">{`${item.name}: ${item.reason}`}</Text>
+          ))}
+        </View>
+      ) : null}
+      {error() ? <Text class="select-text text-xs text-destructive">{error()!}</Text> : null}
+    </View>
   );
 }
 
@@ -243,7 +315,7 @@ export function NotificationSwitch() {
   );
 }
 
-export function Row(props: { title: string; text?: string; children: JSX.Element }) {
+export function Row(props: { title: string; text?: string; children?: JSX.Element }) {
   return (
     <View class="min-h-8 flex-row items-center gap-4">
       <View class="flex-1 gap-0.5">

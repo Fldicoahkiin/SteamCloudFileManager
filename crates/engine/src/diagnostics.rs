@@ -23,11 +23,38 @@ pub fn report(version: &str, app_ids: &[u32], operations: &[Operation]) -> Resul
     }
     writeln!(text, "Steam running: {}", steam_process::is_steam_running())?;
 
+    // 逐项列出，新加的设置不会不经考虑就进到报告里
     let settings = config::get_config();
     writeln!(text, "\n== config ==")?;
-    writeln!(text, "{}", toml::to_string(&settings)?)?;
+    writeln!(
+        text,
+        "custom steam folder: {}",
+        settings.paths.steam_path.is_some()
+    )?;
+    writeln!(
+        text,
+        "custom backup folder: {}",
+        settings.backup.folder.is_some()
+    )?;
+    writeln!(text, "backup remote: {}", settings.backup.remote.is_some())?;
+    writeln!(
+        text,
+        "automatic backups kept: {:?}",
+        settings.backup.keep_automatic
+    )?;
+    writeln!(
+        text,
+        "cloud changes: {}",
+        settings.steam.cloud_changes_enabled
+    )?;
+    writeln!(
+        text,
+        "ufs injection: {}",
+        settings.steam.ufs_injection_enabled
+    )?;
+    writeln!(text, "language: {}", settings.appearance.language)?;
 
-    writeln!(text, "== operations ==")?;
+    writeln!(text, "\n== operations ==")?;
     for operation in operations.iter().take(OPERATIONS) {
         writeln!(text, "{}", serde_json::to_string(operation)?)?;
     }
@@ -57,7 +84,7 @@ pub fn report(version: &str, app_ids: &[u32], operations: &[Operation]) -> Resul
     Ok(redact(&text, account, home.as_deref().map(Path::new)))
 }
 
-// 去掉账号编号、用户目录和网址里的账号密码
+// 去掉账号编号、用户目录，网址只留协议和主机：路径里可能有下载签名，前面可能有账号密码
 fn redact(text: &str, account: Option<&str>, home: Option<&Path>) -> String {
     let mut text = text.to_string();
     if let Some(home) = home.map(|home| home.display().to_string())
@@ -67,36 +94,77 @@ fn redact(text: &str, account: Option<&str>, home: Option<&Path>) -> String {
         // JSON 里的反斜杠是转义过的
         text = text.replace(&home.replace('\\', "\\\\"), "~");
     }
-    if let Some(account) = account.and_then(|account| account.parse::<u64>().ok())
-        && account > 0
-    {
-        // SteamID64 = 固定偏移 + 账号编号
-        text = text.replace(&(76_561_197_960_265_728 + account).to_string(), "<steamid>");
-        text = text.replace(&account.to_string(), "<account>");
+    if let Some(account) = account.filter(|account| account.len() > 1) {
+        text = without_number(&text, |number| number == account);
     }
+    // SteamID64 都是 7656119 开头的 17 位数
+    text = without_number(&text, |number| {
+        number.len() == 17 && number.starts_with("7656119")
+    });
     text.lines()
-        .map(without_password)
+        .map(|line| without_user_folder(&without_url_details(line)))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-// `scheme://user:password@host` → `scheme://…@host`
-fn without_password(line: &str) -> String {
-    let mut clean = String::new();
+// 把符合条件的整个数字换成 `<account>`
+fn without_number(text: &str, matches: impl Fn(&str) -> bool) -> String {
+    let mut clean = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
+        let end = rest[start..]
+            .find(|c: char| !c.is_ascii_digit())
+            .map_or(rest.len(), |length| start + length);
+        clean.push_str(&rest[..start]);
+        let number = &rest[start..end];
+        clean.push_str(if matches(number) { "<account>" } else { number });
+        rest = &rest[end..];
+    }
+    clean + rest
+}
+
+// `userdata/12345/7` 里也可能是这台电脑上别的账号
+fn without_user_folder(line: &str) -> String {
+    let mut clean = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(start) = rest.find("userdata") {
+        let (before, after) = rest.split_at(start + "userdata".len());
+        clean.push_str(before);
+        let number = after.trim_start_matches(['/', '\\']);
+        let separator = &after[..after.len() - number.len()];
+        let end = number
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(number.len());
+        clean.push_str(separator);
+        if !separator.is_empty() && end > 0 {
+            clean.push_str("<account>");
+            rest = &number[end..];
+        } else {
+            rest = number;
+        }
+    }
+    clean + rest
+}
+
+// `https://user:password@host/path?signature` → `https://host/…`
+fn without_url_details(line: &str) -> String {
+    let mut clean = String::with_capacity(line.len());
     let mut rest = line;
     while let Some(start) = rest.find("://") {
-        let (before, after) = rest.split_at(start + 3);
+        let (before, after) = rest.split_at(start + "://".len());
         clean.push_str(before);
         let end = after
-            .find(|c: char| c.is_whitespace() || matches!(c, '/' | '"' | '\''))
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
             .unwrap_or(after.len());
-        match after[..end].rfind('@') {
-            Some(at) => {
-                clean.push('…');
-                rest = &after[at..];
-            }
-            None => rest = after,
+        let url = &after[..end];
+        // 密码里可能有斜杠或问号，所以先按最后一个 @ 去掉账号
+        let host = url.rsplit_once('@').map_or(url, |(_, host)| host);
+        let host_end = host.find(['/', '?', '#']).unwrap_or(host.len());
+        clean.push_str(&host[..host_end]);
+        if host_end < host.len() {
+            clean.push_str("/…");
         }
+        rest = &after[end..];
     }
     clean + rest
 }
@@ -177,16 +245,32 @@ mod tests {
 
     #[test]
     fn the_report_names_no_account_or_home_folder() {
-        let text = "userdata/39876/7 steamid 76561197960305604 at /home/ada/.steam";
+        let text = "userdata/39876/7 of 76561197960305604 at /home/ada/.steam";
         let clean = redact(text, Some("39876"), Some(Path::new("/home/ada")));
-        assert_eq!(clean, "userdata/<account>/7 steamid <steamid> at ~/.steam");
+        assert_eq!(clean, "userdata/<account>/7 of <account> at ~/.steam");
     }
 
     #[test]
-    fn a_proxy_password_is_left_out() {
+    fn other_accounts_on_the_computer_are_left_out_too() {
+        let text = r"C:\Steam\userdata\555\7 and 76561198000000000";
+        let clean = redact(text, Some("39876"), None);
+        assert_eq!(clean, r"C:\Steam\userdata\<account>\7 and <account>");
+    }
+
+    #[test]
+    fn a_number_that_only_contains_the_account_stays() {
+        assert_eq!(redact("size 1398761", Some("39876"), None), "size 1398761");
+    }
+
+    #[test]
+    fn addresses_keep_only_their_host() {
         assert_eq!(
-            without_password("proxy http://ada:p@ss@10.0.0.1:80/x then https://a.b/c"),
-            "proxy http://…@10.0.0.1:80/x then https://a.b/c"
+            redact(
+                "proxy http://ada:p@s/s@10.0.0.1:80 got https://a.b/f?sig=x \"end\"",
+                None,
+                None
+            ),
+            "proxy http://10.0.0.1:80 got https://a.b/… \"end\""
         );
     }
 }

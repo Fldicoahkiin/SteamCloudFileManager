@@ -20,6 +20,8 @@ pub enum OperationKind {
     Restore,
     Upload,
     Download,
+    SendBackups,
+    FetchBackups,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -46,6 +48,7 @@ pub enum StepKind {
     Verify,
     WriteLocal,
     TrashLocal,
+    Transfer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -170,6 +173,8 @@ pub struct PlannedChange {
     pub local: Option<LocalPlan>,
     /// Where the new content is.
     pub source: Option<String>,
+    /// What the content must be, for a file of a backup; its present content is taken without it.
+    pub source_sha1: Option<String>,
     /// The modification time to record, Unix time in milliseconds; the current time without it.
     pub source_time: Option<f64>,
 }
@@ -206,7 +211,10 @@ impl Operations {
                 engine::OperationKind::Backup,
                 app_id,
                 app_name,
-                Task::Backup { files: names },
+                Task::Backup {
+                    files: names,
+                    automatic: false,
+                },
             )
         })
         .await
@@ -249,6 +257,20 @@ impl Operations {
                     folder: PathBuf::from(folder),
                 },
             )
+        })
+        .await
+    }
+
+    /// Copies backups between the backup folder and the rclone destination in the settings; adds what is missing and never replaces or removes. Resolves to the operation's id.
+    pub async fn copy_backups(fetch: bool) -> Result<f64, String> {
+        off_ui(move || {
+            let remote = config::get_config().backup.remote.unwrap_or_default();
+            let kind = if fetch {
+                engine::OperationKind::FetchBackups
+            } else {
+                engine::OperationKind::SendBackups
+            };
+            start(kind, 0, String::new(), Task::CopyBackups { remote, fetch })
         })
         .await
     }
@@ -325,9 +347,14 @@ impl TryFrom<PlannedChange> for engine::Change {
     type Error = anyhow::Error;
 
     fn try_from(plan: PlannedChange) -> anyhow::Result<Self> {
+        let time = plan.source_time.map(seconds);
         let source = plan
             .source
-            .map(|path| Source::of(PathBuf::from(path), plan.source_time.map(seconds)))
+            .map(PathBuf::from)
+            .map(|path| match plan.source_sha1 {
+                Some(sha1) => Ok(Source { path, sha1, time }),
+                None => Source::of(path, time),
+            })
             .transpose()?;
         let content = || source.clone().context("The change has no source");
         Ok(Self {
@@ -363,9 +390,9 @@ macro_rules! same_variants {
     };
 }
 
-same_variants!(OperationKind: Backup, AccountBackup, Export, CloudDelete, Forget, Restore, Upload, Download);
+same_variants!(OperationKind: Backup, AccountBackup, Export, CloudDelete, Forget, Restore, Upload, Download, SendBackups, FetchBackups);
 same_variants!(OperationState: Running, Done, Partial, Failed, Cancelled, Interrupted);
-same_variants!(StepKind: Check, Backup, Save, BeginBatch, Upload, Delete, CompleteBatch, Verify, WriteLocal, TrashLocal);
+same_variants!(StepKind: Check, Backup, Save, BeginBatch, Upload, Delete, CompleteBatch, Verify, WriteLocal, TrashLocal, Transfer);
 same_variants!(StepState: Pending, Running, Done, Failed, Skipped);
 same_variants!(FileState: Pending, Done, Failed);
 
@@ -380,6 +407,8 @@ impl From<OperationKind> for engine::OperationKind {
             OperationKind::Restore => Self::Restore,
             OperationKind::Upload => Self::Upload,
             OperationKind::Download => Self::Download,
+            OperationKind::SendBackups => Self::SendBackups,
+            OperationKind::FetchBackups => Self::FetchBackups,
         }
     }
 }

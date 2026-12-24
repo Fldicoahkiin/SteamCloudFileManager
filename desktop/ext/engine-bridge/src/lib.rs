@@ -14,6 +14,7 @@ use nsh_core::prelude::*;
 fn native(registry: &mut Registry) {
     registry.module::<files::Library>();
     registry.module::<history::History>();
+    registry.module::<history::Backups>();
     registry.module::<operations::Operations>();
     registry.module::<steam::Steam>();
     registry.module::<settings::Settings>();

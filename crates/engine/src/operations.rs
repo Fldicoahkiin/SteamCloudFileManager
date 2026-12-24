@@ -2,6 +2,7 @@
 
 mod change;
 mod collect;
+mod remote;
 
 use crate::cloud_service::{Call, CloudService, SteamClientConnection, SteamService};
 use crate::game_files;
@@ -35,6 +36,10 @@ pub enum OperationKind {
     Upload,
     /// 云端 → 本地。
     Download,
+    /// 把备份复制到 rclone 远端。
+    SendBackups,
+    /// 从 rclone 远端取回备份。
+    FetchBackups,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +59,8 @@ pub enum StepKind {
     WriteLocal,
     /// 把本地文件移到回收站。
     TrashLocal,
+    /// 和 rclone 远端之间复制。
+    Transfer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,9 +129,10 @@ pub struct App {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Task {
-    /// `files` 为空时备份全部。
+    /// `files` 为空时备份全部。`automatic` 的备份和上一个完全一样时不留。
     Backup {
         files: Vec<String>,
+        automatic: bool,
     },
     AccountBackup {
         apps: Vec<App>,
@@ -136,6 +144,11 @@ pub enum Task {
     },
     Change {
         changes: Vec<Change>,
+    },
+    /// `remote` 是 rclone 的写法，例如 `nas:steam-saves`。
+    CopyBackups {
+        remote: String,
+        fetch: bool,
     },
 }
 
@@ -356,6 +369,7 @@ fn steps(task: &Task) -> Vec<StepKind> {
             vec![StepKind::Check, StepKind::Backup]
         }
         Task::Export { .. } => vec![StepKind::Check, StepKind::Save],
+        Task::CopyBackups { .. } => vec![StepKind::Check, StepKind::Transfer],
         Task::Change { changes } => change::steps(changes),
     }
 }
@@ -412,9 +426,11 @@ impl Operation {
             }
         };
         match self.task.clone() {
-            Task::Backup { files } => Task::Backup {
+            Task::Backup { files, automatic } => Task::Backup {
                 files: names(&files),
+                automatic,
             },
+            task @ Task::CopyBackups { .. } => task,
             Task::Export { files, folder } => Task::Export {
                 files: names(&files),
                 folder,
@@ -631,10 +647,11 @@ struct Runner<'a, S = SteamClientConnection> {
 impl<S: SteamService> Runner<'_, S> {
     fn perform(&self, task: &Task) -> Result<OperationState> {
         match task {
-            Task::Backup { files } => self.back_up(files),
+            Task::Backup { files, automatic } => self.back_up(files, *automatic),
             Task::AccountBackup { apps } => self.back_up_account(apps),
             Task::Export { files, folder } => self.export(files, folder),
             Task::Change { changes } => self.change(changes),
+            Task::CopyBackups { remote, fetch } => self.copy_backups(remote, *fetch),
         }
     }
 

@@ -1,5 +1,5 @@
 [workspace]
-members = [ "crates/engine", "crates/steam-worker" ]
+members = [ "crates/cli", "crates/engine", "crates/steam-worker" ]
 
 [package]
 name = "steam-cloud-file-manager"

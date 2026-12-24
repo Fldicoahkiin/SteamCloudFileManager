@@ -337,6 +337,19 @@ impl SnapshotWriter {
         self.manifest.files.is_empty()
     }
 
+    /// 和另一个快照的文件和内容都一样。
+    pub fn holds_the_same_as(&self, other: &Snapshot) -> bool {
+        let contents = |files: &[SnapshotFile]| {
+            let mut contents: Vec<_> = files
+                .iter()
+                .map(|file| (file.cloud_name.clone(), file.sha1.clone()))
+                .collect();
+            contents.sort();
+            contents
+        };
+        contents(&self.manifest.files) == contents(&other.manifest.files)
+    }
+
     /// 写入一个文件，再读回来核对内容。
     pub fn add(
         &mut self,

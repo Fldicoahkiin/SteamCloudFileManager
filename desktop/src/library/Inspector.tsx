@@ -12,7 +12,13 @@ import { baseName, folderOf, formatSize, formatTime } from "../ui/format";
 import { statusIcons } from "./status";
 
 /** Everything known about one file: what its state means, both versions, the path it maps to and what happened to it. */
-export function Inspector(props: { game: Game; file: CloudFile; onClose: () => void }) {
+export function Inspector(props: {
+  game: Game;
+  file: CloudFile;
+  /** The cloud side is what Steam's servers say now. */
+  live: boolean;
+  onClose: () => void;
+}) {
   return (
     <View class="flex-1 border-l border-border bg-background">
       <View class="flex-row items-start gap-2 px-4 pt-3">
@@ -31,7 +37,7 @@ export function Inspector(props: { game: Game; file: CloudFile; onClose: () => v
               <Icon size={14} {...statusIcons[props.file.status]} />
               <Text class="text-sm font-medium text-foreground">{t(`status.${props.file.status}`)}</Text>
             </View>
-            <Text class="text-sm text-muted-foreground">{t(`statusMeaning.${props.file.status}`)}</Text>
+            <Text class="text-sm text-muted-foreground">{t(props.file.status === "recordOnly" && props.live ? "statusMeaning.recordLeft" : `statusMeaning.${props.file.status}`)}</Text>
           </View>
           <NextSteps game={props.game} file={props.file} />
           <VersionBlock icon="cloud" title={t("side.cloud")} version={props.file.cloud ?? null} missing={t("inspector.notInCloud")} />
@@ -107,6 +113,8 @@ const operationMoments: Record<OperationKind, { name: IconName; tone: Tone }> = 
   restore: { name: "rotate-ccw", tone: "synced" },
   upload: { name: "arrow-up", tone: "local" },
   download: { name: "arrow-down", tone: "cloud" },
+  sendBackups: { name: "archive", tone: "muted-foreground" },
+  fetchBackups: { name: "archive", tone: "muted-foreground" },
 };
 
 interface Moment {

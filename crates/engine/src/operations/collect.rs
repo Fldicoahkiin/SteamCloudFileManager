@@ -9,6 +9,8 @@ use anyhow::bail;
 struct Found {
     file: GameFile,
     remote: Option<RemoteFile>,
+    /// 没能列出云端文件的原因；这时用的是 Steam 上次同步的记录。
+    offline: Option<String>,
 }
 
 impl Found {
@@ -29,7 +31,7 @@ impl Found {
 }
 
 impl<S: SteamService> Runner<'_, S> {
-    pub(super) fn back_up(&self, names: &[String]) -> Result<OperationState> {
+    pub(super) fn back_up(&self, names: &[String], automatic: bool) -> Result<OperationState> {
         let files = self.recorder.step(StepKind::Check, |step| {
             let files = self.find(self.app.id, names);
             self.take_calls(step);
@@ -37,17 +39,26 @@ impl<S: SteamService> Runner<'_, S> {
         })?;
         self.list(&files);
         self.recorder.step(StepKind::Backup, |step| {
-            let mut writer =
-                self.snapshots
-                    .create(self.app.id, &self.app.name, SnapshotReason::Manual)?;
+            let reason = if automatic {
+                SnapshotReason::Automatic
+            } else {
+                SnapshotReason::Manual
+            };
+            let latest = self.snapshots.list(self.app.id).into_iter().next();
+            let mut writer = self.snapshots.create(self.app.id, &self.app.name, reason)?;
             let state = self.each(step, &files, |found, data| {
                 let time = found.version().and_then(|version| version.time);
                 writer.add(&found.file.cloud_name, found.side(), data, time)
             })?;
-            if !writer.is_empty() {
-                let snapshot = writer.finish()?;
-                self.recorder
-                    .update(|operation| operation.output = Some(snapshot.path));
+            let output = match latest {
+                Some(latest) if automatic && writer.holds_the_same_as(&latest) => Some(latest),
+                _ if writer.is_empty() => None,
+                _ => Some(writer.finish()?),
+            };
+            self.recorder
+                .update(|operation| operation.output = output.map(|snapshot| snapshot.path));
+            if automatic {
+                self.snapshots.prune(self.app.id);
             }
             Ok(state)
         })
@@ -150,15 +161,19 @@ impl<S: SteamService> Runner<'_, S> {
     }
 
     fn find(&self, app_id: u32, names: &[String]) -> Result<Vec<Found>> {
-        let live = self
-            .service
-            .as_ref()
-            .ok()
-            .map(|service| service.files(app_id))
-            .transpose()?;
+        // 云端列不出来时还能处理本地的文件；拿不到内容的那些各自报错，不会悄悄漏掉
+        let (live, offline) = match self.service().and_then(|service| service.files(app_id)) {
+            Ok(files) => (Some(files), None),
+            Err(e) => (None, Some(format!("{e:#}"))),
+        };
+        let has_content = |file: &GameFile| {
+            let kept = |record: &game_files::SyncRecord| record.persist_state == 0;
+            file.status != FileStatus::RecordOnly
+                || (offline.is_some() && file.record.as_ref().is_some_and(kept))
+        };
         let files: Vec<Found> = (self.files)(app_id, live.as_deref())?
             .into_iter()
-            .filter(|file| file.status != FileStatus::RecordOnly)
+            .filter(|file| has_content(file))
             .filter(|file| names.is_empty() || names.contains(&file.cloud_name))
             .map(|file| Found {
                 remote: live
@@ -166,6 +181,7 @@ impl<S: SteamService> Runner<'_, S> {
                     .flatten()
                     .find(|remote| remote.filename == file.cloud_name)
                     .cloned(),
+                offline: offline.clone(),
                 file,
             })
             .collect();
@@ -235,10 +251,13 @@ impl<S: SteamService> Runner<'_, S> {
         }
         match (&self.service, &found.remote) {
             (Ok(service), Some(remote)) => service.download(remote),
-            _ => bail!(say!(
-                "云端的内容和本地不同，需要 Steam 在调试模式下运行才能下载",
-                "The cloud has different content; downloading it needs Steam running in debug mode"
-            )),
+            _ => {
+                let reason = found.offline.clone().unwrap_or_default();
+                bail!(say!(
+                    "内容只在云端，现在下载不了：{reason}",
+                    "The content is only in the cloud and cannot be downloaded now: {reason}"
+                ))
+            }
         }
     }
 }

@@ -154,8 +154,8 @@ statusMeaning.localOnly:
   en: "The file is on this computer but not in the cloud."
   zh: "文件在这台电脑上，云端没有。"
 statusMeaning.recordOnly:
-  en: "Steam's local record lists the file, but its content was found on neither side."
-  zh: "Steam 的本地记录里有这个文件，但两边都没有找到内容。"
+  en: "Steam's record lists this file without its content. Connect to Steam to see whether the cloud still has it."
+  zh: "Steam 的记录里有这个文件，但没有写内容。连接 Steam 后才能确定云端还有没有。"
 source.live:
   en: "Cloud files read from Steam's servers"
   zh: "云端内容来自 Steam 服务器"
@@ -1008,9 +1008,54 @@ setup.online:
 setup.onlineHelp:
   en: "Steam reconnects by itself; this can take a few minutes."
   zh: "断开后 Steam 会自己重连，有时要等几分钟。"
+statusMeaning.recordLeft:
+  en: "The cloud no longer has this file; only Steam's local record is left."
+  zh: "云端已经没有这个文件，只剩 Steam 的本地记录。"
+step.transfer:
+  en: "Copy what is missing with rclone"
+  zh: "用 rclone 补上缺的文件"
+action.sendBackups:
+  en: "Send Now"
+  zh: "立即同步"
+action.fetchBackups:
+  en: "Fetch"
+  zh: "取回"
+settings.remote:
+  en: "Second copy with rclone"
+  zh: "用 rclone 多存一份"
+settings.remoteText:
+  en: "For WebDAV, S3, Google Drive and others. Set up a remote in rclone, then write it here, such as nas:steam-saves. New backups are sent there; nothing is replaced or deleted on either side."
+  zh: "支持 WebDAV、S3、Google Drive 等。先在 rclone 里配置好远端，再填在这里，例如 nas:steam-saves。之后的新备份会自动发过去；两边都只补缺，不覆盖、不删除。"
+settings.remoteFailed:
+  en: "The last copy did not succeed. See Activity."
+  zh: "上次没有成功，详见操作记录。"
+settings.ludusavi:
+  en: "Ludusavi"
+  zh: "Ludusavi"
+settings.ludusaviText:
+  en: "Take over backups made with Ludusavi, or write the latest backup of each game in its format."
+  zh: "导入 Ludusavi 做的备份，或把每个游戏最近的备份写成它的格式。"
+action.import:
+  en: "Import…"
+  zh: "导入…"
+action.exportTo:
+  en: "Export…"
+  zh: "导出…"
+ludusavi.done:
+  en: "%{count} backups written"
+  zh: "写好了 %{count} 个备份"
+ludusavi.skipped:
+  en: "Skipped %{count} games:"
+  zh: "跳过了 %{count} 个游戏："
 fileMoment.cloudDelete:
   en: "Deleted from the cloud with this app"
   zh: "用本程序从云端删除"
+fileMoment.sendBackups:
+  en: "Backups copied"
+  zh: "备份已复制"
+fileMoment.fetchBackups:
+  en: "Backups fetched"
+  zh: "备份已取回"
 outcome.cancelled:
   en: "Stopped before anything was changed"
   zh: "已停止，没有改动任何文件"
@@ -1152,3 +1197,33 @@ outcome.download.partial:
 outcome.download.failed:
   en: "The files on this computer could not be replaced."
   zh: "没能覆盖本地文件"
+outcome.sendBackups.running:
+  en: "Copying backups to the remote…"
+  zh: "正在把备份发到远端…"
+outcome.sendBackups.done:
+  en: "The remote has every backup"
+  zh: "远端已有全部备份"
+outcome.sendBackups.done.one:
+  en: "The remote has every backup"
+  zh: "远端已有全部备份"
+outcome.sendBackups.partial:
+  en: "Some backups were copied"
+  zh: "发送了一部分备份"
+outcome.sendBackups.failed:
+  en: "The backups could not be copied to the remote."
+  zh: "没能把备份发到远端"
+outcome.fetchBackups.running:
+  en: "Fetching backups from the remote…"
+  zh: "正在从远端取回备份…"
+outcome.fetchBackups.done:
+  en: "Fetched the backups of the remote"
+  zh: "已从远端取回备份"
+outcome.fetchBackups.done.one:
+  en: "Fetched the backups of the remote"
+  zh: "已从远端取回备份"
+outcome.fetchBackups.partial:
+  en: "Some backups were fetched"
+  zh: "取回了一部分备份"
+outcome.fetchBackups.failed:
+  en: "The backups could not be fetched from the remote."
+  zh: "没能从远端取回备份"

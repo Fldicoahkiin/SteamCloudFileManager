@@ -4,6 +4,8 @@ use nsh_core::prelude::*;
 use std::path::Path;
 use steam_cloud_engine::{
     cloud_log::{self, SyncAction as Action, SyncOutcome as Outcome},
+    game_scanner, ludusavi,
+    operations::App,
     snapshot::{Side, SnapshotReason as Reason},
     vdf_parser::VdfParser,
 };
@@ -119,6 +121,72 @@ impl History {
     pub async fn trash_snapshot(path: String) -> Result<(), String> {
         off_ui(move || snapshots()?.trash(Path::new(&path))).await
     }
+}
+
+/// A game that was left out, and why.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SkippedGame {
+    pub name: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LudusaviReport {
+    /// How many backups were written.
+    pub backups: u32,
+    pub skipped: Vec<SkippedGame>,
+}
+
+/// Backups in the format of Ludusavi.
+#[module]
+pub struct Backups;
+
+#[module]
+impl Backups {
+    /// Takes over the backups in Ludusavi's backup folder.
+    pub async fn import_ludusavi(folder: String) -> Result<LudusaviReport, String> {
+        off_ui(move || {
+            with_apps(|steam, apps| {
+                ludusavi::import(steam, &snapshots()?, Path::new(&folder), apps)
+            })
+        })
+        .await
+    }
+
+    /// Writes the latest backup of each game into `folder`; never overwrites a game that is there.
+    pub async fn export_ludusavi(folder: String) -> Result<LudusaviReport, String> {
+        off_ui(move || {
+            with_apps(|steam, apps| {
+                ludusavi::export(steam, &snapshots()?, Path::new(&folder), apps)
+            })
+        })
+        .await
+    }
+}
+
+fn with_apps(
+    work: impl FnOnce(&VdfParser, &[App]) -> anyhow::Result<ludusavi::Report>,
+) -> anyhow::Result<LudusaviReport> {
+    let steam = VdfParser::new()?;
+    let apps: Vec<App> =
+        game_scanner::scan_cloud_games(steam.get_steam_path(), steam.get_user_id())?
+            .into_iter()
+            .filter_map(|game| {
+                Some(App {
+                    id: game.app_id,
+                    name: game.game_name?,
+                })
+            })
+            .collect();
+    let report = work(&steam, &apps)?;
+    Ok(LudusaviReport {
+        backups: report.backups as u32,
+        skipped: report
+            .skipped
+            .into_iter()
+            .map(|(name, reason)| SkippedGame { name, reason })
+            .collect(),
+    })
 }
 
 fn read_syncs(app_id: u32) -> anyhow::Result<Vec<SyncSession>> {

@@ -32,6 +32,7 @@ tungstenite = { version = "0.30.0", features = [ "native-tls" ] }
 ureq = "3.5.0"
 uuid = { version = "1.28.0", features = [ "v4" ] }
 walkdir = "2.5.0"
+yaml_serde = "0.10.7"
 
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3.9", features = [
