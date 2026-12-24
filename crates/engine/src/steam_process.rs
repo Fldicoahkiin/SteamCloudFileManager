@@ -197,12 +197,7 @@ where
     let close_result = close_steam();
 
     if let Err(e) = close_result {
-        let error_msg = e.to_string();
-        if error_msg.contains("MANUAL_OPERATION_REQUIRED") {
-            let _ = tx.send(RestartStatus::Error("Auto close failed".to_string()));
-        } else {
-            let _ = tx.send(RestartStatus::Error(error_msg));
-        }
+        let _ = tx.send(RestartStatus::Error(e.to_string()));
         on_update();
         return;
     }
@@ -481,7 +476,10 @@ fn registry_vdf_path(_steam_path: &Path) -> Result<PathBuf> {
 
 fn check_auto_login_writable(steam_path: &Path, account_name: &str) -> Result<()> {
     if !is_valid_account_name(account_name) {
-        return Err(anyhow!("账号名不合法: {}", account_name));
+        return Err(anyhow!(say!(
+            "这个账号的登录名 Steam 不会使用，请在 Steam 中手动切换",
+            "Steam does not use sign-in names like this account's. Switch accounts in Steam instead"
+        )));
     }
     let loginusers = steam_path.join("config").join("loginusers.vdf");
     std::fs::read_to_string(&loginusers)
@@ -493,10 +491,11 @@ fn check_auto_login_writable(steam_path: &Path, account_name: &str) -> Result<()
         let content = std::fs::read_to_string(&path)
             .map_err(|e| anyhow!("无法读取 {}: {}", path.display(), e))?;
         if replace_vdf_value(&content, "AutoLoginUser", account_name).is_none() {
-            return Err(anyhow!(
-                "{} 中没有 AutoLoginUser，请在 Steam 中手动切换账号",
-                path.display()
-            ));
+            let path = path.display();
+            return Err(anyhow!(say!(
+                "{path} 中没有自动登录的账号，请在 Steam 中手动切换",
+                "{path} names no account to sign in automatically. Switch accounts in Steam instead"
+            )));
         }
     }
     Ok(())

@@ -11,6 +11,7 @@ import type {
   PlannedChange,
   Preferences,
   Snapshot,
+  SteamAccount,
   SteamStatus,
 } from "engine-bridge";
 
@@ -47,6 +48,7 @@ interface Setup {
   files?: Partial<GameFiles>;
   places?: Place[];
   picked?: LocalFile[];
+  accounts?: SteamAccount[];
   /** The operation a change turns into. */
   result?: Partial<Operation>;
 }
@@ -60,6 +62,8 @@ async function openApp(setup: Setup = {}) {
   const asked: Asked[] = [];
   const retried: number[] = [];
   const saved: Preferences[] = [];
+  const switched: string[] = [];
+  let userId = "1";
   let list: OperationList = { revision: 0, operations: [] };
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -76,7 +80,12 @@ async function openApp(setup: Setup = {}) {
           ...setup.files,
         }),
         "Library.places": async () => setup.places ?? [],
-        "Steam.status": async () => ({ path: "/steam", userName: "Ada", running: true, reachable: true, online: true, ...setup.steam }),
+        "Steam.status": async () => ({ path: "/steam", userId, userName: "Ada", running: true, reachable: true, online: true, ...setup.steam }),
+        "Steam.accounts": async () => (setup.accounts ?? []).map((account) => ({ ...account, current: account.userId === userId })),
+        "Steam.switchAccount": async (next: string) => {
+          switched.push(next);
+          userId = next;
+        },
         "Settings.read": async () => ({
           theme: "system",
           language: "en",
@@ -120,7 +129,7 @@ async function openApp(setup: Setup = {}) {
       },
     },
   });
-  return { app, asked, retried, saved };
+  return { app, asked, retried, saved, switched };
 }
 
 async function openGame(setup: Setup = {}) {
@@ -272,4 +281,23 @@ test("the introduction shows once", async () => {
   await app.press("Get Started");
   expect(saved[saved.length - 1].welcomed).toBe(true);
   expect(app.shows("Get Started")).toBe(false);
+});
+
+test("another account is switched to only after saying that Steam restarts, and the open game is left", async () => {
+  const { app, switched } = await openGame({
+    accounts: [
+      { userId: "1", name: "Ada", current: true, remembered: true },
+      { userId: "2", name: "Grace", current: false, remembered: false },
+    ],
+  });
+  await app.press("label:Steam: Live cloud data");
+  await app.press("Switch…");
+  expect(app.shows("Steam closes and starts again. Running games and downloads stop. Steam asks for Grace's password, because it was not saved.")).toBe(true);
+  expect(switched).toEqual([]);
+
+  await app.press("Restart and Switch");
+
+  expect(switched).toEqual(["2"]);
+  expect(app.shows("Files")).toBe(false);
+  expect(app.shows("Spacewar")).toBe(true);
 });

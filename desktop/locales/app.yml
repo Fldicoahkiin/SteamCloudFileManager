@@ -1092,6 +1092,27 @@ outcome.failedAt.verify:
 settings.backups:
   en: "Backups"
   zh: "备份"
+accounts.title:
+  en: "Accounts on this computer"
+  zh: "这台电脑上的账号"
+accounts.current:
+  en: "Signed in"
+  zh: "当前账号"
+accounts.switch:
+  en: "Switch…"
+  zh: "切换…"
+accounts.confirm:
+  en: "Restart and Switch"
+  zh: "重启并切换"
+accounts.effect:
+  en: "Steam closes and starts again as %{name}. Running games and downloads stop."
+  zh: "Steam 会关闭，再以 %{name} 启动。正在运行的游戏和下载会中断。"
+accounts.effectPassword:
+  en: "Steam closes and starts again. Running games and downloads stop. Steam asks for %{name}'s password, because it was not saved."
+  zh: "Steam 会关闭再启动，正在运行的游戏和下载会中断。%{name} 没有保存密码，要在 Steam 里输入一次。"
+accounts.wait:
+  en: "Wait until the running operation ends."
+  zh: "先等正在进行的操作结束。"
 outcome.backup.running:
   en: "Backing up…"
   zh: "正在备份…"

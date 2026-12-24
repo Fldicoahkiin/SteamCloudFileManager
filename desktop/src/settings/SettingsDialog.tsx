@@ -6,6 +6,7 @@ import { t } from "nsh/i18n";
 import { Backups, Dialogs, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
 import { checkForRelease, copyBackups, dialog, loadGames, preferences, refreshSteam, release, savePreferences, saveReport, steam, type SettingsSection } from "../state";
 import { Button, IconButton, Segments, Switch } from "../ui/controls";
+import { Accounts } from "./Accounts";
 
 const REPOSITORY = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
 
@@ -103,6 +104,7 @@ function SteamSettings() {
       <Row title={t("setup.title")} text={t("settings.connectionText")}>
         <Button label={t("action.open")} onPress={() => dialog.set({ kind: "setup" })} />
       </Row>
+      <Accounts />
     </>
   );
 }

@@ -2,7 +2,7 @@ import { Text, View, signal } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { t } from "nsh/i18n";
 import { Dialogs, Settings, Steam } from "engine-bridge";
-import { loadGames, refreshSteam, steam } from "../state";
+import { loadGames, refreshSteam, running, steam } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button } from "../ui/controls";
 
@@ -44,6 +44,7 @@ export function SteamSteps() {
           <Button
             variant="primary"
             busy={busy()}
+            disabled={running().length > 0}
             label={t(steam()?.running ? "setup.restart" : "setup.start")}
             onPress={() => void restart()}
           />

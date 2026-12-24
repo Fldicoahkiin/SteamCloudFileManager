@@ -73,6 +73,20 @@ pub fn read_loginusers(steam_path: &Path) -> Vec<LoginUser> {
     }
 }
 
+/// 一个账号登录 Steam 用的名字，切换账号时要写给 Steam。
+pub fn account_name(steam_path: &Path, user_id: &str) -> Result<String> {
+    read_loginusers(steam_path)
+        .into_iter()
+        .find(|user| user.user_id == user_id)
+        .and_then(|user| user.account_name)
+        .ok_or_else(|| {
+            anyhow!(say!(
+                "Steam 里已经没有这个账号了",
+                "Steam no longer has this account"
+            ))
+        })
+}
+
 // 当前登录账号：优先 MostRecent，其次最近登录时间
 fn pick_current_user(users: &[LoginUser]) -> Option<&LoginUser> {
     users

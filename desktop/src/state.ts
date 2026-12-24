@@ -62,15 +62,20 @@ export function gameTitle(game: Game): string {
   return game.name ?? `App ${game.appId}`;
 }
 
+let gamesAsked = 0;
+
 export async function loadGames() {
+  const asked = ++gamesAsked;
   gamesLoading.set(true);
   gamesError.set(null);
   try {
-    games.set(await Library.games());
+    const found = await Library.games();
+    // A later request, perhaps for another account, has the answer that counts.
+    if (asked === gamesAsked) games.set(found);
   } catch (error) {
-    gamesError.set(String(error));
+    if (asked === gamesAsked) gamesError.set(String(error));
   }
-  gamesLoading.set(false);
+  if (asked === gamesAsked) gamesLoading.set(false);
 }
 
 export function openGame(game: Game) {
@@ -134,7 +139,19 @@ function applyPreferences(next: Preferences) {
 }
 
 export async function refreshSteam() {
-  steam.set(await Steam.status());
+  const before = steam()?.userId;
+  const status = await Steam.status();
+  steam.set(status);
+  if (before && status.userId && before !== status.userId) leaveAccount();
+}
+
+// Games, files and a change waiting for confirmation all belong to the account that was signed in.
+function leaveAccount() {
+  selectedGame.set(null);
+  games.set(null);
+  const open = dialog();
+  if (open?.kind === "change" || (open?.kind === "setup" && open.then)) dialog.set(null);
+  void loadGames();
 }
 
 const wait = (milliseconds: number) => new Promise<void>((done) => setTimeout(done, milliseconds));
