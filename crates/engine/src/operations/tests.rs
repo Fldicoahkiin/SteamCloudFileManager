@@ -589,6 +589,10 @@ fn an_offline_backup_keeps_local_files_and_names_the_ones_it_could_not_get() {
     assert_eq!(operation.state, OperationState::Partial);
     assert_eq!(operation.state_of("a"), FileState::Done);
     assert_eq!(operation.state_of("b"), FileState::Failed);
+    let backup = operation.step(StepKind::Backup);
+    assert_eq!(backup.facts[0].0, "cloud_not_read");
+    let snapshot = &computer.snapshots().list(7)[0];
+    assert_eq!(snapshot.manifest.files[0].side, Side::Local);
 }
 
 #[test]
@@ -609,4 +613,51 @@ fn a_backup_cannot_bring_in_a_file_that_is_not_a_save() {
 
     assert_eq!(computer.cloud(name).unwrap(), content(name));
     assert!(!computer.local(name).exists());
+}
+
+#[test]
+fn deleting_from_the_cloud_keeps_unsynced_progress_of_this_computer() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", b"not uploaded yet");
+
+    computer.change(vec![computer.delete("a")]);
+
+    let snapshot = &computer.snapshots().list(7)[0];
+    let sides: Vec<_> = snapshot.manifest.files.iter().map(|f| f.side).collect();
+    assert_eq!(sides, [Side::Cloud, Side::Local]);
+    assert_eq!(
+        snapshot.read(&snapshot.manifest.files[1]).unwrap(),
+        b"not uploaded yet"
+    );
+}
+
+#[test]
+fn a_change_that_half_succeeded_can_be_tried_again() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", b"before");
+    let restore = computer.restore("a", b"restored");
+    // 上次云端已经改好，本地没写成
+    let files = &computer.steam.steam().files;
+    files
+        .borrow_mut()
+        .insert("a".to_string(), b"restored".to_vec());
+
+    let operation = computer.change(vec![restore]);
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert_eq!(std::fs::read(computer.local("a")).unwrap(), b"restored");
+}
+
+#[test]
+fn a_version_that_arrives_during_the_backup_is_not_deleted() {
+    let computer = Computer::new(FakeSteam {
+        replaced_after_download: vec!["a"],
+        ..FakeSteam::with(&["a"])
+    });
+
+    let operation = computer.change(vec![computer.delete("a")]);
+
+    assert_eq!(operation.state, OperationState::Failed);
+    assert_eq!(computer.cloud("a").unwrap(), b"newer");
+    assert!(computer.steam.steam().calls.borrow().is_empty());
 }

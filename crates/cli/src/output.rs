@@ -143,6 +143,11 @@ impl Output {
                 operation.files.len()
             );
             for step in &operation.steps {
+                for (name, reason) in &step.facts {
+                    if name == "cloud_not_read" {
+                        println!("The cloud was not read, so newer versions there are not included: {reason}");
+                    }
+                }
                 if let Some(error) = &step.error {
                     eprintln!("  {error}");
                 }

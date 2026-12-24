@@ -75,7 +75,9 @@ export function planSelection(kind: SelectionKind, files: CloudFile[], trashLoca
 }
 
 /** Files from this computer, put into the cloud under `folder`. */
-export function planUpload(files: LocalFile[], folder: string, existing: CloudFile[]): PlannedFile[] {
+export function planUpload(files: LocalFile[], typed: string, existing: CloudFile[]): PlannedFile[] {
+  // `%GameInstall%Saves` means the folder, with or without the slash; a bare root needs none.
+  const folder = typed === "" || /([\\/]|^%[^%]+%)$/.test(typed) ? typed : `${typed}/`;
   return files.map((file) => {
     const cloudName = folder + file.name;
     const now = existing.find((item) => item.cloudName === cloudName);

@@ -152,6 +152,14 @@ pub enum Task {
     },
 }
 
+/// 实验功能关着时，要改动云端的操作得到的说明。
+pub fn experiment_is_off() -> String {
+    say!(
+        "直接改动 Steam 云端是实验功能，请先在设置里打开",
+        "Changing Steam Cloud directly is an experiment; turn it on in the settings first"
+    )
+}
+
 impl Task {
     /// 和 rclone 远端之间复制备份。带参数的写法里可能有密码，不接受，免得存进操作记录。
     pub fn copy_backups(remote: &str, fetch: bool) -> Result<Self> {
@@ -310,6 +318,16 @@ impl Operations {
                 kind,
             }
             .perform(&task)
+        })
+    }
+
+    /// 一个操作会不会改动云端；找不到时为 false。
+    pub fn changes_cloud(&self, id: i64) -> bool {
+        let board = self.shared.lock();
+        let operation = board.operations.iter().find(|operation| operation.id == id);
+        operation.is_some_and(|operation| match &operation.task {
+            Task::Change { changes } => changes.iter().any(|change| change.cloud.is_some()),
+            _ => false,
         })
     }
 

@@ -1371,7 +1371,7 @@ pub fn update_with_package_manager(command: Option<&str>) -> String {
 }
 
 pub fn error_backup_before_delete(error: &str) -> String {
-    format!("没能先备份本地文件，所以什么都没删: {}", error)
+    format!("没能先备份这些文件，所以什么都没删: {}", error)
 }
 
 pub fn error_install_failed(error: &str) -> String {

@@ -14,7 +14,7 @@ export function outcomeText(operation: Operation): string {
     case "running":
       return t(`outcome.${operation.kind}.running`);
     case "done":
-      return counted(`outcome.${operation.kind}.done`, done);
+      return counted(`outcome.${operation.kind}.done`, done) + (cloudNotRead(operation) ? t("outcome.cloudNotRead") : "");
     case "partial":
       return t(`outcome.${operation.kind}.partial`, { count: done, total });
     case "cancelled":
@@ -24,6 +24,11 @@ export function outcomeText(operation: Operation): string {
     case "failed":
       return failureText(operation);
   }
+}
+
+// A backup made offline holds this computer's files; the cloud may have newer ones.
+function cloudNotRead(operation: Operation): boolean {
+  return operation.steps.some((step) => step.facts.some((fact) => fact.name === "cloud_not_read"));
 }
 
 // The step that failed tells whether anything was changed.

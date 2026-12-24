@@ -194,6 +194,30 @@ fn fetch(url: &str) -> Result<Vec<u8>> {
         .read_to_vec()?)
 }
 
+/// 云端现在的内容。有下载地址时必须从那里取到，不拿可能过时的本地副本代替。
+pub fn cloud_content(
+    file: &CloudFile,
+    local_save_paths: &[(String, PathBuf)],
+    steam_manager: &Arc<std::sync::Mutex<crate::steam_worker::SteamWorkerManager>>,
+) -> Result<Vec<u8>> {
+    let url = file
+        .root_description
+        .strip_prefix("CDP:")
+        .and_then(|rest| rest.split('|').next())
+        .filter(|url| !url.is_empty());
+    if let Some(url) = url {
+        return fetch(url);
+    }
+    let folder = std::env::temp_dir().join(format!("scfm-{}", uuid::Uuid::new_v4().simple()));
+    let target = folder.join("content");
+    let content = download_file_full(file, &target, local_save_paths, Some(steam_manager))
+        .and_then(|()| Ok(std::fs::read(&target)?));
+    if let Err(e) = std::fs::remove_dir_all(&folder) {
+        tracing::warn!("无法清理临时文件 {}: {e}", folder.display());
+    }
+    content
+}
+
 // 完整下载单个文件（CDP -> Steam API -> 本地复制）
 pub fn download_file_full(
     file: &CloudFile,

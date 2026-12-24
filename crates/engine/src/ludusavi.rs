@@ -261,19 +261,29 @@ pub fn export(
         };
         let place = |file: &SnapshotFile| game_files::local_path(steam, app.id, &file.cloud_name);
         match export_game(&snapshot, folder, app, &place) {
-            Ok(()) => report.backups += 1,
+            Ok(left_out) => {
+                report.backups += 1;
+                if left_out > 0 {
+                    let reason = say!(
+                        "写好了，但有 {left_out} 个文件在这台电脑上没有位置，没有写进去",
+                        "written, but {left_out} files have no place on this computer and were left out"
+                    );
+                    report.skipped.push((app.name.clone(), reason));
+                }
+            }
             Err(e) => report.skipped.push((app.name.clone(), format!("{e:#}"))),
         }
     }
     Ok(report)
 }
 
+// 返回有几个文件没有写进去
 fn export_game(
     snapshot: &crate::snapshot::Snapshot,
     folder: &Path,
     app: &App,
     place: &dyn Fn(&SnapshotFile) -> Option<PathBuf>,
-) -> Result<()> {
+) -> Result<usize> {
     let target = folder.join(folder_name(&app.name));
     ensure!(
         !target.exists(),
@@ -285,8 +295,12 @@ fn export_game(
         backups: Vec::new(),
     };
     let mut files = BTreeMap::new();
+    let mut left_out = 0;
     for file in &snapshot.manifest.files {
-        let Some(path) = place(file) else { continue };
+        let Some(path) = place(file) else {
+            left_out += 1;
+            continue;
+        };
         let path = path.to_string_lossy().replace('\\', "/");
         let (drive, prefix, rest) = split_drive(&path);
         mapping.drives.insert(drive.clone(), prefix);
@@ -319,7 +333,7 @@ fn export_game(
         children: Vec::new(),
     });
     std::fs::write(target.join(MAPPING), yaml_serde::to_string(&mapping)?)?;
-    Ok(())
+    Ok(left_out)
 }
 
 // `C:/a` → (`drive-C`, `C:`, `a`)；`/a` → (`drive-0`, 空, `a`)

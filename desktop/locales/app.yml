@@ -1065,6 +1065,9 @@ step.notNeeded:
 step.notDone:
   en: "Not done"
   zh: "没有执行"
+outcome.cloudNotRead:
+  en: ". The cloud could not be read, so newer versions there are not included."
+  zh: "。没能读取云端，那边如果有更新的版本，不在其中"
 fileMoment.cloudDelete:
   en: "Deleted from the cloud with this app"
   zh: "用本程序从云端删除"

@@ -344,7 +344,7 @@ impl AppHandlers {
             dialogs.show_error(misc.i18n.error_select_files_to_delete());
             return false;
         }
-        if let Err(e) = back_up_before_delete(file_list, app_id) {
+        if let Err(e) = back_up_before_delete(file_list, app_id, &self.steam_manager) {
             dialogs.show_error(&misc.i18n.error_backup_before_delete(&format!("{e:#}")));
             return false;
         }
@@ -969,20 +969,22 @@ impl AppHandlers {
 }
 
 // 备份没成功就不删
-fn back_up_before_delete(file_list: &FileListState, app_id: u32) -> anyhow::Result<()> {
+fn back_up_before_delete(
+    file_list: &FileListState,
+    app_id: u32,
+    steam_manager: &Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
+) -> anyhow::Result<()> {
     use steam_cloud_engine::{operations::App, snapshot::Snapshots};
-    type Operations = crate::file_manager::FileOperations<crate::steam_worker::SteamWorkerManager>;
     let app = App {
         id: app_id,
         name: format!("App {app_id}"),
     };
-    let snapshots = Snapshots::new(crate::backup::get_backup_root_dir()?);
-    Operations::back_up_before_delete(
+    crate::file_manager::back_up_before_delete(
         &app,
         &file_list.files,
         &file_list.selected_files,
         &file_list.local_save_paths,
-        &snapshots,
-    )?;
-    Ok(())
+        &Snapshots::new(crate::backup::get_backup_root_dir()?),
+        &|file| crate::downloader::cloud_content(file, &file_list.local_save_paths, steam_manager),
+    )
 }

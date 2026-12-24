@@ -283,11 +283,7 @@ impl Operations {
         changes: Vec<PlannedChange>,
     ) -> Result<f64, String> {
         off_ui(move || {
-            anyhow::ensure!(
-                config::get_config().steam.cloud_changes_enabled
-                    || changes.iter().all(|change| change.cloud.is_none()),
-                "The experiment is off: cloud_changes_enabled"
-            );
+            allow_cloud_changes(changes.iter().any(|change| change.cloud.is_some()))?;
             let changes = changes
                 .into_iter()
                 .map(engine::Change::try_from)
@@ -299,7 +295,12 @@ impl Operations {
 
     /// Does what is left of a finished operation again. Resolves to the new operation's id.
     pub async fn retry(id: f64) -> Result<f64, String> {
-        off_ui(move || Ok(operations()?.retry(id as i64, snapshots()?)? as f64)).await
+        off_ui(move || {
+            let (operations, id) = (operations()?, id as i64);
+            allow_cloud_changes(operations.changes_cloud(id))?;
+            Ok(operations.retry(id, snapshots()?)? as f64)
+        })
+        .await
     }
 
     /// Stops an operation after the request it is waiting for.
@@ -324,6 +325,16 @@ pub(crate) fn operations() -> anyhow::Result<&'static engine::Operations> {
 pub(crate) fn snapshots() -> anyhow::Result<Snapshots> {
     let keep = config::get_config().backup.keep_automatic;
     Ok(Snapshots::new(backup::get_backup_root_dir()?).keeping(keep))
+}
+
+// The user can turn the experiment off between a failure and trying again.
+fn allow_cloud_changes(wanted: bool) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !wanted || config::get_config().steam.cloud_changes_enabled,
+        "{}",
+        engine::experiment_is_off()
+    );
+    Ok(())
 }
 
 fn start(

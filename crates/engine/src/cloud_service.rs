@@ -679,7 +679,8 @@ pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     // 记录调用的假 Steam；`refused` 里的文件拒绝改动，`stuck` 里的答应了但不改，
-    // `silent` 里的改了但没有回应，`unreadable` 里的下载不了
+    // `silent` 里的改了但没有回应，`unreadable` 里的下载不了，
+    // `replaced_after_download` 里的一下载完就被别的电脑换成新版本
     #[derive(Default)]
     pub(crate) struct FakeSteam {
         pub(crate) files: RefCell<BTreeMap<String, Vec<u8>>>,
@@ -687,6 +688,7 @@ pub(crate) mod tests {
         pub(crate) stuck: Vec<&'static str>,
         pub(crate) silent: Vec<&'static str>,
         pub(crate) unreadable: Vec<&'static str>,
+        pub(crate) replaced_after_download: Vec<&'static str>,
         pub(crate) lists_without_reply: RefCell<usize>,
         pub(crate) calls: RefCell<Vec<(String, Vec<u8>)>>,
         pub(crate) sent: RefCell<Vec<u8>>,
@@ -745,8 +747,15 @@ pub(crate) mod tests {
             if self.unreadable.contains(&file.filename.as_str()) {
                 bail!("no download");
             }
-            let files = self.files.borrow();
-            files.get(&file.filename).cloned().context("no such file")
+            let mut files = self.files.borrow_mut();
+            let data = files.get(&file.filename).cloned().context("no such file")?;
+            if self
+                .replaced_after_download
+                .contains(&file.filename.as_str())
+            {
+                files.insert(file.filename.clone(), b"newer".to_vec());
+            }
+            Ok(data)
         }
 
         fn send(&self, _: &UploadBlock, body: &[u8]) -> Result<()> {

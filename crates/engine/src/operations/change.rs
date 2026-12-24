@@ -50,6 +50,8 @@ struct Checked<'a> {
     remote: Option<RemoteFile>,
     /// 本地文件的位置；不动本地时为 `None`。
     local_path: Option<PathBuf>,
+    /// 这台电脑上现有的文件。只改云端时也要备份它：Steam 下次同步可能会删掉或盖掉它
+    on_disk: Option<PathBuf>,
     cloud: Option<&'a CloudChange>,
     local: Option<&'a LocalChange>,
 }
@@ -104,7 +106,11 @@ impl<S: SteamService> Runner<'_, S> {
                 .count();
         });
         Ok(match outcome(done, files.len()) {
-            OperationState::Done => OperationState::Done,
+            OperationState::Done => {
+                // 全部做完才清理：要恢复的可能正是最旧的那个自动备份
+                self.snapshots.prune(self.app.id);
+                OperationState::Done
+            }
             _ if self.recorder.is_cancelled() => OperationState::Cancelled,
             state => state,
         })
@@ -132,7 +138,13 @@ impl<S: SteamService> Runner<'_, S> {
             let sha = remote.as_ref().map(|file| file.file_sha.to_lowercase());
             let uses_cloud =
                 change.cloud.is_some() || matches!(change.local, Some(LocalChange::WriteCloud));
-            if uses_cloud && sha != change.cloud_seen {
+            // 重试时，上次可能已经改好了一侧
+            let already = match &change.cloud {
+                Some(CloudChange::Upload(source)) => sha.as_ref() == Some(&source.sha1),
+                Some(CloudChange::Delete | CloudChange::Forget) => sha.is_none(),
+                None => false,
+            };
+            if uses_cloud && !already && sha != change.cloud_seen {
                 bail!(say!(
                     "云端文件在确认之后变了: {name}",
                     "The file in the cloud changed after you confirmed: {name}"
@@ -158,6 +170,7 @@ impl<S: SteamService> Runner<'_, S> {
             let local_sha = local_path.as_deref().and_then(|path| file_sha1(path).ok());
             files.push(Checked {
                 change,
+                on_disk: (self.place)(self.app.id, name).filter(|path| path.is_file()),
                 cloud: change.cloud.as_ref().filter(|wanted| match wanted {
                     CloudChange::Upload(source) => sha.as_ref() != Some(&source.sha1),
                     CloudChange::Delete | CloudChange::Forget => sha.is_some(),
@@ -165,7 +178,7 @@ impl<S: SteamService> Runner<'_, S> {
                 local: change.local.as_ref().filter(|wanted| match wanted {
                     LocalChange::Write(source) => local_sha.as_ref() != Some(&source.sha1),
                     LocalChange::WriteCloud => local_sha != sha,
-                    LocalChange::Trash => local_sha.is_some(),
+                    LocalChange::Trash => local_path.as_deref().is_some_and(Path::exists),
                 }),
                 remote,
                 local_path,
@@ -215,13 +228,19 @@ impl<S: SteamService> Runner<'_, S> {
                     .with_context(failed)?;
                 saved = Some(remote.file_sha.to_lowercase());
             }
-            if let (Some(_), Some(path), Some(seen)) =
-                (file.local, &file.local_path, &file.change.local_seen)
+            if (file.cloud.is_some() || file.local.is_some())
+                && let Some(path) = &file.on_disk
             {
                 let data = read_file(path).with_context(failed)?;
-                if saved != Some(hex(&Sha1::digest(&data))) {
+                let sha1 = Some(hex(&Sha1::digest(&data)));
+                // 上传的就是这份内容时，它不会丢
+                let uploaded = sources(file.change)
+                    .map(|source| source.sha1.clone())
+                    .next();
+                if saved != sha1 && uploaded != sha1 {
+                    let time = LocalSeen::at(path).and_then(|seen| seen.time);
                     writer
-                        .add(name, Side::Local, &data, seen.time)
+                        .add(name, Side::Local, &data, time)
                         .with_context(failed)?;
                 }
             }
@@ -231,7 +250,6 @@ impl<S: SteamService> Runner<'_, S> {
             let snapshot = writer.finish()?;
             self.recorder
                 .update(|operation| operation.output = Some(snapshot.path));
-            self.snapshots.prune(self.app.id);
         }
         Ok(())
     }
@@ -252,6 +270,24 @@ impl<S: SteamService> Runner<'_, S> {
                 .collect::<Vec<_>>()
         };
         let batch = self.recorder.step(StepKind::BeginBatch, |step| {
+            // 备份要花时间，期间别的电脑可能传了新版本，它不在备份里
+            let now = service.files(app_id);
+            self.take_calls(step);
+            let now: HashMap<String, String> = now?
+                .into_iter()
+                .map(|file| (file.filename, file.file_sha.to_lowercase()))
+                .collect();
+            for file in &changed {
+                let backed_up = file.remote.as_ref().map(|remote| remote.file_sha.to_lowercase());
+                let name = file.name();
+                ensure!(
+                    now.get(name) == backed_up.as_ref(),
+                    say!(
+                        "备份期间云端文件变了，没有改动: {name}",
+                        "The file in the cloud changed during the backup, so nothing was changed: {name}"
+                    )
+                );
+            }
             let batch = service.begin_batch(app_id, names(true), names(false));
             self.take_calls(step);
             let batch = batch?;
@@ -443,8 +479,13 @@ impl<S: SteamService> Runner<'_, S> {
 
 fn unchanged(path: &Path, change: &Change) -> Result<()> {
     let name = &change.cloud_name;
+    let already = match &change.local {
+        Some(LocalChange::Write(source)) => file_sha1(path).is_ok_and(|sha1| sha1 == source.sha1),
+        Some(LocalChange::Trash) => !path.exists(),
+        _ => false,
+    };
     ensure!(
-        LocalSeen::at(path) == change.local_seen,
+        already || LocalSeen::at(path) == change.local_seen,
         say!(
             "本地文件在确认之后变了: {name}",
             "The file on this computer changed after you confirmed: {name}"

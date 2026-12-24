@@ -2,7 +2,7 @@ use crate::cloud_file::CloudFile;
 use crate::path_resolver::{get_root_description, resolve_cloud_file_path};
 use crate::remote_storage::RemoteStorage;
 use crate::vdf_parser::{VdfFileEntry, VdfParser};
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use chrono::{Local, TimeZone};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -652,32 +652,6 @@ impl<S: RemoteStorage> FileOperations<S> {
         })
     }
 
-    /// 删除之前，把选中文件的本地内容存成一个备份；本地都没有时返回 `None`。
-    pub fn back_up_before_delete(
-        app: &crate::operations::App,
-        files: &[CloudFile],
-        selected: &[usize],
-        local_save_paths: &[(String, PathBuf)],
-        snapshots: &crate::snapshot::Snapshots,
-    ) -> Result<Option<crate::snapshot::Snapshot>> {
-        use crate::snapshot::{Side, SnapshotReason};
-        let steam = crate::vdf_parser::VdfParser::new().ok();
-        let mut writer = snapshots.create(app.id, &app.name, SnapshotReason::BeforeDelete)?;
-        for file in selected.iter().filter_map(|index| files.get(*index)) {
-            let path = crate::conflict::local_copy(file, app.id, steam.as_ref(), local_save_paths);
-            let Some(path) = path.filter(|path| path.is_file()) else {
-                continue;
-            };
-            let name = crate::game_files::cloud_name(file.root, &file.name);
-            let time = file.timestamp.map(|time| time.timestamp());
-            writer.add(&name, Side::Local, &std::fs::read(&path)?, time)?;
-        }
-        if writer.is_empty() {
-            return Ok(None);
-        }
-        writer.finish().map(Some)
-    }
-
     pub fn delete_by_indices(
         &self,
         app_id: u32,
@@ -974,6 +948,42 @@ impl<S: RemoteStorage> FileOperations<S> {
             failed: failed_files,
         }
     }
+}
+
+/// 删除之前，把选中文件的云端和本地内容存成一个备份；有一份拿不到就返回错误，调用者不能继续删。
+/// `cloud` 取一个文件在云端的内容。
+pub fn back_up_before_delete(
+    app: &crate::operations::App,
+    files: &[CloudFile],
+    selected: &[usize],
+    local_save_paths: &[(String, PathBuf)],
+    snapshots: &crate::snapshot::Snapshots,
+    cloud: &dyn Fn(&CloudFile) -> Result<Vec<u8>>,
+) -> Result<()> {
+    use crate::snapshot::{Side, SnapshotReason};
+    let steam = crate::vdf_parser::VdfParser::new().ok();
+    let mut writer = snapshots.create(app.id, &app.name, SnapshotReason::BeforeDelete)?;
+    for file in selected.iter().filter_map(|index| files.get(*index)) {
+        let name = crate::game_files::cloud_name(file.root, &file.name);
+        let time = file.timestamp.map(|time| time.timestamp());
+        let mut kept = None;
+        if file.is_persisted {
+            let data = cloud(file).with_context(|| name.clone())?;
+            writer.add(&name, Side::Cloud, &data, time)?;
+            kept = Some(data);
+        }
+        let path = crate::conflict::local_copy(file, app.id, steam.as_ref(), local_save_paths);
+        if let Some(path) = path.filter(|path| path.is_file()) {
+            let data = std::fs::read(&path).with_context(|| path.display().to_string())?;
+            if kept.as_ref() != Some(&data) {
+                writer.add(&name, Side::Local, &data, time)?;
+            }
+        }
+    }
+    if !writer.is_empty() {
+        writer.finish()?;
+    }
+    Ok(())
 }
 
 // 文件操作失败的原因
@@ -1517,32 +1527,54 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_local_content_is_kept_before_a_delete() {
-        let folder = tempfile::tempdir().unwrap();
+    // 云端内容由 `cloud` 给出，本地是 "mine"
+    fn back_up(
+        cloud: &dyn Fn(&CloudFile) -> anyhow::Result<Vec<u8>>,
+    ) -> anyhow::Result<Vec<(crate::snapshot::Side, Vec<u8>)>> {
+        let folder = tempfile::tempdir()?;
         let saves = folder.path().join("saves");
-        std::fs::create_dir(&saves).unwrap();
-        std::fs::write(saves.join("save.dat"), b"mine").unwrap();
+        std::fs::create_dir(&saves)?;
+        std::fs::write(saves.join("save.dat"), b"mine")?;
         let snapshots = crate::snapshot::Snapshots::new(folder.path().join("backups"));
         // 没有游戏用这个编号，路径只能来自扫描到的目录
         let app = crate::operations::App {
             id: u32::MAX,
             name: "Game".to_string(),
         };
-
-        let snapshot = FileOperations::<RefusingStorage>::back_up_before_delete(
+        super::back_up_before_delete(
             &app,
             &[cloud_only_file("save.dat", 1)],
             &[0],
             &[("GameInstall (1)".to_string(), saves)],
             &snapshots,
-        )
-        .unwrap()
-        .unwrap();
+            cloud,
+        )?;
+        let snapshot = snapshots.list(app.id).remove(0);
+        let read = |file| Ok((file_side(file), snapshot.read(file)?));
+        snapshot.manifest.files.iter().map(read).collect()
+    }
 
-        let file = &snapshot.manifest.files[0];
+    fn file_side(file: &crate::snapshot::SnapshotFile) -> crate::snapshot::Side {
         assert_eq!(file.cloud_name, "%GameInstall%save.dat");
-        assert_eq!(snapshot.read(file).unwrap(), b"mine");
+        file.side
+    }
+
+    #[test]
+    fn both_versions_are_kept_before_a_delete() {
+        use crate::snapshot::Side;
+        let kept = back_up(&|_| Ok(b"theirs".to_vec())).unwrap();
+        assert_eq!(
+            kept,
+            [
+                (Side::Cloud, b"theirs".to_vec()),
+                (Side::Local, b"mine".to_vec())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cloud_version_that_cannot_be_read_stops_the_delete() {
+        assert!(back_up(&|_| anyhow::bail!("offline")).is_err());
     }
 
     fn task(name: &str) -> UploadTask {

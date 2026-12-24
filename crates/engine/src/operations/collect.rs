@@ -6,6 +6,9 @@ use crate::game_files::{FileStatus, GameFile};
 use crate::snapshot::{Side, SnapshotReason, save_new};
 use anyhow::bail;
 
+/// 步骤里记着这一项时，备份的是这台电脑上的版本，值是没读到云端的原因。
+const CLOUD_NOT_READ: &str = "cloud_not_read";
+
 struct Found {
     file: GameFile,
     remote: Option<RemoteFile>,
@@ -25,6 +28,8 @@ impl Found {
     fn side(&self) -> Side {
         match self.file.status {
             FileStatus::LocalOnly => Side::Local,
+            // 离线时读的是本地，云端可能已经有更新的版本
+            _ if self.offline.is_some() => Side::Local,
             _ => Side::Cloud,
         }
     }
@@ -39,6 +44,7 @@ impl<S: SteamService> Runner<'_, S> {
         })?;
         self.list(&files);
         self.recorder.step(StepKind::Backup, |step| {
+            note_offline(step, &files);
             let reason = if automatic {
                 SnapshotReason::Automatic
             } else {
@@ -74,6 +80,7 @@ impl<S: SteamService> Runner<'_, S> {
         self.recorder
             .update(|operation| operation.output = Some(folder.to_path_buf()));
         self.recorder.step(StepKind::Save, |step| {
+            note_offline(step, &files);
             self.each(step, &files, |found, data| {
                 save_new(folder, &found.file.cloud_name, data).map(|_| ())
             })
@@ -107,7 +114,7 @@ impl<S: SteamService> Runner<'_, S> {
                 if self.recorder.is_cancelled() {
                     return Ok(OperationState::Cancelled);
                 }
-                let result = self.back_up_app(app);
+                let result = self.back_up_app(step, app);
                 self.take_calls(step);
                 let name = app.id.to_string();
                 match result {
@@ -130,8 +137,9 @@ impl<S: SteamService> Runner<'_, S> {
     }
 
     // 备份一个应用的全部文件，返回总大小；有文件没读到时，读到的仍然留下
-    fn back_up_app(&self, app: &App) -> Result<u64> {
+    fn back_up_app(&self, step: &StepRecorder, app: &App) -> Result<u64> {
         let files = self.find(app.id, &[])?;
+        note_offline(step, &files);
         let mut writer = self
             .snapshots
             .create(app.id, &app.name, SnapshotReason::Manual)?;
@@ -259,6 +267,17 @@ impl<S: SteamService> Runner<'_, S> {
                 ))
             }
         }
+    }
+}
+
+// 没读到云端也能备份，但要让用户知道：更新的版本可能在云端
+fn note_offline(step: &StepRecorder, files: &[Found]) {
+    if let Some(reason) = files.iter().find_map(|found| found.offline.clone()) {
+        step.update(|step| {
+            if !step.facts.iter().any(|(name, _)| name == CLOUD_NOT_READ) {
+                step.facts.push((CLOUD_NOT_READ.to_string(), reason));
+            }
+        });
     }
 }
 

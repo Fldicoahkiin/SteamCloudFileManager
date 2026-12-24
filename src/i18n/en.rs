@@ -1417,7 +1417,7 @@ pub fn update_with_package_manager(command: Option<&str>) -> String {
 
 pub fn error_backup_before_delete(error: &str) -> String {
     format!(
-        "Could not back up the local files first, so nothing was deleted: {}",
+        "Could not back up the files first, so nothing was deleted: {}",
         error
     )
 }

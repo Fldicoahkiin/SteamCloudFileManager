@@ -146,6 +146,13 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
 /// 一个云文件在这台电脑上的位置，不管现在有没有。
 pub fn local_path(steam: &VdfParser, app_id: u32, cloud_name: &str) -> Option<PathBuf> {
     let (root, name) = split_cloud_name(cloud_name);
+    // 没有这些规则会算出另一个文件夹
+    crate::path_resolver::ensure_root_overrides(app_id, || {
+        steam
+            .get_ufs_config(app_id)
+            .map(|ufs| ufs.rootoverrides)
+            .unwrap_or_default()
+    });
     resolve_cloud_file_path(
         root,
         name,
