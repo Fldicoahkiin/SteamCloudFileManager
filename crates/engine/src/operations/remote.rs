@@ -8,13 +8,6 @@ use std::process::{Child, Command, Stdio};
 impl<S: SteamService> Runner<'_, S> {
     pub(super) fn copy_backups(&self, remote: &str, fetch: bool) -> Result<OperationState> {
         self.recorder.step(StepKind::Check, |step| {
-            ensure!(
-                is_named_destination(remote),
-                say!(
-                    "请填 rclone 里配置好的远端名字，例如 nas:steam-saves；不接受带参数的写法，里面可能有密码",
-                    "Use the name of a remote set up in rclone, such as nas:steam-saves; connection strings are not taken because they can hold a password"
-                )
-            );
             let version = rclone(&["version"])
                 .stderr(Stdio::null())
                 .output()
@@ -84,7 +77,7 @@ impl<S: SteamService> Runner<'_, S> {
 }
 
 // 本地文件夹或 `名字:路径`。`:webdav,pass=…:` 和 `nas,pass=…:` 这类写法带参数，会随操作记录存下来
-fn is_named_destination(remote: &str) -> bool {
+pub(super) fn is_named_destination(remote: &str) -> bool {
     let name = remote.split(':').next().unwrap_or_default();
     !name.trim().is_empty() && !name.starts_with('-') && !name.contains([',', '='])
 }

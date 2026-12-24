@@ -6,6 +6,7 @@ use steam_cloud_engine::{
     backup,
     config::{self, SteamPathValidation},
     language, logger,
+    operations::Task,
 };
 
 /// What the user chose, kept in config.toml.
@@ -77,6 +78,10 @@ impl Settings {
     /// Saves the settings.
     pub async fn write(preferences: Preferences) -> Result<(), String> {
         off_ui(move || {
+            let remote = preferences.remote.filter(|remote| !remote.is_empty());
+            if let Some(remote) = &remote {
+                Task::copy_backups(remote, false)?;
+            }
             config::update_config(|config| {
                 config.appearance.theme_mode = preferences.theme;
                 config.appearance.language = preferences.language;
@@ -85,7 +90,7 @@ impl Settings {
                 config.ui.welcomed = preferences.welcomed;
                 config.ui.sidebar_width = preferences.sidebar_width;
                 config.backup.keep_automatic = preferences.keep_automatic.map(|keep| keep as usize);
-                config.backup.remote = preferences.remote.filter(|remote| !remote.is_empty());
+                config.backup.remote = remote;
             })
         })
         .await

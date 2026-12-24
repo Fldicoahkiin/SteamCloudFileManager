@@ -206,7 +206,7 @@ test("files hidden by a search are not acted on", async () => {
 
 test("a backup is restored to both sides as they were seen", async () => {
   const { app, asked } = await openGame({
-    places: [{ cloudName: "a.sav", path: "/saves/a.sav", file: { size: 25, time: TIME, sha1: "sha-a.sav" } }],
+    places: [{ cloudName: "a.sav", isSave: true, path: "/saves/a.sav", file: { size: 25, time: TIME, sha1: "sha-a.sav" } }],
   });
   await app.press("Backups");
   await app.press("Restore…");
@@ -231,12 +231,20 @@ test("a backup is restored to both sides as they were seen", async () => {
 test("while the experiment is off a backup is restored to this computer only", async () => {
   const { app, asked } = await openGame({
     preferences: { cloudChanges: false },
-    places: [{ cloudName: "a.sav", path: "/saves/a.sav" }],
+    places: [{ cloudName: "a.sav", isSave: true, path: "/saves/a.sav" }],
   });
   await app.press("Backups");
   await app.press("Restore…");
   await app.press("Restore");
   expect(asked[0].changes).toMatchObject([{ cloud: null, local: "write", localSeen: null }]);
+});
+
+test("a file that is no save of the game is not restored", async () => {
+  const { app } = await openGame({ places: [{ cloudName: "a.sav", isSave: false, path: "/Users/ada/.zshrc" }] });
+  await app.press("Backups");
+  await app.press("Restore…");
+  expect(app.shows("Some files are not saves of this game and are left out.")).toBe(true);
+  expect(app.enabled("Restore")).toBe(false);
 });
 
 test("uploaded files go to the folder most files are in and say what they replace", async () => {

@@ -106,23 +106,24 @@ export function compare(kept: SnapshotFile, now: Version | null | undefined): Re
   return kept.size === now.size ? "unknown" : "differs";
 }
 
-/** Files of a backup, put back where `target` says; a file with no place on this computer goes to the cloud alone. */
+/** Files of a backup, put back where `target` says; a file with no place on this computer goes to the cloud alone, and one that is no save of the game is left out. */
 export function planRestore(files: SnapshotFile[], target: Target, cloud: CloudFile[], places: Place[]): PlannedFile[] {
   return files.flatMap((file) => {
     const inCloud = cloud.find((item) => item.cloudName === file.cloudName)?.cloud ?? null;
     const place = places.find((item) => item.cloudName === file.cloudName);
+    if (!place?.isSave) return [];
     const toCloud = target !== "local";
-    const toLocal = target !== "cloud" && place?.path != null;
+    const toLocal = target !== "cloud" && place.path != null;
     if (!toCloud && !toLocal) return [];
     return [
       {
         cloudName: file.cloudName,
         size: file.size,
-        replaces: (toCloud && inCloud != null) || (toLocal && place?.file != null),
+        replaces: (toCloud && inCloud != null) || (toLocal && place.file != null),
         change: {
           cloudName: file.cloudName,
           cloudSeen: inCloud?.sha1 ?? null,
-          localSeen: seen(place?.file),
+          localSeen: seen(place.file),
           cloud: toCloud ? ("upload" as const) : null,
           local: toLocal ? ("write" as const) : null,
           source: file.path,

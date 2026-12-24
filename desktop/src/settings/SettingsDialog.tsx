@@ -158,11 +158,21 @@ function BackupSettings() {
 function Remote() {
   const typed = signal<string | null>(null);
   const value = () => typed() ?? preferences().remote ?? "";
+  const error = signal<string | null>(null);
   const save = async () => {
-    if (typed() !== null) await savePreferences({ remote: value().trim() || null });
+    if (typed() === null) return;
+    error.set(null);
+    const before = preferences().remote ?? null;
+    try {
+      await savePreferences({ remote: value().trim() || null });
+    } catch (failure) {
+      preferences.set({ ...preferences(), remote: before });
+      error.set(String(failure));
+    }
   };
   const copy = async (fetch: boolean) => {
     await save();
+    if (error()) return;
     await copyBackups(fetch);
     dialog.set(null);
   };
@@ -181,6 +191,7 @@ function Remote() {
         <Button label={t("action.fetchBackups")} disabled={!value().trim()} onPress={() => void copy(true)} />
         <Button label={t("action.sendBackups")} disabled={!value().trim()} onPress={() => void copy(false)} />
       </View>
+      {error() ? <Text class="select-text text-xs text-destructive">{error()!}</Text> : null}
     </View>
   );
 }

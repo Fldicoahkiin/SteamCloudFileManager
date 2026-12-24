@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+// Steam 输入把每个游戏的手柄配置存在这个应用里
+const CONTROLLER_LAYOUTS: u32 = 241_100;
+
 /// 文件在一侧的样子。
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileVersion {
@@ -166,8 +169,20 @@ pub fn is_save(steam: &VdfParser, app_id: u32, cloud_name: &str) -> bool {
             .get_ufs_config(app_id)
             .is_ok_and(|ufs| ufs.savefiles.iter().any(|rule| follows(rule, root, name)))
     };
-    // Root 0 是 Steam 给这个应用单独留的目录
-    root == 0 || recorded() || ruled()
+    // Root 0 是 Steam 给这个应用单独留的目录；手柄配置没有存档规则，删掉以后也没有记录
+    root == 0 || is_controller_layout(app_id, root, name) || recorded() || ruled()
+}
+
+// `1021911369/config/504230/controller_mobile_touch.vdf`：账号编号开头的 VDF
+fn is_controller_layout(app_id: u32, root: u32, name: &str) -> bool {
+    let mut parts = name.split('/');
+    app_id == CONTROLLER_LAYOUTS
+        && root == RootType::GameInstall.to_u32()
+        && parts
+            .next()
+            .is_some_and(|account| account.parse::<u32>().is_ok())
+        && parts.next() == Some("config")
+        && name.ends_with(".vdf")
 }
 
 fn follows(rule: &SaveFileConfig, root: u32, name: &str) -> bool {

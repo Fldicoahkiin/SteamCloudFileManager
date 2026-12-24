@@ -134,6 +134,7 @@ impl Computer {
             files: &|_, live| Ok(self.files(live)),
             snapshots: &self.snapshots(),
             app: &app,
+            kind,
         }
         .perform(&task)
         .unwrap_or(OperationState::Failed);
@@ -143,6 +144,10 @@ impl Computer {
 
     fn change(&self, changes: Vec<Change>) -> Operation {
         self.perform(OperationKind::CloudDelete, Task::Change { changes })
+    }
+
+    fn restore_from_backup(&self, changes: Vec<Change>) -> Operation {
+        self.perform(OperationKind::Restore, Task::Change { changes })
     }
 
     // 云端和本地都是现在的样子，还没有要求改动
@@ -587,16 +592,21 @@ fn an_offline_backup_keeps_local_files_and_names_the_ones_it_could_not_get() {
 }
 
 #[test]
-fn a_backup_cannot_write_outside_the_games_saves() {
-    let computer = Computer::new(FakeSteam::with(&[]));
+fn a_backup_cannot_bring_in_a_file_that_is_not_a_save() {
     let name = "%MacHome%.zshrc";
-    let restore = Change {
-        cloud: None,
-        ..computer.restore(name, b"planted")
+    let computer = Computer::new(FakeSteam::with(&[name]));
+    let restore = computer.restore(name, b"planted");
+    // 只传到云端也不行：Steam 会把它写到本地
+    let to_cloud = Change {
+        local: None,
+        ..restore.clone()
     };
 
-    let operation = computer.change(vec![restore]);
+    for change in [restore, to_cloud] {
+        let operation = computer.restore_from_backup(vec![change]);
+        assert_eq!(operation.state, OperationState::Failed);
+    }
 
-    assert_eq!(operation.state, OperationState::Failed);
+    assert_eq!(computer.cloud(name).unwrap(), content(name));
     assert!(!computer.local(name).exists());
 }

@@ -1,6 +1,6 @@
 //! 给反馈问题用的诊断信息，去掉了账号、用户名和密码；还有到 Steam 云的网络检测。
 
-use crate::operations::Operation;
+use crate::operations::{Operation, Task};
 use crate::{cloud_log, config, logger, steam_process, vdf_parser::VdfParser};
 use anyhow::Result;
 use std::fmt::Write;
@@ -56,7 +56,8 @@ pub fn report(version: &str, app_ids: &[u32], operations: &[Operation]) -> Resul
 
     writeln!(text, "\n== operations ==")?;
     for operation in operations.iter().take(OPERATIONS) {
-        writeln!(text, "{}", serde_json::to_string(operation)?)?;
+        let operation = without_remote(operation.clone());
+        writeln!(text, "{}", serde_json::to_string(&operation)?)?;
     }
 
     if let Ok(steam) = &steam {
@@ -79,12 +80,20 @@ pub fn report(version: &str, app_ids: &[u32], operations: &[Operation]) -> Resul
         }
     }
 
-    if let Some(remote) = &settings.backup.remote {
-        text = text.replace(remote.as_str(), "<remote>");
-    }
     let account = steam.as_ref().ok().map(|steam| steam.get_user_id());
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
     Ok(redact(&text, account, home.as_deref().map(Path::new)))
+}
+
+// 远端的名字和路径可能说明用户是谁
+fn without_remote(mut operation: Operation) -> Operation {
+    if let Task::CopyBackups { remote, .. } = &mut operation.task {
+        *remote = "<remote>".to_string();
+        for step in &mut operation.steps {
+            step.facts.retain(|(name, _)| name == "rclone");
+        }
+    }
+    operation
 }
 
 // 去掉账号编号、用户目录，网址只留协议和主机：路径里可能有下载签名，前面可能有账号密码

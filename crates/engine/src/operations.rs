@@ -152,6 +152,23 @@ pub enum Task {
     },
 }
 
+impl Task {
+    /// 和 rclone 远端之间复制备份。带参数的写法里可能有密码，不接受，免得存进操作记录。
+    pub fn copy_backups(remote: &str, fetch: bool) -> Result<Self> {
+        ensure!(
+            remote::is_named_destination(remote),
+            say!(
+                "请填 rclone 里配置好的远端名字，例如 nas:steam-saves；不接受带参数的写法，里面可能有密码",
+                "Use the name of a remote set up in rclone, such as nas:steam-saves; connection strings are not taken because they can hold a password"
+            )
+        );
+        Ok(Self::CopyBackups {
+            remote: remote.to_string(),
+            fetch,
+        })
+    }
+}
+
 /// 一个文件要改成什么样；`None` 是不动那一侧。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Change {
@@ -290,6 +307,7 @@ impl Operations {
                 files: &files,
                 snapshots: &snapshots,
                 app: &app,
+                kind,
             }
             .perform(&task)
         })
@@ -646,6 +664,7 @@ struct Runner<'a, S = SteamClientConnection> {
     files: Files<'a>,
     snapshots: &'a Snapshots,
     app: &'a App,
+    kind: OperationKind,
 }
 
 impl<S: SteamService> Runner<'_, S> {

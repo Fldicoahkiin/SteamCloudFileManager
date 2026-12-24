@@ -1047,15 +1047,18 @@ ludusavi.done:
 ludusavi.skipped:
   en: "Skipped %{count} games:"
   zh: "跳过了 %{count} 个游戏："
-fileMoment.cloudDelete:
-  en: "Deleted from the cloud with this app"
-  zh: "用本程序从云端删除"
 fileMoment.sendBackups:
   en: "Backups copied"
   zh: "备份已复制"
 fileMoment.fetchBackups:
   en: "Backups fetched"
   zh: "备份已取回"
+change.restore.notSaves:
+  en: "Some files are not saves of this game and are left out."
+  zh: "有的文件不是这个游戏的存档，不会恢复。"
+fileMoment.cloudDelete:
+  en: "Deleted from the cloud with this app"
+  zh: "用本程序从云端删除"
 outcome.cancelled:
   en: "Stopped before anything was changed"
   zh: "已停止，没有改动任何文件"

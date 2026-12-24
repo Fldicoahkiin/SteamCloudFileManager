@@ -270,7 +270,7 @@ impl Operations {
             } else {
                 engine::OperationKind::SendBackups
             };
-            start(kind, 0, String::new(), Task::CopyBackups { remote, fetch })
+            start(kind, 0, String::new(), Task::copy_backups(&remote, fetch)?)
         })
         .await
     }

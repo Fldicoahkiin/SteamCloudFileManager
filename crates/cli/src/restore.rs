@@ -29,16 +29,18 @@ pub fn plan(
     };
     let mut changes = Vec::new();
     for file in files {
+        ensure!(
+            game_files::is_save(&steam, app_id, &file.cloud_name),
+            "{} is not in a save location of the game",
+            file.cloud_name
+        );
         let source = source(snapshot, file)?;
         let cloud_seen = cloud.get(&file.cloud_name).cloned();
         let place = game_files::local_path(&steam, app_id, &file.cloud_name)
-            .filter(|_| target != Target::Cloud)
-            .filter(|_| {
-                cloud_seen.is_some() || game_files::is_save(&steam, app_id, &file.cloud_name)
-            });
+            .filter(|_| target != Target::Cloud);
         ensure!(
             place.is_some() || target != Target::Local,
-            "{} is not in a save location of the game on this computer; is the game installed?",
+            "this computer has no place for {}; is the game installed?",
             file.cloud_name
         );
         let to_cloud = target != Target::Local && cloud_seen.as_ref() != Some(&source.sha1);

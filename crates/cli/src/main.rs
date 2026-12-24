@@ -194,7 +194,7 @@ fn run(command: Command, output: &Output) -> Result<ExitCode> {
                 Direction::Send => (OperationKind::SendBackups, false),
                 Direction::Fetch => (OperationKind::FetchBackups, true),
             };
-            let task = Task::CopyBackups { remote, fetch };
+            let task = Task::copy_backups(&remote, fetch)?;
             return perform(kind, account(), task, output);
         }
     }

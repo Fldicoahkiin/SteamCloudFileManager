@@ -194,6 +194,7 @@ function RestorePreview(props: PreviewProps & { game: Game; snapshot: Snapshot }
   const picked = computed(() => props.snapshot.files.filter((file) => !excluded().has(file.path)));
   const plan = computed(() => planRestore(picked(), target(), now()?.files ?? [], now()?.places ?? []));
   const noPlace = () => target() !== "cloud" && picked().some((file) => !now()?.places.find((place) => place.cloudName === file.cloudName)?.path);
+  const foreign = () => now()?.places.some((place) => !place.isSave) === true;
   const toggle = (file: SnapshotFile, on: boolean) => {
     const next = new Set(excluded());
     if (on) {
@@ -274,7 +275,8 @@ function RestorePreview(props: PreviewProps & { game: Game; snapshot: Snapshot }
                 />
               </View>
             )}
-            {noPlace() ? <Text class="text-xs text-local">{t("change.restore.noPlace")}</Text> : null}
+            {foreign() ? <Text class="text-xs text-local">{t("change.restore.notSaves")}</Text> : null}
+        {noPlace() ? <Text class="text-xs text-local">{t("change.restore.noPlace")}</Text> : null}
           </View>
         </Preview>
       )}
