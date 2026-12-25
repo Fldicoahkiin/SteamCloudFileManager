@@ -47,7 +47,7 @@ pub fn disconnect_sync_hint() -> &'static str {
 }
 
 pub fn refresh_open_url_hint() -> &'static str {
-    "在 Steam 中打开云存储页面"
+    "重新读取文件列表，并在 Steam 中打开云存储页面"
 }
 
 pub fn show_appinfo_vdf() -> &'static str {
@@ -429,10 +429,6 @@ pub fn upload_progress(current: usize, total: usize) -> String {
     format!("进度: {} / {} 文件", current, total)
 }
 
-pub fn speed(speed: &str) -> String {
-    format!("速度: {}/s", speed)
-}
-
 pub fn upload_complete() -> String {
     format!("{} 上传完成", icons::CHECK)
 }
@@ -442,12 +438,7 @@ pub fn upload_success(count: usize) -> String {
 }
 
 pub fn upload_partial(success: usize, failed: usize) -> String {
-    format!(
-        "{} 上传完成：成功 {}，失败 {}",
-        icons::WARNING,
-        success,
-        failed
-    )
+    format!("{} 成功 {}，失败 {}", icons::WARNING, success, failed)
 }
 
 pub fn upload_cancelling() -> &'static str {
@@ -643,6 +634,14 @@ pub fn cloud_status_unknown() -> &'static str {
 
 pub fn cloud_changes_after_disconnect() -> &'static str {
     "点「断开」后，Steam 才会把改动同步到云端"
+}
+
+pub fn upload_incomplete_title() -> &'static str {
+    "有文件没有传上去"
+}
+
+pub fn error_system_app_read_only() -> &'static str {
+    "这是 Steam 客户端自己的文件，只能查看、下载和备份"
 }
 
 pub fn error_other_game_connected() -> &'static str {

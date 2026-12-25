@@ -1,3 +1,4 @@
+use crate::file_manager::UploadEvent;
 use crate::path_resolver::ScannedLocalFile;
 use crate::steam_api::CloudFile;
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ pub struct AsyncHandlers {
     pub scan_games_rx: Option<Receiver<Result<crate::game_scanner::ScanResult, String>>>,
     pub restart_rx: Option<Receiver<crate::steam_process::RestartStatus>>,
     pub upload_rx: Option<Receiver<Result<String, String>>>,
-    pub upload_progress_rx: Option<Receiver<(usize, usize, String)>>,
+    pub upload_progress_rx: Option<Receiver<UploadEvent>>,
     pub update_download_rx: Option<Receiver<Result<PathBuf, String>>>,
     pub backup_rx: Option<Receiver<crate::backup::BackupResult>>,
     pub backup_progress_rx: Option<Receiver<crate::backup::BackupProgress>>,
@@ -89,7 +90,7 @@ impl AsyncHandlers {
         poll_value(&mut self.restart_rx)
     }
 
-    pub fn poll_upload_progress(&mut self) -> Option<(usize, usize, String)> {
+    pub fn poll_upload_progress(&mut self) -> Option<UploadEvent> {
         poll_value(&mut self.upload_progress_rx)
     }
 

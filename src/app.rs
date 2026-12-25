@@ -490,6 +490,11 @@ impl SteamCloudApp {
             if self.transfer_running() {
                 return;
             }
+            let app_id = self.connection.app_id_input.trim().parse().unwrap_or(0);
+            if crate::app_handlers::is_system_app_id(app_id) {
+                self.show_error(self.misc.i18n.error_system_app_read_only());
+                return;
+            }
 
             let mut queue = crate::file_manager::UploadQueue::new();
             let mut added_count = 0;
@@ -572,7 +577,7 @@ impl SteamCloudApp {
         }
 
         // 上传进度
-        if let Some(progress_data) = self.async_handlers.poll_upload_progress() {
+        while let Some(progress_data) = self.async_handlers.poll_upload_progress() {
             self.handlers
                 .handle_upload_progress(progress_data, &mut self.dialogs);
         }
@@ -774,7 +779,10 @@ impl eframe::App for SteamCloudApp {
             crate::ui::TopPanelEvent::ScanGames => self.scan_cloud_games(),
             crate::ui::TopPanelEvent::Connect => self.connect_to_steam(),
             crate::ui::TopPanelEvent::Disconnect => self.disconnect_from_steam(),
-            crate::ui::TopPanelEvent::Refresh => self.open_cloud_url(),
+            crate::ui::TopPanelEvent::Refresh => {
+                self.open_cloud_url();
+                self.refresh_files();
+            }
             crate::ui::TopPanelEvent::Restart => self.request_restart_steam(ui.ctx()),
             crate::ui::TopPanelEvent::None => {}
         }

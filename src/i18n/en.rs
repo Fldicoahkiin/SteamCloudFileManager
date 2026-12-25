@@ -47,7 +47,7 @@ pub fn disconnect_sync_hint() -> &'static str {
 }
 
 pub fn refresh_open_url_hint() -> &'static str {
-    "Open cloud storage page in Steam"
+    "Read the file list again and open the cloud storage page in Steam"
 }
 
 pub fn show_appinfo_vdf() -> &'static str {
@@ -441,10 +441,6 @@ pub fn upload_progress(current: usize, total: usize) -> String {
     format!("Progress: {} / {} files", current, total)
 }
 
-pub fn speed(speed: &str) -> String {
-    format!("Speed: {}/s", speed)
-}
-
 pub fn upload_complete() -> String {
     format!("{} Upload Complete", icons::CHECK)
 }
@@ -460,7 +456,7 @@ pub fn upload_success(count: usize) -> String {
 
 pub fn upload_partial(success: usize, failed: usize) -> String {
     format!(
-        "{} Upload complete: {} succeeded, {} failed",
+        "{} {} succeeded, {} failed",
         icons::WARNING,
         success,
         failed
@@ -684,6 +680,14 @@ pub fn cloud_status_unknown() -> &'static str {
 
 pub fn cloud_changes_after_disconnect() -> &'static str {
     "Steam updates the cloud after you click Disconnect"
+}
+
+pub fn upload_incomplete_title() -> &'static str {
+    "Some files were not uploaded"
+}
+
+pub fn error_system_app_read_only() -> &'static str {
+    "These files belong to the Steam client itself. They can be viewed, downloaded and backed up, but not changed here"
 }
 
 pub fn error_other_game_connected() -> &'static str {

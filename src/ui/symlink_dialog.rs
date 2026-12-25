@@ -213,6 +213,14 @@ impl SymlinkDialog {
             return (i18n.symlink_sync_no_steam().to_string(), true);
         };
 
+        // 窗口开着的时候可能换了游戏，不能写进别的游戏
+        if !steam_mgr
+            .lock()
+            .is_ok_and(|steam| steam.get_app_id() == config.app_id)
+        {
+            return (i18n.error_other_game_connected().to_string(), true);
+        }
+
         // 扫描文件
         let files = match manager.scan_symlink_files(config) {
             Ok(f) => f,
