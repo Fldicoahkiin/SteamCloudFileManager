@@ -184,6 +184,33 @@ jobs:
               with:
                   name: windows-setup
                   path: SteamCloudFileManager-*-setup.exe
+    msix:
+        name: Microsoft Store package
+        needs: app
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  name: app-Windows
+                  path: app
+            - name: Make the package
+              shell: pwsh
+              run: |
+                  $exe = Get-ChildItem app -Recurse -Filter *.exe | Select-Object -First 1
+                  packaging/windows/msix/build.ps1 -Source $exe.DirectoryName -Version 0.0.1 -Out SteamCloudFileManager.msix
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: windows-store-package
+                  path: SteamCloudFileManager.msix
+            - name: Install, start and uninstall it
+              shell: pwsh
+              run: packaging/windows/msix/test.ps1 -Package SteamCloudFileManager.msix -Out shots
+            - uses: actions/upload-artifact@v7
+              if: ${{ !cancelled() }}
+              with:
+                  name: screens-store-package
+                  path: shots
     integrations:
         name: Decky and Playnite
         runs-on: windows-latest
