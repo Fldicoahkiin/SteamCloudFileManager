@@ -1,63 +1,31 @@
 {
-	"fill": "automatic",
+	"fill": {
+		"linear-gradient": ["srgb:0.27,0.28,0.31,1", "srgb:0.12,0.12,0.14,1"],
+		"orientation": {
+			"start": {
+				"x": 0.5,
+				"y": 0
+			},
+			"stop": {
+				"x": 0.5,
+				"y": 1
+			}
+		}
+	},
 	"groups": [
 		{
-			"blur-material": 0.5,
 			"layers": [
 				{
-					"blend-mode-specializations": [
-						{
-							"appearance": "dark",
-							"value": "normal"
-						}
-					],
 					"fill-specializations": [
 						{
 							"value": {
-								"solid": "extended-gray:0.25000,1.00000"
+								"solid": "srgb:0.13,0.14,0.16,1"
 							}
 						},
 						{
 							"appearance": "dark",
 							"value": {
-								"solid": "extended-gray:0.50000,1.00000"
-							}
-						},
-						{
-							"appearance": "tinted",
-							"value": {
-								"solid": "extended-gray:0.50000,1.00000"
-							}
-						}
-					],
-					"glass": false,
-					"hidden": false,
-					"image-name": "cloud.svg",
-					"name": "cloud",
-					"position": {
-						"scale": 1,
-						"translation-in-points": [
-							30.42977368000227, 0.6780542539097268
-						]
-					}
-				},
-				{
-					"fill-specializations": [
-						{
-							"value": {
-								"solid": "extended-gray:0.00000,1.00000"
-							}
-						},
-						{
-							"appearance": "dark",
-							"value": {
-								"solid": "extended-gray:0.75000,1.00000"
-							}
-						},
-						{
-							"appearance": "tinted",
-							"value": {
-								"solid": "extended-gray:1.00000,1.00000"
+								"solid": "srgb:0.13,0.14,0.16,1"
 							}
 						}
 					],
@@ -66,24 +34,78 @@
 					"name": "steam",
 					"position": {
 						"scale": 1,
-						"translation-in-points": [
-							-108.61254116489897, 0.3332811999999876
-						]
+						"translation-in-points": [0, 32]
+					}
+				}
+			],
+			"shadow": {
+				"kind": "none",
+				"opacity": 0
+			},
+			"translucency": {
+				"enabled": false,
+				"value": 0.5
+			}
+		},
+		{
+			"layers": [
+				{
+					"fill-specializations": [
+						{
+							"value": {
+								"linear-gradient": [
+									"srgb:1,1,1,1",
+									"srgb:0.86,0.87,0.89,1"
+								],
+								"orientation": {
+									"start": {
+										"x": 0.5,
+										"y": 0
+									},
+									"stop": {
+										"x": 0.5,
+										"y": 1
+									}
+								}
+							}
+						},
+						{
+							"appearance": "dark",
+							"value": {
+								"linear-gradient": [
+									"srgb:1,1,1,1",
+									"srgb:0.86,0.87,0.89,1"
+								],
+								"orientation": {
+									"start": {
+										"x": 0.5,
+										"y": 0
+									},
+									"stop": {
+										"x": 0.5,
+										"y": 1
+									}
+								}
+							}
+						}
+					],
+					"glass": true,
+					"image-name": "cloud.svg",
+					"name": "cloud",
+					"position": {
+						"scale": 1,
+						"translation-in-points": [0, 32]
 					}
 				}
 			],
 			"lighting": "combined",
-			"position": {
-				"scale": 1,
-				"translation-in-points": [0, 0]
-			},
 			"shadow": {
-				"kind": "layer-color",
+				"kind": "neutral",
 				"opacity": 0.5
 			},
 			"specular": true,
 			"translucency": {
-				"enabled": true,
+				"enabled": false,
 				"value": 0.5
 			}
 		}
