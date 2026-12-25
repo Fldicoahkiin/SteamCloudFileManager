@@ -24,6 +24,7 @@ import folderOpen from "./icons/folder-open.svg";
 import hardDrive from "./icons/hard-drive.svg";
 import house from "./icons/house.svg";
 import loaderCircle from "./icons/loader-circle.svg";
+import mark from "./icons/mark.svg";
 import menu from "./icons/menu.svg";
 import minus from "./icons/minus.svg";
 import refreshCw from "./icons/refresh-cw.svg";
@@ -31,6 +32,8 @@ import rotateCcw from "./icons/rotate-ccw.svg";
 import search from "./icons/search.svg";
 import settings from "./icons/settings.svg";
 import shieldCheck from "./icons/shield-check.svg";
+import steam from "./icons/steam.svg";
+import steamServer from "./icons/steam-server.svg";
 import trash2 from "./icons/trash-2.svg";
 import triangleAlert from "./icons/triangle-alert.svg";
 import upload from "./icons/upload.svg";
@@ -62,6 +65,7 @@ const icons = {
   "hard-drive": hardDrive,
   house: house,
   "loader-circle": loaderCircle,
+  mark: mark,
   menu: menu,
   minus: minus,
   "refresh-cw": refreshCw,
@@ -69,6 +73,8 @@ const icons = {
   search: search,
   settings: settings,
   "shield-check": shieldCheck,
+  steam: steam,
+  "steam-server": steamServer,
   "trash-2": trash2,
   "triangle-alert": triangleAlert,
   upload: upload,
@@ -78,7 +84,7 @@ const icons = {
 export type IconName = keyof typeof icons;
 export type Tone = "foreground" | "muted-foreground" | "primary-foreground" | "destructive" | "synced" | "local" | "cloud";
 
-/** A Lucide icon in one of the theme's colors. */
+/** A Lucide icon, the app's own `mark` or Steam's logo, in one of the theme's colors. */
 export function Icon(props: { name: IconName; tone?: Tone; size?: number; spin?: boolean }) {
   return (
     <Image

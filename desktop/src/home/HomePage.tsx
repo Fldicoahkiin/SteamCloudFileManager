@@ -1,11 +1,10 @@
-import { Image, Scroll, Text, View, computed } from "nsh";
+import { Scroll, Text, View, computed } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button as BaseButton, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { syncText } from "../history/SyncHistory";
 import { backUpAccount, dialog, gameStates, gameTitle, games, openGame, running } from "../state";
 import { Icon } from "../ui/Icon";
-import app from "../ui/icons/app.png";
 import { Button } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatTime } from "../ui/format";
@@ -42,7 +41,7 @@ function Identity() {
   const files = () => (games() ?? []).reduce((sum, game) => sum + game.fileCount, 0);
   return (
     <View class="flex-row items-center gap-3">
-      <Image src={app} style={{ width: 48, height: 48 }} />
+      <Icon name="mark" size={60} />
       <View class="flex-1 gap-0.5">
         <Text class="text-lg font-semibold text-foreground">{t("app.name")}</Text>
         <Text class="text-sm text-muted-foreground">

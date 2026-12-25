@@ -5,18 +5,18 @@ import { t } from "nsh/i18n";
 import { Steam, type LinkEvent, type Outage } from "engine-bridge";
 import { Accounts } from "../settings/Accounts";
 import { refreshSteam, running, steam } from "../state";
-import { Disclosure, DisclosureRow } from "../ui/Disclosure";
+import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Button, IconButton } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatClock, formatSpan, formatTime } from "../ui/format";
+import { formatClock, formatSpan } from "../ui/format";
 import { Lifecycle, useRestart } from "./Lifecycle";
 import { NetworkCheckButton, NetworkCheckResult, useNetworkCheck } from "./NetworkCheck";
 
 /** How often the log is read again while Steam looks for its servers. */
 const FOLLOW = 2000;
 
-/** The connection to Steam from the first check to the servers, and every time it was lost. */
+/** The connection to Steam from the first check to the servers, and what Steam does about it while it is lost. */
 export function ConnectionPage() {
   const tick = signal(0);
   const history = resource(
@@ -31,7 +31,6 @@ export function ConnectionPage() {
     return () => clearInterval(timer);
   });
   const now = () => history()?.outages.find((outage) => outage.endedAt == null) ?? null;
-  const past = () => (history()?.outages ?? []).filter((outage) => outage.endedAt != null);
   return (
     <View class="flex-1 bg-background">
       <TitleBar class="h-12 flex-row items-center border-b border-border">
@@ -42,33 +41,18 @@ export function ConnectionPage() {
       </TitleBar>
       <Scroll class="flex-1">
         <View class="mx-auto w-full max-w-[760px] gap-7 px-8 py-7">
-          <Summary outage={now()} since={history()?.onlineSince ?? null} server={history()?.server ?? null} />
+          <Summary outage={now()} />
           <Section title={t("connection.stages")}>
-            <Lifecycle detailed />
+            <Lifecycle server={[history()?.transport, history()?.server].filter(Boolean).join(" · ")} />
           </Section>
           {now() ? (
             <Section title={t("connection.reconnecting")}>
               <Steps outage={now()!} />
             </Section>
           ) : null}
-          {history() ? (
-            <Section title={t("connection.outages")}>
-              {past().length === 0 ? (
-                <Text class="text-sm text-muted-foreground">{t("connection.noOutages")}</Text>
-              ) : (
-                <View class="-mx-3">
-                  {usualProxy(past()) ? (
-                    <Text class="px-3 pb-2 text-sm text-foreground">
-                      {t("connection.usualProxy", { count: past().length, proxy: usualProxy(past())! })}
-                    </Text>
-                  ) : null}
-                  {past().map((outage) => (
-                    <PastOutage outage={outage} />
-                  ))}
-                </View>
-              )}
-            </Section>
-          ) : null}
+          <Section title={t("paths.title")}>
+            <Paths />
+          </Section>
           <Manual />
           <Accounts />
         </View>
@@ -86,19 +70,39 @@ function Section(props: { title: string; children: JSX.Element }) {
   );
 }
 
+const OPEN = "BeginAppUploadBatch";
+const CLOSE = "CompleteAppUploadBatchBlocking";
+/** What the app asks Steam's `Cloud` service for, in order; `HTTPS` is a transfer with its storage servers. */
+const paths = {
+  list: ["EnumerateUserFiles"],
+  download: ["EnumerateUserFiles", "HTTPS"],
+  upload: [OPEN, "ClientBeginFileUpload", "HTTPS", "ClientCommitFileUpload", CLOSE],
+  delete: [OPEN, "ClientDeleteFile", CLOSE],
+} as const;
+
+/** How a request gets to the cloud, and which calls each operation is made of. */
+function Paths() {
+  return (
+    <View class="gap-3">
+      <Text class="select-text text-sm text-muted-foreground">{t("paths.text")}</Text>
+      <View class="overflow-hidden rounded-xl border border-border bg-card">
+        {(["list", "download", "upload", "delete"] as const).map((operation, index) => (
+          <View class={`flex-row gap-4 px-4 py-3 ${index > 0 ? "border-t border-border" : ""}`}>
+            <Text class="w-20 text-sm font-medium text-foreground">{t(`paths.${operation}`)}</Text>
+            <Text class="flex-1 select-text pt-0.5 font-mono text-xs text-muted-foreground">{paths[operation].join(" → ")}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function causeText(outage: Outage): string {
   if (outage.cause === "closed" && outage.proxy) return t("outage.proxy", { proxy: outage.proxy });
   return t(`outage.${outage.cause}`);
 }
 
-/** The proxy most of these connections went through before they were closed, when there were several. */
-function usualProxy(outages: Outage[]): string | null {
-  const proxy = outages[0]?.proxy;
-  const same = outages.filter((outage) => outage.cause === "closed" && outage.proxy === proxy).length;
-  return proxy && outages.length > 2 && same > outages.length / 2 ? proxy : null;
-}
-
-function Summary(props: { outage: Outage | null; since: number | null; server: string | null }) {
+function Summary(props: { outage: Outage | null }) {
   const check = useNetworkCheck();
   const { busy, error, restart } = useRestart();
   const online = () => steam()?.online === true;
@@ -111,11 +115,7 @@ function Summary(props: { outage: Outage | null; since: number | null; server: s
     return t("connection.notReady");
   };
   const text = () => {
-    if (online()) {
-      return props.since == null
-        ? t("connection.onlineText")
-        : t("connection.onlineSince", { time: formatTime(props.since), server: props.server ?? "Steam" });
-    }
+    if (online()) return t("connection.onlineText");
     if (lost()) return props.outage ? causeText(props.outage) : t("stageHelp.offline");
     return t("connection.notReadyText");
   };
@@ -144,33 +144,6 @@ function Summary(props: { outage: Outage | null; since: number | null; server: s
         </View>
       ) : null}
     </View>
-  );
-}
-
-function PastOutage(props: { outage: Outage }) {
-  const open = signal(false);
-  return (
-    <Collapsible
-      open={open()}
-      reveal
-      content={
-        <View class="pb-3 pl-10 pr-3 pt-2">
-          <Steps outage={props.outage} />
-        </View>
-      }
-    >
-      <DisclosureRow open={open()} onChange={(next) => open.set(next)} class="gap-3 px-3 py-2.5">
-        <Icon name="cloud-off" tone="muted-foreground" />
-        <View class="flex-1 gap-0.5">
-          <Text class="text-sm text-foreground">
-            {t("connection.outage", { time: formatTime(props.outage.startedAt), span: formatSpan(props.outage.endedAt! - props.outage.startedAt) })}
-          </Text>
-          <Text class="text-xs text-muted-foreground">
-            {props.outage.cause === "closed" && props.outage.proxy ? t("outage.proxyShort", { proxy: props.outage.proxy }) : causeText(props.outage)}
-          </Text>
-        </View>
-      </DisclosureRow>
-    </Collapsible>
   );
 }
 

@@ -1461,9 +1461,6 @@ connection.online:
 connection.onlineText:
     en: "The app shows what is in the cloud right now."
     zh: "看到的是云端现在的内容。"
-connection.onlineSince:
-    en: "Signed in since %{time}, through %{server}."
-    zh: "%{time} 登录，服务器 %{server}。"
 connection.lost:
     en: "Steam lost its servers and is reconnecting"
     zh: "Steam 和服务器断开了，正在自己重连"
@@ -1482,27 +1479,12 @@ connection.check:
 connection.stages:
     en: "From start to servers"
     zh: "从启动到登录"
-connection.since:
-    en: "since %{time}"
-    zh: "%{time} 起"
-connection.checkedIn:
-    en: "checked in %{ms} ms"
-    zh: "检查用时 %{ms} ms"
 connection.changePort:
     en: "Change Port…"
     zh: "换端口…"
 connection.reconnecting:
     en: "This reconnect"
     zh: "这次重连"
-connection.outages:
-    en: "Earlier disconnects"
-    zh: "断线记录"
-connection.noOutages:
-    en: "None in Steam's recent log"
-    zh: "Steam 最近的日志里没有断过线"
-connection.outage:
-    en: "%{time}, offline for %{span}"
-    zh: "%{time}，离线 %{span}"
 connection.lines:
     en: "%{count} log lines"
     zh: "日志原文 %{count} 行"
@@ -1689,27 +1671,12 @@ span.minutes:
 span.seconds:
     en: "%{count} s"
     zh: "%{count} 秒"
-connection.usualProxy:
-    en: "Most of the last %{count} disconnects went through the proxy on this computer (%{proxy}). If they bother you, look at the proxy or the network behind it first."
-    zh: "最近 %{count} 次断线，大多经过这台电脑上的代理（%{proxy}）。如果影响使用，先检查代理或它后面的网络。"
-outage.proxyShort:
-    en: "Closed on the way through the proxy %{proxy}"
-    zh: "经过代理 %{proxy} 的连接被断开"
 home.steam:
   en: "Steam"
   zh: "Steam 状态"
 home.connection:
   en: "Connection…"
   zh: "连接详情"
-home.signedInAt:
-  en: "signed in at %{time}"
-  zh: "%{time} 登录"
-home.lostToday:
-  en: "lost the servers %{count} times today"
-  zh: "今天断线 %{count} 次"
-home.lostToday.one:
-  en: "lost the servers once today"
-  zh: "今天断线 1 次"
 home.sync:
   en: "Cloud sync"
   zh: "云同步"
@@ -1746,30 +1713,51 @@ games.only:
 games.showAll:
   en: "Show all games"
   zh: "显示全部游戏"
-stageShort.installed:
-  en: "Installed"
-  zh: "安装"
-stageShort.running:
-  en: "Running"
-  zh: "运行"
-stageShort.debugPort:
-  en: "CDP port"
-  zh: "CDP 调试端口"
-stageShort.interface:
-  en: "Interface"
-  zh: "客户端界面"
-stageShort.servers:
-  en: "Servers"
-  zh: "服务器"
-stageShort.ready:
-  en: "OK"
-  zh: "正常"
-stageShort.blocked:
-  en: "blocked"
-  zh: "有问题"
-stageShort.pending:
-  en: "waiting"
-  zh: "等前一步"
+route.app:
+  en: "This app"
+  zh: "本软件"
+route.client:
+  en: "Steam client"
+  zh: "Steam 客户端"
+route.servers:
+  en: "Steam servers"
+  zh: "Steam 服务器"
+route.debugging:
+  en: "Debugging port · CDP"
+  zh: "调试接口 · CDP"
+route.session:
+  en: "Signed-in connection · %{transport}"
+  zh: "已登录的连接 · %{transport}"
+paths.title:
+  en: "How the cloud is read and changed"
+  zh: "读写云端怎么走"
+paths.text:
+  en: "The app hands each request over CDP to Steam's interface (SharedJSContext), and Steam sends it through its signed-in connection (SteamClient.SharedConnection) to its Cloud service. Your sign-in stays in Steam. What is in the files goes over HTTPS, straight between this app and Steam's storage servers."
+  zh: "本软件通过 CDP 把请求交给 Steam 的界面（SharedJSContext），Steam 再用已登录的连接（SteamClient.SharedConnection）发给它的 Cloud 服务。登录凭据始终留在 Steam 里。文件内容走 HTTPS，在本软件和 Steam 的存储服务器之间直接传。"
+paths.list:
+  en: "List"
+  zh: "列出文件"
+paths.download:
+  en: "Download"
+  zh: "下载"
+paths.upload:
+  en: "Upload"
+  zh: "上传"
+paths.delete:
+  en: "Delete"
+  zh: "删除"
+route.portClosed:
+  en: "not open"
+  zh: "没有打开"
+route.portTaken:
+  en: "taken by another program"
+  zh: "被别的程序占用"
+route.offline:
+  en: "not connected"
+  zh: "没连上"
+route.signIn:
+  en: "waits for you to sign in"
+  zh: "在等你登录"
 syncState.synchronized:
   en: "Synced"
   zh: "已同步"

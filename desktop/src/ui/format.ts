@@ -18,13 +18,6 @@ export function formatTime(milliseconds: number | null | undefined): string {
   return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
-/** The time of day, for something that happened today; with the date otherwise. */
-export function formatHour(milliseconds: number): string {
-  const time = new Date(milliseconds);
-  const today = time.toDateString() === new Date().toDateString();
-  return today ? time.toLocaleTimeString(locale(), { timeStyle: "short" }) : formatTime(milliseconds);
-}
-
 /** With seconds, to tell apart things made in the same minute. */
 export function formatExactTime(milliseconds: number): string {
   return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "medium" });

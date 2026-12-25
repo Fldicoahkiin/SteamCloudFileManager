@@ -1,34 +1,16 @@
 import { Text, View, resource } from "nsh";
 import { t } from "nsh/i18n";
-import { Steam, type StageStatus } from "engine-bridge";
-import { Remedy, stageLook } from "../connection/Lifecycle";
+import { Steam, type StageState, type SteamStage } from "engine-bridge";
+import { Remedy } from "../connection/Lifecycle";
 import { steamStateText } from "../library/Sidebar";
 import { page, steam } from "../state";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { Button } from "../ui/controls";
-import { counted } from "../ui/counted";
-import { formatHour } from "../ui/format";
 import { Group } from "./Group";
 
-/** The connection to Steam at a glance: who, since when, and all five stages with what they found. */
+/** Whether the way from this app over Steam to its servers works, and what to do when it does not. */
 export function SteamPanel() {
-  const history = resource(
-    () => String(steam()?.online ?? "unknown"),
-    () => Steam.linkHistory(),
-  );
   const online = () => steam()?.online === true;
-  const lostToday = () => {
-    const midnight = new Date().setHours(0, 0, 0, 0);
-    return (history()?.outages ?? []).filter((outage) => outage.startedAt >= midnight).length;
-  };
-  const facts = () =>
-    [
-      steam()?.userName,
-      online() && history()?.onlineSince != null ? t("home.signedInAt", { time: formatHour(history()!.onlineSince!) }) : null,
-      lostToday() > 0 ? counted("home.lostToday", lostToday()) : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
   const blocked = () => steam()?.stages.find((status) => status.state !== "ready") ?? null;
   return (
     <Group title={t("home.steam")}>
@@ -36,15 +18,11 @@ export function SteamPanel() {
         <Icon name={online() ? "cloud" : "cloud-off"} size={20} tone={online() ? "synced" : "local"} />
         <View class="flex-1 gap-0.5">
           <Text class="text-base font-semibold text-foreground">{online() ? t("connection.online") : steamStateText()}</Text>
-          <Text class="text-xs text-muted-foreground">{facts()}</Text>
+          <Text class="text-xs text-muted-foreground">{steam()?.userName ?? ""}</Text>
         </View>
-        <Button label={t("home.connection")} onPress={() => page.set("connection")} />
+        <Button variant="ghost" label={t("home.connection")} onPress={() => page.set("connection")} />
       </View>
-      <View class="flex-row border-t border-border px-4 py-3">
-        {(steam()?.stages ?? []).map((status, index) => (
-          <StageCell status={status} last={index === steam()!.stages.length - 1} server={history()?.server ?? null} />
-        ))}
-      </View>
+      {steam()?.stages.length ? <Route /> : null}
       {blocked() ? (
         <View class="border-t border-border px-4 py-3">
           <Remedy status={blocked()!} />
@@ -54,23 +32,73 @@ export function SteamPanel() {
   );
 }
 
-function StageCell(props: { status: StageStatus; last: boolean; server: string | null }) {
-  const ready = () => props.status.state === "ready";
-  const fact = () => {
-    if (props.status.state === "pending") return t("stageShort.pending");
-    if (!ready()) return t("stageShort.blocked");
-    if (props.status.stage === "debugPort") return `:${steam()?.port} · ${Math.max(1, Math.round(props.status.checkedInMs))} ms`;
-    if (props.status.stage === "servers" && props.server) return props.server.split(".")[0];
-    return t("stageShort.ready");
+const clientStages: SteamStage[] = ["installed", "running", "interface"];
+
+/** This app, Steam and its servers with the two links between them, so that a break shows where it is. */
+function Route() {
+  const link = resource(
+    () => String(steam()?.online ?? "unknown"),
+    () => Steam.linkHistory(),
+  );
+  const state = (stage: SteamStage): StageState => steam()?.stages.find((status) => status.stage === stage)?.state ?? "pending";
+  const clientProblem = () => clientStages.map(state).find((state) => state !== "ready" && state !== "pending") ?? null;
+  const port = () => String(steam()?.port ?? "");
+  const debugPort = () => {
+    if (state("debugPort") === "portTaken") return t("route.portTaken");
+    return state("debugPort") === "noDebugMode" ? t("route.portClosed") : "";
+  };
+  const servers = () => {
+    if (state("servers") === "signInNeeded") return t("route.signIn");
+    return state("servers") === "offline" ? t("route.offline") : "";
   };
   return (
-    <View class={props.last ? "shrink-0" : "flex-1"} accessibilityLabel={`${t(`stageShort.${props.status.stage}`)}: ${fact()}`}>
-      <View class="h-4 flex-row items-center">
-        <Icon {...stageLook(props.status.state)} size={14} />
-        {props.last ? null : <View class={`mx-2 h-px flex-1 ${ready() ? "bg-synced/40" : "bg-border"}`} />}
+    <View class="flex-row border-t border-border px-2 py-5">
+      <Stop icon="mark" size={46} name={t("route.app")} />
+      <Link state={state("debugPort")} name={t("route.debugging")} address={`127.0.0.1:${port()}`} problem={debugPort()} />
+      <Stop
+        icon="steam"
+        size={34}
+        name={clientProblem() ? t(`stageProblem.${clientProblem()!}`, { port: port() }) : t("route.client")}
+        broken={clientProblem() !== null}
+      />
+      <Link
+        state={state("servers")}
+        name={t("route.session", { transport: link()?.transport ?? "WebSocket" })}
+        address={link()?.server?.split(":")[0] ?? ""}
+        problem={servers()}
+      />
+      <Stop icon="steam-server" size={38} name={t("route.servers")} broken={servers() !== ""} waits={state("servers") === "pending"} />
+    </View>
+  );
+}
+
+function Stop(props: { icon: IconName; size: number; name: string; broken?: boolean; waits?: boolean }) {
+  return (
+    <View class="w-24 shrink-0 items-center gap-2">
+      <View class="h-12 justify-center">
+        <Icon name={props.icon} size={props.size} tone={props.broken ? "local" : props.waits ? "muted-foreground" : "foreground"} />
       </View>
-      <Text class="pt-1.5 text-xs font-medium text-foreground">{t(`stageShort.${props.status.stage}`)}</Text>
-      <Text class={`font-mono text-xs ${ready() || props.status.state === "pending" ? "text-muted-foreground" : "text-local"}`}>{fact()}</Text>
+      <Text class={`text-center text-xs font-medium ${props.broken ? "text-local" : "text-foreground"}`}>{props.name}</Text>
+    </View>
+  );
+}
+
+function Link(props: { state: StageState; name: string; address: string; problem: string }) {
+  const broken = () => props.problem !== "";
+  const line = () => (broken() ? "border-t border-dashed border-t-local" : `h-px ${props.state === "ready" ? "bg-synced" : "bg-border"}`);
+  return (
+    <View class="-mx-2 h-12 flex-1 justify-center gap-1" accessibilityLabel={[props.name, props.address, props.problem].filter(Boolean).join(", ")}>
+      <Text class="h-4 truncate text-center text-xs text-muted-foreground">{props.name}</Text>
+      <View class="h-3 flex-row items-center gap-1.5">
+        <View class={`flex-1 ${line()}`} />
+        {broken() ? <Icon name="x" size={12} tone="local" /> : null}
+        {broken() ? <View class={`flex-1 ${line()}`} /> : null}
+      </View>
+      {broken() ? (
+        <Text class="h-4 truncate text-center text-xs text-local">{props.problem}</Text>
+      ) : (
+        <Text class="h-4 select-text truncate text-center font-mono text-xs text-muted-foreground">{props.address}</Text>
+      )}
     </View>
   );
 }

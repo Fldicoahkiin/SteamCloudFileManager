@@ -131,7 +131,7 @@ async function openApp(setup: Setup = {}) {
           if (revision === 1) throw new Error("no change");
           return { revision: 1, status: steamStatus() };
         },
-        "Steam.linkHistory": async () => setup.link ?? { onlineSince: TIME, server: "cmp1.steamserver.net:443", outages: [] },
+        "Steam.linkHistory": async () => setup.link ?? { onlineSince: TIME, server: "cmp1.steamserver.net:443", transport: "WebSocket", outages: [] },
         "Steam.debugCommand": async () => "steam -cef-enable-debugging",
         "Steam.accounts": async () => (setup.accounts ?? []).map((account) => ({ ...account, current: account.userId === userId })),
         "Steam.switchAccount": async (next: string) => {
@@ -485,6 +485,15 @@ test("a port that belongs to another program leads to the port setting", async (
   await app.keyboard.press("tab");
   expect(app.shows("Enter a number from 1024 to 65535.")).toBe(true);
   expect(saved).toEqual([]);
+});
+
+test("the overview shows on which part of the way to Steam's servers the connection broke", async () => {
+  const { app } = await openApp({
+    steam: { reachable: false, online: false },
+    blocked: { stage: "debugPort", state: "noDebugMode" },
+  });
+  expect(app.shows("label:Debugging port · CDP, 127.0.0.1:8080, not open")).toBe(true);
+  expect(app.shows("Restart Steam")).toBe(true);
 });
 
 test("a new debugging port says that it waits for a restart and offers one", async () => {

@@ -4,7 +4,7 @@ import { Dialogs, Settings, Steam, type StageState, type StageStatus } from "eng
 import { dialog, loadGames, refreshSteam, running, steam } from "../state";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Button } from "../ui/controls";
-import { errorText, formatClock } from "../ui/format";
+import { errorText } from "../ui/format";
 
 export function stageLook(state: StageState): { name: IconName; tone: Tone; spin?: boolean } {
   switch (state) {
@@ -37,13 +37,13 @@ export function useRestart() {
   return { busy, error, restart };
 }
 
-/** What stands between the app and live cloud data: every stage, since when it is so, and the way past the one that blocks. */
-export function Lifecycle(props: { detailed?: boolean }) {
+/** What stands between the app and live cloud data: every stage, and the way past the one that blocks. */
+export function Lifecycle(props: { server?: string }) {
   const stages = () => steam()?.stages ?? [];
   return (
     <View>
       {stages().map((status, index) => (
-        <Stage status={status} last={index === stages().length - 1} detailed={props.detailed ?? false} />
+        <Stage status={status} last={index === stages().length - 1} server={props.server} />
       ))}
     </View>
   );
@@ -84,16 +84,9 @@ export function Remedy(props: { status: StageStatus }) {
   );
 }
 
-function Stage(props: { status: StageStatus; last: boolean; detailed: boolean }) {
+function Stage(props: { status: StageStatus; last: boolean; server?: string }) {
+  const detail = () => (props.status.stage === "servers" && props.status.state === "ready" ? props.server : props.status.detail);
   const icon = () => stageLook(props.status.state);
-  const facts = () =>
-    [
-      props.status.detail,
-      props.detailed && props.status.since != null ? t("connection.since", { time: formatClock(props.status.since).slice(0, 8) }) : null,
-      props.detailed && props.status.state !== "pending" ? t("connection.checkedIn", { ms: Math.max(1, Math.round(props.status.checkedInMs)) }) : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
   const problem = () => props.status.state as Blocked;
   const port = () => String(steam()?.port ?? "");
   const blocked = () => props.status.state !== "ready" && props.status.state !== "pending";
@@ -111,7 +104,7 @@ function Stage(props: { status: StageStatus; last: boolean; detailed: boolean })
             {blocked() ? t(`stageProblem.${problem()}`, { port: port() }) : t(`stage.${props.status.stage}`)}
           </Text>
           {blocked() ? <Remedy status={props.status} /> : null}
-          {facts() ? <Text class="select-text font-mono text-xs text-muted-foreground">{facts()}</Text> : null}
+          {detail() ? <Text class="select-text font-mono text-xs text-muted-foreground">{detail()!}</Text> : null}
         </View>
       </View>
     </View>
