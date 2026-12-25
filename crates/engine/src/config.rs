@@ -1,3 +1,4 @@
+use crate::update::InstallSource;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -241,7 +242,7 @@ impl AppConfig {
 
 // 获取配置目录
 // - macOS: ~/Library/Application Support/SteamCloudFileManager
-// - Windows: 应用所在目录
+// - Windows: 应用所在目录；从微软商店装的是 %LOCALAPPDATA%\SteamCloudFileManager
 // - Linux: ~/.config/SteamCloudFileManager
 pub fn get_config_dir() -> Result<PathBuf> {
     let config_dir = if cfg!(target_os = "macos") {
@@ -251,20 +252,7 @@ pub fn get_config_dir() -> Result<PathBuf> {
             .join("Application Support")
             .join("SteamCloudFileManager")
     } else if cfg!(target_os = "windows") {
-        // Windows: 使用应用所在目录（便携模式）
-        if let Ok(exe_path) = std::env::current_exe() {
-            if let Some(exe_dir) = exe_path.parent() {
-                exe_dir.to_path_buf()
-            } else {
-                // 降级到 LOCALAPPDATA
-                let appdata = std::env::var("LOCALAPPDATA")?;
-                PathBuf::from(appdata).join("SteamCloudFileManager")
-            }
-        } else {
-            // 降级到 LOCALAPPDATA
-            let appdata = std::env::var("LOCALAPPDATA")?;
-            PathBuf::from(appdata).join("SteamCloudFileManager")
-        }
+        windows_data_dir()?
     } else {
         let home = std::env::var("HOME")?;
         PathBuf::from(home)
@@ -277,6 +265,17 @@ pub fn get_config_dir() -> Result<PathBuf> {
     }
 
     Ok(config_dir)
+}
+
+/// Windows 上放设置、备份和日志的文件夹：程序旁边。商店版的安装目录不能写，用用户自己的目录。
+pub fn windows_data_dir() -> Result<PathBuf> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.to_path_buf()));
+    match beside {
+        Some(folder) if InstallSource::current() != InstallSource::MicrosoftStore => Ok(folder),
+        _ => Ok(PathBuf::from(std::env::var("LOCALAPPDATA")?).join("SteamCloudFileManager")),
+    }
 }
 
 // 获取配置文件路径

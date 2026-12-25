@@ -53,6 +53,7 @@ pub enum InstallSource {
     /// deb、rpm、AUR 这类系统包。
     SystemPackage,
     Flatpak,
+    MicrosoftStore,
 }
 
 impl InstallSource {
@@ -80,6 +81,8 @@ impl InstallSource {
             Self::Homebrew
         } else if path.contains("/scoop/apps/") {
             Self::Scoop
+        } else if path.contains("/windowsapps/") {
+            Self::MicrosoftStore
         } else if path.starts_with("/usr/") && !path.starts_with("/usr/local/") {
             Self::SystemPackage
         } else {
@@ -93,7 +96,7 @@ impl InstallSource {
             Self::Homebrew => Some("brew upgrade steam-cloud-file-manager"),
             Self::Scoop => Some("scoop update steam-cloud-file-manager"),
             Self::Flatpak => Some("flatpak update"),
-            Self::SystemPackage | Self::Download => None,
+            Self::SystemPackage | Self::MicrosoftStore | Self::Download => None,
         }
     }
 }
@@ -854,6 +857,10 @@ mod tests {
             (
                 "/usr/bin/steam-cloud-file-manager",
                 InstallSource::SystemPackage,
+            ),
+            (
+                "C:\\Program Files\\WindowsApps\\Flacier.SteamCloudFileManager_2.0.0.0_x64__a\\x.exe",
+                InstallSource::MicrosoftStore,
             ),
             ("/home/a/Downloads/x", InstallSource::Download),
         ] {

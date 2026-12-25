@@ -89,12 +89,7 @@ pub fn get_backup_root_dir() -> Result<PathBuf> {
 fn default_backup_root_dir() -> Result<PathBuf> {
     #[cfg(target_os = "windows")]
     {
-        // Windows: exe 目录下的 backups/
-        let exe_path = std::env::current_exe()?;
-        let exe_dir = exe_path
-            .parent()
-            .ok_or_else(|| anyhow!("无法获取 exe 目录"))?;
-        Ok(exe_dir.join("backups"))
+        Ok(crate::config::windows_data_dir()?.join("backups"))
     }
 
     #[cfg(target_os = "macos")]

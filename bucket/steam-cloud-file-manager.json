@@ -14,7 +14,7 @@
 	"shortcuts": [
 		["SteamCloudFileManager.exe", "Steam Cloud File Manager"]
 	],
-	"persist": ["backups", "config.toml"],
+	"persist": ["backups", "operations", "ufs_configs", "config.toml"],
 	"checkver": "github",
 	"autoupdate": {
 		"architecture": {

@@ -47,24 +47,7 @@ pub fn get_log_dir() -> Result<PathBuf> {
             .join("Logs")
             .join("SteamCloudFileManager")
     } else if cfg!(target_os = "windows") {
-        // Windows: 使用应用所在目录
-        if let Ok(exe_path) = std::env::current_exe() {
-            if let Some(exe_dir) = exe_path.parent() {
-                exe_dir.join("logs")
-            } else {
-                // 降级到 LOCALAPPDATA
-                let appdata = std::env::var("LOCALAPPDATA")?;
-                PathBuf::from(appdata)
-                    .join("SteamCloudFileManager")
-                    .join("logs")
-            }
-        } else {
-            // 降级到 LOCALAPPDATA
-            let appdata = std::env::var("LOCALAPPDATA")?;
-            PathBuf::from(appdata)
-                .join("SteamCloudFileManager")
-                .join("logs")
-        }
+        crate::config::windows_data_dir()?.join("logs")
     } else {
         // Linux
         let home = std::env::var("HOME")?;
