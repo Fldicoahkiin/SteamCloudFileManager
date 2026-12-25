@@ -153,8 +153,22 @@ impl UpdateManager {
         Err(last_error)
     }
 
+    // 正在下载或已经下载好时不再检查，免得检查结果盖掉下载状态
+    pub fn can_check(&self) -> bool {
+        !matches!(
+            self.status,
+            UpdateStatus::Checking
+                | UpdateStatus::Downloading(_)
+                | UpdateStatus::ReadyToInstall(_)
+                | UpdateStatus::Installing
+        )
+    }
+
     // 在后台检查更新，结果由 poll_progress 取走
     pub fn check_update(&mut self) {
+        if !self.can_check() {
+            return;
+        }
         self.status = UpdateStatus::Checking;
         tracing::debug!("检查更新...");
         let (tx, rx) = channel();
@@ -255,6 +269,7 @@ impl UpdateManager {
             let _ = result_tx.send(result);
         });
 
+        self.check_rx = None;
         self.status = UpdateStatus::Downloading(0.0);
         result_rx
     }
@@ -758,6 +773,19 @@ mod tests {
         let _ = tx.send(1.0);
 
         manager.poll_progress(&crate::i18n::I18n::new(crate::i18n::Language::English));
+
+        assert_eq!(
+            manager.status(),
+            &UpdateStatus::ReadyToInstall("update.zip".into())
+        );
+    }
+
+    #[test]
+    fn a_finished_download_is_not_replaced_by_a_new_check() {
+        let mut manager = UpdateManager::new();
+        manager.set_ready_to_install("update.zip".into());
+
+        manager.check_update();
 
         assert_eq!(
             manager.status(),

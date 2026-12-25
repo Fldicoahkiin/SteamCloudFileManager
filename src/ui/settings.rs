@@ -762,7 +762,7 @@ fn draw_about_content(
         };
 
         if ui
-            .add_enabled(!checking, egui::Button::new(button_text))
+            .add_enabled(update_manager.can_check(), egui::Button::new(button_text))
             .clicked()
         {
             update_manager.check_update();
