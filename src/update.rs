@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 const GITHUB_API_RELEASES: &str =
     "https://api.github.com/repos/Fldicoahkiin/SteamCloudFileManager/releases/latest";
@@ -57,6 +57,7 @@ pub struct UpdateManager {
     status: UpdateStatus,
     current_version: String,
     progress_rx: Option<Receiver<f32>>,
+    check_rx: Option<Receiver<Result<ReleaseInfo, String>>>,
 }
 
 impl UpdateManager {
@@ -65,6 +66,7 @@ impl UpdateManager {
             status: UpdateStatus::Idle,
             current_version: env!("CARGO_PKG_VERSION").to_string(),
             progress_rx: None,
+            check_rx: None,
         }
     }
 
@@ -72,8 +74,20 @@ impl UpdateManager {
         &self.status
     }
 
-    // 轮询下载进度
-    pub fn poll_progress(&mut self) {
+    // 轮询检查结果和下载进度
+    pub fn poll_progress(&mut self, i18n: &crate::i18n::I18n) {
+        if let Some(rx) = &self.check_rx {
+            let result = match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(TryRecvError::Disconnected) => Some(Err(i18n.error_task_aborted().to_string())),
+                Err(TryRecvError::Empty) => None,
+            };
+            if let Some(result) = result {
+                self.check_rx = None;
+                self.apply_check_result(result, i18n);
+            }
+        }
+
         if let Some(rx) = &self.progress_rx {
             let mut latest_progress = None;
             while let Ok(progress) = rx.try_recv() {
@@ -139,12 +153,23 @@ impl UpdateManager {
         Err(last_error)
     }
 
-    // 检查更新
-    pub fn check_update(&mut self, i18n: &crate::i18n::I18n) -> Result<()> {
+    // 在后台检查更新，结果由 poll_progress 取走
+    pub fn check_update(&mut self) {
         self.status = UpdateStatus::Checking;
         tracing::debug!("检查更新...");
+        let (tx, rx) = channel();
+        self.check_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(Self::fetch_latest_release().map_err(|e| e.to_string()));
+        });
+    }
 
-        match self.fetch_latest_release() {
+    fn apply_check_result(
+        &mut self,
+        result: Result<ReleaseInfo, String>,
+        i18n: &crate::i18n::I18n,
+    ) {
+        match result {
             Ok(release) => {
                 let latest_version = release.tag_name.trim_start_matches('v');
                 tracing::debug!(
@@ -160,19 +185,17 @@ impl UpdateManager {
                     tracing::debug!("当前已是最新版本");
                     self.status = UpdateStatus::NoUpdate;
                 }
-                Ok(())
             }
             Err(e) => {
-                let err_msg = i18n.check_update_failed(&e.to_string());
+                let err_msg = i18n.check_update_failed(&e);
                 tracing::error!("{}", err_msg);
-                self.status = UpdateStatus::Error(err_msg.clone());
-                Err(anyhow!(err_msg))
+                self.status = UpdateStatus::Error(err_msg);
             }
         }
     }
 
     // 获取最新 Release 信息
-    fn fetch_latest_release(&self) -> Result<ReleaseInfo> {
+    fn fetch_latest_release() -> Result<ReleaseInfo> {
         Self::request_with_retry(|| {
             let agent = Self::create_agent(Some(std::time::Duration::from_secs(30)));
             let response = agent
@@ -241,7 +264,12 @@ impl UpdateManager {
         release: &ReleaseInfo,
         progress_tx: Sender<f32>,
     ) -> Result<PathBuf, String> {
-        let asset = Self::select_asset_for_platform(&release.assets).map_err(|e| e.to_string())?;
+        let asset = Self::select_asset(
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            &release.assets,
+        )
+        .map_err(|e| e.to_string())?;
         tracing::debug!("选择资源文件: {}", asset.name);
 
         let update_dir = Self::get_update_dir().map_err(|e| e.to_string())?;
@@ -343,6 +371,7 @@ impl UpdateManager {
 
     // 下载完成，等用户确认后再安装（安装会退出程序）
     pub fn set_ready_to_install(&mut self, download_path: std::path::PathBuf) {
+        self.progress_rx = None;
         self.status = UpdateStatus::ReadyToInstall(download_path);
     }
 
@@ -353,29 +382,19 @@ impl UpdateManager {
     }
 
     // 根据平台选择资源文件
-    fn select_asset_for_platform(assets: &[ReleaseAsset]) -> Result<ReleaseAsset> {
-        let platform = std::env::consts::OS;
-        let arch = std::env::consts::ARCH;
-
-        // macOS 自动更新使用 tar.gz，手动下载使用 dmg
-        let pattern = match (platform, arch) {
-            ("macos", "x86_64") => "macos-x86_64",
-            ("macos", "aarch64") => "macos-aarch64",
-            ("windows", "x86_64") => "windows-x86_64",
-            ("linux", "x86_64") => "linux-x86_64",
+    fn select_asset(platform: &str, arch: &str, assets: &[ReleaseAsset]) -> Result<ReleaseAsset> {
+        // macOS 的更新包用 .tgz：1.3.9 及更早的版本只认 .tar.gz，而它们的安装脚本会删掉程序本身
+        let suffix = match (platform, arch) {
+            ("macos", "x86_64") => "-macos-x86_64.tgz",
+            ("macos", "aarch64") => "-macos-aarch64.tgz",
+            ("windows", "x86_64") => "-windows-x86_64.zip",
+            ("linux", "x86_64") => "-linux-x86_64.tar.gz",
             _ => return Err(anyhow!("不支持的平台: {} ({})", platform, arch)),
-        };
-
-        // macOS 优先选择 tar.gz（自动更新用），Windows 选择 zip，Linux 选择 tar.gz
-        let extension = if platform == "macos" || platform == "linux" {
-            ".tar.gz"
-        } else {
-            ".zip"
         };
 
         assets
             .iter()
-            .find(|a| a.name.contains(pattern) && a.name.ends_with(extension))
+            .find(|a| a.name.ends_with(suffix))
             .cloned()
             .ok_or_else(|| anyhow!("未找到适合当前平台的安装包"))
     }
@@ -415,7 +434,12 @@ impl UpdateManager {
         let exe_dir = current_exe
             .parent()
             .ok_or_else(|| anyhow!("无法获取程序目录"))?;
-        let temp_extract_dir = exe_dir.join("update_temp");
+        // macOS 的程序目录在 .app 里面，替换时会跟着旧版本一起移走，所以解压到缓存目录
+        let temp_extract_dir = if cfg!(target_os = "macos") {
+            Self::get_update_dir()?.join("extracted")
+        } else {
+            exe_dir.join("update_temp")
+        };
 
         // 创建临时解压目录
         if temp_extract_dir.exists() {
@@ -525,7 +549,7 @@ impl UpdateManager {
         tracing::debug!("解压更新包...");
         self_update::Extract::from_source(download_path)
             .extract_into(temp_extract_dir)
-            .map_err(|e| anyhow!("解压 tar.gz 失败: {}", e))?;
+            .map_err(|e| anyhow!("解压更新包失败: {}", e))?;
 
         // 查找解压后的 .app bundle
         let entries: Vec<_> = fs::read_dir(temp_extract_dir)?
@@ -557,11 +581,14 @@ impl UpdateManager {
             new_app.display()
         );
 
+        // 退出前先把新版本完整放到旧版本旁边，放不下或没有权限时旧版本不动
+        let staged_app = stage_app(&new_app, current_app)?;
+
         // 使用模板脚本并替换占位符
         let update_script = temp_extract_dir.join("update.sh");
         let sh_content = include_str!("../scripts/update_macos.sh")
             .replace("{{CURRENT_APP}}", &current_app.display().to_string())
-            .replace("{{NEW_APP}}", &new_app.display().to_string())
+            .replace("{{STAGED_APP}}", &staged_app.display().to_string())
             .replace("{{TEMP_DIR}}", &temp_extract_dir.display().to_string())
             .replace("{{DOWNLOAD_PATH}}", &download_path.display().to_string());
 
@@ -647,6 +674,7 @@ impl UpdateManager {
 
     // 设置错误状态
     pub fn set_error(&mut self, error: String) {
+        self.progress_rx = None;
         self.status = UpdateStatus::Error(error);
     }
 
@@ -659,8 +687,106 @@ impl UpdateManager {
     }
 }
 
+// 把新版本复制到旧版本旁边，返回它的位置
+#[cfg(target_os = "macos")]
+fn stage_app(new_app: &std::path::Path, current_app: &std::path::Path) -> Result<PathBuf> {
+    let mut staged = current_app.as_os_str().to_owned();
+    staged.push(".new");
+    let staged = PathBuf::from(staged);
+    if staged.exists() {
+        fs::remove_dir_all(&staged)?;
+    }
+    let copied = std::process::Command::new("cp")
+        .arg("-R")
+        .arg(new_app)
+        .arg(&staged)
+        .output()?;
+    if !copied.status.success() {
+        let _ = fs::remove_dir_all(&staged);
+        return Err(anyhow!(
+            "新版本放不进 {}: {}",
+            current_app.parent().unwrap_or(current_app).display(),
+            String::from_utf8_lossy(&copied.stderr).trim()
+        ));
+    }
+    Ok(staged)
+}
+
 impl Default for UpdateManager {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ReleaseAsset, UpdateManager, UpdateStatus};
+
+    fn assets(names: &[&str]) -> Vec<ReleaseAsset> {
+        names
+            .iter()
+            .map(|name| ReleaseAsset {
+                name: name.to_string(),
+                browser_download_url: String::new(),
+                size: 0,
+            })
+            .collect()
+    }
+
+    fn selected(platform: &str, arch: &str) -> String {
+        let release = assets(&[
+            "SteamCloudFileManager-1.4.0-linux-x86_64-aur.tar.gz",
+            "SteamCloudFileManager-1.4.0-linux-x86_64.tar.gz",
+            "SteamCloudFileManager-1.4.0-macos-aarch64.dmg",
+            "SteamCloudFileManager-1.4.0-macos-aarch64.tgz",
+            "SteamCloudFileManager-1.4.0-macos-x86_64.tgz",
+            "SteamCloudFileManager-1.4.0-windows-x86_64.zip",
+        ]);
+        UpdateManager::select_asset(platform, arch, &release)
+            .unwrap()
+            .name
+    }
+
+    #[test]
+    fn each_platform_gets_its_own_package() {
+        assert!(selected("linux", "x86_64").ends_with("-linux-x86_64.tar.gz"));
+        assert!(selected("macos", "aarch64").ends_with("-macos-aarch64.tgz"));
+        assert!(selected("macos", "x86_64").ends_with("-macos-x86_64.tgz"));
+        assert!(selected("windows", "x86_64").ends_with("-windows-x86_64.zip"));
+    }
+
+    #[test]
+    fn progress_that_arrives_late_does_not_hide_a_finished_download() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut manager = UpdateManager::new();
+        manager.progress_rx = Some(rx);
+        manager.set_ready_to_install("update.zip".into());
+        let _ = tx.send(1.0);
+
+        manager.poll_progress(&crate::i18n::I18n::new(crate::i18n::Language::English));
+
+        assert_eq!(
+            manager.status(),
+            &UpdateStatus::ReadyToInstall("update.zip".into())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macos_update_replaces_the_app_and_a_failed_one_keeps_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let new_app = folder.path().join("extracted/App.app");
+        let current = folder.path().join("Applications/App.app");
+        std::fs::create_dir_all(&new_app).unwrap();
+        std::fs::create_dir_all(&current).unwrap();
+        std::fs::write(new_app.join("version"), "new").unwrap();
+        std::fs::write(current.join("version"), "old").unwrap();
+
+        assert!(super::stage_app(&folder.path().join("missing.app"), &current).is_err());
+        assert_eq!(std::fs::read(current.join("version")).unwrap(), b"old");
+
+        let staged = super::stage_app(&new_app, &current).unwrap();
+        assert_eq!(staged.parent(), current.parent());
+        assert_eq!(std::fs::read(staged.join("version")).unwrap(), b"new");
     }
 }

@@ -10,12 +10,12 @@ class SteamCloudFileManager < Formula
 	on_macos do
 		if Hardware::CPU.arm?
 			url(
-				"https://github.com/Fldicoahkiin/SteamCloudFileManager/releases/download/v{{VERSION}}/SteamCloudFileManager-{{VERSION}}-macos-aarch64.tar.gz"
+				"https://github.com/Fldicoahkiin/SteamCloudFileManager/releases/download/v{{VERSION}}/SteamCloudFileManager-{{VERSION}}-macos-aarch64.tgz"
 			)
 			sha256 "{{SHA256_ARM64}}"
 		else
 			url(
-				"https://github.com/Fldicoahkiin/SteamCloudFileManager/releases/download/v{{VERSION}}/SteamCloudFileManager-{{VERSION}}-macos-x86_64.tar.gz"
+				"https://github.com/Fldicoahkiin/SteamCloudFileManager/releases/download/v{{VERSION}}/SteamCloudFileManager-{{VERSION}}-macos-x86_64.tgz"
 			)
 			sha256 "{{SHA256_X64}}"
 		end
