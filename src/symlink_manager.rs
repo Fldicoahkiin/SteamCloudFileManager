@@ -1,3 +1,4 @@
+use crate::i18n::{I18n, Language};
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -16,10 +17,16 @@ pub enum LinkDirection {
 }
 
 impl LinkDirection {
-    pub fn description(&self) -> &'static str {
-        match self {
-            LinkDirection::RemoteToLocal => "本地目录(源) → remote(链接)",
-            LinkDirection::LocalToRemote => "remote(源) → 本地目录(链接)",
+    pub fn description(&self, i18n: &I18n) -> &'static str {
+        match (self, i18n.language()) {
+            (LinkDirection::RemoteToLocal, Language::Chinese) => "本地目录(源) → remote(链接)",
+            (LinkDirection::LocalToRemote, Language::Chinese) => "remote(源) → 本地目录(链接)",
+            (LinkDirection::RemoteToLocal, Language::English) => {
+                "Local folder (source) → remote (link)"
+            }
+            (LinkDirection::LocalToRemote, Language::English) => {
+                "remote (source) → local folder (link)"
+            }
         }
     }
 }
@@ -47,12 +54,16 @@ impl LinkStatus {
         }
     }
 
-    pub fn description(&self) -> &'static str {
-        match self {
-            LinkStatus::Valid => "链接有效",
-            LinkStatus::Broken => "链接断开",
-            LinkStatus::NotExists => "未创建",
-            LinkStatus::Conflict => "路径冲突",
+    pub fn description(&self, i18n: &I18n) -> &'static str {
+        match (self, i18n.language()) {
+            (LinkStatus::Valid, Language::Chinese) => "链接有效",
+            (LinkStatus::Broken, Language::Chinese) => "链接断开",
+            (LinkStatus::NotExists, Language::Chinese) => "未创建",
+            (LinkStatus::Conflict, Language::Chinese) => "路径冲突",
+            (LinkStatus::Valid, Language::English) => "Linked",
+            (LinkStatus::Broken, Language::English) => "Broken link",
+            (LinkStatus::NotExists, Language::English) => "Not created",
+            (LinkStatus::Conflict, Language::English) => "Path in use",
         }
     }
 }
@@ -410,9 +421,9 @@ fn remove_symlink_platform(link: &Path) -> Result<()> {
 
 #[cfg(windows)]
 fn remove_symlink_platform(link: &Path) -> Result<()> {
-    // Windows 上需要判断链接是文件还是目录类型
-    let metadata = link.symlink_metadata()?;
-    if metadata.is_dir() {
+    // 指向目录的链接要用 remove_dir。链接本身的 is_dir() 总是 false
+    use std::os::windows::fs::FileTypeExt;
+    if link.symlink_metadata()?.file_type().is_symlink_dir() {
         fs::remove_dir(link)?;
     } else {
         fs::remove_file(link)?;
