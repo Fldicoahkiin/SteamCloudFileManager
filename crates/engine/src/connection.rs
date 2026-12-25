@@ -5,10 +5,13 @@ use crate::cdp_client::{CdpClient, DebugPort};
 use crate::{
     cdp_client, path_resolver, steam_process, sync_state, user_manager, vdf_parser::VdfParser,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 const CHECK_EVERY: Duration = Duration::from_secs(2);
+/// 没有窗口在看的时候。
+const CHECK_UNSEEN_EVERY: Duration = Duration::from_secs(30);
 
 /// 要用上云端的实时内容，依次要满足的条件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,6 +228,7 @@ struct Board {
 
 /// 一直看着连接的后台线程。
 pub struct Monitor {
+    unseen: AtomicBool,
     board: Mutex<Board>,
     changed: Condvar,
 }
@@ -235,6 +239,7 @@ impl Monitor {
         static SHARED: OnceLock<Monitor> = OnceLock::new();
         static THREAD: std::sync::Once = std::sync::Once::new();
         let monitor = SHARED.get_or_init(|| Self {
+            unseen: AtomicBool::new(false),
             board: Mutex::default(),
             changed: Condvar::new(),
         });
@@ -242,11 +247,28 @@ impl Monitor {
             std::thread::spawn(|| {
                 loop {
                     monitor.check_now();
-                    std::thread::sleep(CHECK_EVERY);
+                    let mut waited = Duration::ZERO;
+                    while waited < monitor.pace() {
+                        std::thread::sleep(CHECK_EVERY);
+                        waited += CHECK_EVERY;
+                    }
                 }
             });
         });
         monitor
+    }
+
+    /// 有没有窗口在看；没有时少检查几次。
+    pub fn set_seen(&self, seen: bool) {
+        self.unseen.store(!seen, Ordering::Relaxed);
+    }
+
+    fn pace(&self) -> Duration {
+        if self.unseen.load(Ordering::Relaxed) {
+            CHECK_UNSEEN_EVERY
+        } else {
+            CHECK_EVERY
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Board> {
@@ -265,6 +287,11 @@ impl Monitor {
             self.changed.notify_all();
         }
         board.connection = now;
+    }
+
+    /// 最近一次检查时，Steam 是不是连着服务器。
+    pub fn is_online(&self) -> bool {
+        self.lock().connection.is_ready(Stage::Servers)
     }
 
     /// 现在就查一次，不等下一轮。

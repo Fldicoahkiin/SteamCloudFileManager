@@ -41,6 +41,8 @@
 | ---------------------------------------- | -------------------------------------------------------------------------------------- |
 | `crates/engine/src/cloud_log.rs`         | `docs/steam-cloud/sync.md`                                                             |
 | `crates/engine/src/connection_log.rs`    | `docs/steam-cloud/sync.md`                                                             |
+| `crates/engine/src/play_log.rs`          | `docs/steam-cloud/sync.md`                                                             |
+| `crates/engine/src/auto_backup.rs`       | `docs/steam-cloud/sync.md`                                                             |
 | `crates/engine/src/sync_state.rs`        | `docs/steam-cloud/file-formats.md` `docs/steam-cloud/sync.md`                          |
 | `crates/engine/src/vdf_parser.rs`        | `docs/steam-cloud/file-formats.md` `docs/steam-cloud/README.md` `ROOT_PATH_MAPPING.md` |
 | `crates/engine/src/game_scanner.rs`      | `docs/steam-cloud/file-formats.md`                                                     |

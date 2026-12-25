@@ -56,6 +56,8 @@ Steam 在每次游戏会话前后同步：启动前下载，退出后上传。�
 
 掉线的原因在同一目录的 `connection_log.txt`，它记录客户端什么时候断开、为什么断开、怎么重新连上。`Log session ended` 和 `Log session started` 是 Steam 退出和启动：前面的断开是退出造成的，不是掉线；Steam 被强制结束时没有 `ended` 这一行。
 
+游戏的启动和退出记在 `gameprocess_log.txt`，不需要调试模式。`Remove <AppID> from running list` 是游戏退出，旧版 Steam 在末尾多写 `(pid)`。退出后约一秒，`cloud_log.txt` 才出现 `Starting sync (up,AC Exit,)`；在那次同步结束之前，云端还是旧存档。Windows 和 SteamOS 上的写法待测：[W14](to-verify.md#w14)。
+
 各平台、各种失败情况下的完整写法待测：[W8](to-verify.md#w8)。
 
 开发者可以在 Steam 控制台（`steam://open/console`）里用 `testappcloudpaths <AppId>` 和 `set_spew_level 4 4` 观察自动云的活动，测完用 `testappcloudpaths 0` 和 `set_spew_level 0 0` 关闭。（[官方文档](https://partner.steamgames.com/doc/features/cloud)）

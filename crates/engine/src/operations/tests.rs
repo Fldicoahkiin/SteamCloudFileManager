@@ -14,6 +14,8 @@ struct Computer {
     operations: Operations,
     cancelled: bool,
     offline: bool,
+    /// 本地的比云端新，Steam 还没上传。
+    just_played: Vec<&'static str>,
 }
 
 impl Computer {
@@ -26,6 +28,7 @@ impl Computer {
             folder,
             cancelled: false,
             offline: false,
+            just_played: Vec::new(),
         }
     }
 
@@ -54,7 +57,8 @@ impl Computer {
             return names.keys().map(|name| self.recorded(name)).collect();
         };
         live.iter()
-            .map(|remote| GameFile {
+            .map(|remote| (remote, self.just_played.contains(&remote.filename.as_str())))
+            .map(|(remote, is_played)| GameFile {
                 cloud_name: remote.filename.clone(),
                 root: 0,
                 name: remote.filename.clone(),
@@ -63,10 +67,18 @@ impl Computer {
                     time: Some(5),
                     sha1: Some(remote.file_sha.clone()),
                 }),
-                local: None,
+                local: is_played.then_some(FileVersion {
+                    size: 0,
+                    time: Some(9),
+                    sha1: None,
+                }),
                 local_path: Some(self.local(&remote.filename)),
                 record: None,
-                status: FileStatus::CloudOnly,
+                status: if is_played {
+                    FileStatus::LocalNewer
+                } else {
+                    FileStatus::CloudOnly
+                },
             })
             .collect()
     }
@@ -491,6 +503,7 @@ fn an_account_backup_makes_a_snapshot_of_each_app() {
         OperationKind::AccountBackup,
         Task::AccountBackup {
             apps: vec![app(7), app(8)],
+            automatic: false,
         },
     );
 
@@ -570,6 +583,54 @@ fn an_automatic_backup_of_unchanged_files_is_not_kept() {
     files.borrow_mut().insert("a".to_string(), b"new".to_vec());
     computer.perform(OperationKind::Backup, backup(true));
     assert_eq!(computer.snapshots().list(7).len(), 2);
+}
+
+#[test]
+fn an_automatic_backup_takes_the_save_steam_has_not_uploaded_yet() {
+    let computer = Computer {
+        just_played: vec!["a"],
+        ..Computer::new(FakeSteam::with(&["a"]))
+    };
+    computer.save("a", b"just played");
+    let backup = Task::Backup {
+        files: Vec::new(),
+        automatic: true,
+    };
+
+    let operation = computer.perform(OperationKind::Backup, backup);
+
+    assert_eq!(operation.state, OperationState::Done);
+    let snapshot = &computer.snapshots().list(7)[0];
+    let file = &snapshot.manifest.files[0];
+    assert_eq!(file.side, Side::Local);
+    assert_eq!(snapshot.read(file).unwrap(), b"just played");
+}
+
+#[test]
+fn a_daily_backup_neither_downloads_nor_keeps_what_did_not_change() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    let daily = || {
+        let app = App {
+            id: 7,
+            name: "app".to_string(),
+        };
+        computer.perform(
+            OperationKind::AccountBackup,
+            Task::AccountBackup {
+                apps: vec![app],
+                automatic: true,
+            },
+        )
+    };
+    daily();
+    let first = computer.snapshots().list(7);
+    assert_eq!(first[0].manifest.reason, SnapshotReason::Automatic);
+
+    let again = daily();
+    assert_eq!(again.state, OperationState::Done);
+    assert_eq!(computer.snapshots().list(7).len(), 1);
+    let calls = &again.step(StepKind::Backup).calls;
+    assert!(calls.iter().all(|call| call.method != "HTTPS GET"));
 }
 
 #[test]

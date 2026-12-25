@@ -3,7 +3,7 @@
 use super::*;
 use crate::cloud_service::RemoteFile;
 use crate::game_files::{FileStatus, GameFile};
-use crate::snapshot::{Side, SnapshotReason, save_new};
+use crate::snapshot::{Side, Snapshot, SnapshotReason, save_new};
 use anyhow::bail;
 
 /// 步骤里记着这一项时，备份的是这台电脑上的版本，值是没读到云端的原因。
@@ -14,6 +14,8 @@ struct Found {
     remote: Option<RemoteFile>,
     /// 没能列出云端文件的原因；这时用的是 Steam 上次同步的记录。
     offline: Option<String>,
+    /// 这台电脑上的更新时用本地的：刚玩完的存档可能还没传上去。
+    newest: bool,
 }
 
 impl Found {
@@ -21,13 +23,21 @@ impl Found {
         self.version().map_or(0, |version| version.size)
     }
 
+    fn takes_local(&self) -> bool {
+        self.newest && self.file.status == FileStatus::LocalNewer
+    }
+
     fn version(&self) -> Option<&game_files::FileVersion> {
+        if self.takes_local() {
+            return self.file.local.as_ref();
+        }
         self.file.cloud.as_ref().or(self.file.local.as_ref())
     }
 
     fn side(&self) -> Side {
         match self.file.status {
             FileStatus::LocalOnly => Side::Local,
+            _ if self.takes_local() => Side::Local,
             // 离线时读的是本地，云端可能已经有更新的版本
             _ if self.offline.is_some() => Side::Local,
             _ => Side::Cloud,
@@ -37,11 +47,14 @@ impl Found {
 
 impl<S: SteamService> Runner<'_, S> {
     pub(super) fn back_up(&self, names: &[String], automatic: bool) -> Result<OperationState> {
-        let files = self.recorder.step(StepKind::Check, |step| {
+        let mut files = self.recorder.step(StepKind::Check, |step| {
             let files = self.find(self.app.id, names);
             self.take_calls(step);
             files
         })?;
+        for file in &mut files {
+            file.newest = automatic;
+        }
         self.list(&files);
         self.recorder.step(StepKind::Backup, |step| {
             note_offline(step, &files);
@@ -87,7 +100,7 @@ impl<S: SteamService> Runner<'_, S> {
         })
     }
 
-    pub(super) fn back_up_account(&self, apps: &[App]) -> Result<OperationState> {
+    pub(super) fn back_up_account(&self, apps: &[App], automatic: bool) -> Result<OperationState> {
         self.recorder.set_files(
             apps.iter()
                 .map(|app| OperationFile {
@@ -114,7 +127,7 @@ impl<S: SteamService> Runner<'_, S> {
                 if self.recorder.is_cancelled() {
                     return Ok(OperationState::Cancelled);
                 }
-                let result = self.back_up_app(step, app);
+                let result = self.back_up_app(step, app, automatic);
                 self.take_calls(step);
                 let name = app.id.to_string();
                 match result {
@@ -137,12 +150,29 @@ impl<S: SteamService> Runner<'_, S> {
     }
 
     // 备份一个应用的全部文件，返回总大小；有文件没读到时，读到的仍然留下
-    fn back_up_app(&self, step: &StepRecorder, app: &App) -> Result<u64> {
-        let files = self.find(app.id, &[])?;
+    fn back_up_app(&self, step: &StepRecorder, app: &App, automatic: bool) -> Result<u64> {
+        let mut files = self.look_for(app.id, &[])?;
+        if automatic && files.is_empty() {
+            return Ok(0);
+        }
+        some_files(&files)?;
+        for file in &mut files {
+            file.newest = automatic;
+        }
         note_offline(step, &files);
-        let mut writer = self
-            .snapshots
-            .create(app.id, &app.name, SnapshotReason::Manual)?;
+        let latest = self.snapshots.list(app.id).into_iter().next();
+        if let Some(latest) = &latest
+            && automatic
+            && is_the_same_as(&files, latest)
+        {
+            return Ok(files.iter().map(Found::size).sum());
+        }
+        let reason = if automatic {
+            SnapshotReason::Automatic
+        } else {
+            SnapshotReason::Manual
+        };
+        let mut writer = self.snapshots.create(app.id, &app.name, reason)?;
         let mut size = 0;
         let mut failed = Vec::new();
         for found in &files {
@@ -155,8 +185,12 @@ impl<S: SteamService> Runner<'_, S> {
                 failed.push(e);
             }
         }
-        if !writer.is_empty() {
+        let unchanged = automatic && latest.is_some_and(|latest| writer.holds_the_same_as(&latest));
+        if !writer.is_empty() && !unchanged {
             writer.finish()?;
+        }
+        if automatic {
+            self.snapshots.prune(app.id);
         }
         let (count, total) = (failed.len(), files.len());
         match failed.into_iter().next() {
@@ -169,6 +203,12 @@ impl<S: SteamService> Runner<'_, S> {
     }
 
     fn find(&self, app_id: u32, names: &[String]) -> Result<Vec<Found>> {
+        let files = self.look_for(app_id, names)?;
+        some_files(&files)?;
+        Ok(files)
+    }
+
+    fn look_for(&self, app_id: u32, names: &[String]) -> Result<Vec<Found>> {
         // 云端列不出来时还能处理本地的文件；拿不到内容的那些各自报错，不会悄悄漏掉
         let (live, offline) = match self.service().and_then(|service| service.files(app_id)) {
             Ok(files) => (Some(files), None),
@@ -179,7 +219,7 @@ impl<S: SteamService> Runner<'_, S> {
             file.status != FileStatus::RecordOnly
                 || (offline.is_some() && file.record.as_ref().is_some_and(kept))
         };
-        let files: Vec<Found> = (self.files)(app_id, live.as_deref())?
+        Ok((self.files)(app_id, live.as_deref())?
             .into_iter()
             .filter(|file| has_content(file))
             .filter(|file| names.is_empty() || names.contains(&file.cloud_name))
@@ -190,16 +230,10 @@ impl<S: SteamService> Runner<'_, S> {
                     .find(|remote| remote.filename == file.cloud_name)
                     .cloned(),
                 offline: offline.clone(),
+                newest: false,
                 file,
             })
-            .collect();
-        if files.is_empty() {
-            bail!(say!(
-                "云端和本地都没有文件",
-                "There are no files in the cloud or on this computer"
-            ));
-        }
-        Ok(files)
+            .collect())
     }
 
     fn list(&self, files: &[Found]) {
@@ -252,10 +286,12 @@ impl<S: SteamService> Runner<'_, S> {
 
     // 本地内容和云端一样时直接读本地，不用下载
     fn read(&self, app_id: u32, found: &Found) -> Result<Vec<u8>> {
-        if matches!(
+        let is_here = matches!(
             found.file.status,
             FileStatus::Synced | FileStatus::LocalOnly
-        ) && let Some(path) = &found.file.local_path
+        );
+        if (is_here || found.takes_local())
+            && let Some(path) = &found.file.local_path
         {
             return read_file(path);
         }
@@ -270,6 +306,30 @@ impl<S: SteamService> Runner<'_, S> {
             }
         }
     }
+}
+
+fn some_files(files: &[Found]) -> Result<()> {
+    anyhow::ensure!(
+        !files.is_empty(),
+        say!(
+            "云端和本地都没有文件",
+            "There are no files in the cloud or on this computer"
+        )
+    );
+    Ok(())
+}
+
+// 不用读内容，按清单里的 SHA-1 就能看出和一个快照一样；有的文件没有 SHA-1 时看不出来
+fn is_the_same_as(files: &[Found], snapshot: &Snapshot) -> bool {
+    let kept = &snapshot.manifest.files;
+    files.len() == kept.len()
+        && files.iter().all(|found| {
+            let sha1 = found.version().and_then(|version| version.sha1.as_ref());
+            sha1.is_some_and(|sha1| {
+                kept.iter()
+                    .any(|file| file.cloud_name == found.file.cloud_name && file.sha1 == *sha1)
+            })
+        })
 }
 
 // 没读到云端也能备份，但要让用户知道：更新的版本可能在云端

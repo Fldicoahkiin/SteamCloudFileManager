@@ -44,6 +44,7 @@ winapi = { version = "0.3.9", features = [
 	"shlobj",
 	"knownfolders",
 	"winbase",
+	"sysinfoapi",
 	"tlhelp32",
 	"handleapi",
 	"winreg",

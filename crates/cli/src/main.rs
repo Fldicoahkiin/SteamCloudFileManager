@@ -45,7 +45,7 @@ enum Command {
         #[arg(long, conflicts_with = "app")]
         all: bool,
         /// Keep the backup only when something changed, and count it as automatic.
-        #[arg(long, conflicts_with = "all")]
+        #[arg(long)]
         automatic: bool,
     },
     /// List the backups of a game, the latest first.
@@ -134,8 +134,15 @@ fn run(command: Command, output: &Output) -> Result<ExitCode> {
             output.files(app, live.is_ok(), &files);
         }
         Command::Snapshots { app } => output.snapshots(&snapshots()?.list(app)),
-        Command::Snapshot { all: true, .. } => {
-            let task = Task::AccountBackup { apps: apps()? };
+        Command::Snapshot {
+            all: true,
+            automatic,
+            ..
+        } => {
+            let task = Task::AccountBackup {
+                apps: apps()?,
+                automatic,
+            };
             return perform(OperationKind::AccountBackup, account(), task, output);
         }
         Command::Snapshot { app, automatic, .. } => {

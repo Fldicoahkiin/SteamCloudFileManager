@@ -1,6 +1,6 @@
 # 待测清单
 
-这些结论还没有在 Windows 或 Linux（SteamOS）上确认。每条写明怎么测、看什么。编号不重复使用，下一个是 W14 和 S3。
+这些结论还没有在 Windows 或 Linux（SteamOS）上确认。每条写明怎么测、看什么。编号不重复使用，下一个是 W15 和 S3。
 
 测之前：
 
@@ -115,6 +115,16 @@ App 7 也按第 3 步测一次，但只删 `serverbrowser_hist.vdf`，不要动 
 ### W13 Root 5 指向哪里
 
 在各个 `remotecache.vdf` 里找 `"root" "5"` 的条目，看 `cloud_log.txt` 和磁盘上对应的文件在哪个文件夹。
+
+<a id="w14"></a>
+
+### W14 游戏退出时的 `gameprocess_log.txt`
+
+1. 启动一个有云存档的游戏，玩到存档后退出。
+2. 看 `{Steam}/logs/gameprocess_log.txt` 里有没有 `Remove <AppID> from running list`，每次退出是不是只有一行。
+3. 和 `cloud_log.txt` 里 `Starting sync (up,AC Exit,)` 的时间比较，看哪个在前、差多久。
+
+SteamOS 上同样要测，Proton 游戏和原生游戏各一次。
 
 ## SteamOS
 

@@ -2,6 +2,7 @@
 
 pub mod appinfo;
 pub mod appinfo_writer;
+pub mod auto_backup;
 pub mod backup;
 pub mod cdp_client;
 pub mod cloud_file;
@@ -23,6 +24,7 @@ pub mod logger;
 pub mod ludusavi;
 pub mod operations;
 pub mod path_resolver;
+pub mod play_log;
 pub mod remote_storage;
 pub mod snapshot;
 pub mod steam_process;
@@ -32,5 +34,6 @@ pub mod sync_state;
 pub mod ufs_dump;
 pub mod ufs_text;
 pub mod update;
+pub mod uptime;
 pub mod user_manager;
 pub mod vdf_parser;

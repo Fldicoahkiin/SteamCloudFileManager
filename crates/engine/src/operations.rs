@@ -134,8 +134,11 @@ pub enum Task {
         files: Vec<String>,
         automatic: bool,
     },
+    /// `automatic` 时，和上一个备份一样的应用不留新的，也不下载。
     AccountBackup {
         apps: Vec<App>,
+        #[serde(default)]
+        automatic: bool,
     },
     /// `files` 为空时导出全部。
     Export {
@@ -472,9 +475,12 @@ impl Operation {
                 files: names(&files),
                 folder,
             },
-            Task::AccountBackup { mut apps } => {
+            Task::AccountBackup {
+                mut apps,
+                automatic,
+            } => {
                 apps.retain(|app| !done(&app.id.to_string()));
-                Task::AccountBackup { apps }
+                Task::AccountBackup { apps, automatic }
             }
             Task::Change { mut changes } => {
                 changes.retain(|change| !done(&change.cloud_name));
@@ -689,7 +695,7 @@ impl<S: SteamService> Runner<'_, S> {
     fn perform(&self, task: &Task) -> Result<OperationState> {
         match task {
             Task::Backup { files, automatic } => self.back_up(files, *automatic),
-            Task::AccountBackup { apps } => self.back_up_account(apps),
+            Task::AccountBackup { apps, automatic } => self.back_up_account(apps, *automatic),
             Task::Export { files, folder } => self.export(files, folder),
             Task::Change { changes } => self.change(changes),
             Task::CopyBackups { remote, fetch } => self.copy_backups(remote, *fetch),

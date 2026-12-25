@@ -108,6 +108,12 @@ pub struct BackupConfig {
     pub folder: Option<PathBuf>,
     // 每个游戏最多留几个自动备份（None = 全部保留），手动备份不受影响
     pub keep_automatic: Option<usize>,
+    // 游戏退出、Steam 同步完以后备份这个游戏
+    #[serde(default)]
+    pub after_playing: bool,
+    // 每天备份一次全部游戏
+    #[serde(default)]
+    pub daily: bool,
     // 备份同步到的 rclone 位置，例如 "nas:steam-saves"（None = 不同步）
     pub remote: Option<String>,
 }
@@ -119,6 +125,9 @@ pub struct UiConfig {
     pub welcomed: bool,
     // 游戏列表的宽度
     pub sidebar_width: Option<f64>,
+    // 关掉窗口后留在托盘里继续运行
+    #[serde(default)]
+    pub keep_running: bool,
     // 备份、删除这类操作结束时发系统通知
     #[serde(default)]
     pub notifications: bool,
