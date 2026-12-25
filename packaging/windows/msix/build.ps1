@@ -13,8 +13,8 @@ Add-Type -AssemblyName System.Drawing
 
 $folder = Join-Path ([IO.Path]::GetTempPath()) "msix-$([Guid]::NewGuid())"
 Copy-Item $Source $folder -Recurse
-$executable = Get-ChildItem $folder -Filter *.exe | Select-Object -First 1
-if (-not $executable) { throw "no app in $Source" }
+$executable = @(Get-ChildItem $folder -Filter *.exe)
+if ($executable.Count -ne 1) { throw "expected one program in $Source, found $($executable.Count)" }
 
 $images = New-Item (Join-Path $folder 'Images') -ItemType Directory
 $icon = New-Object Drawing.Icon (Join-Path $PSScriptRoot '..\..\..\assets\app_icon.ico'), 256, 256
@@ -38,7 +38,7 @@ foreach ($image in @(
 # The Store keeps the last of the four numbers for itself.
 $values = @{
     Name = $Name; Publisher = $Publisher; PublisherName = $PublisherName
-    Version = "$Version.0"; Executable = $executable.Name
+    Version = "$Version.0"; Executable = $executable[0].Name
 }
 $manifest = Get-Content (Join-Path $PSScriptRoot 'AppxManifest.xml') -Raw
 foreach ($key in $values.Keys) {

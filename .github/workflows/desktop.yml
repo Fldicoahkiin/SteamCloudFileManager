@@ -197,7 +197,8 @@ jobs:
             - name: Make the package
               shell: pwsh
               run: |
-                  $exe = Get-ChildItem app -Recurse -Filter *.exe | Select-Object -First 1
+                  $exe = Get-ChildItem app -Recurse -Filter 'Steam Cloud File Manager.exe' | Select-Object -First 1
+                  if (-not $exe) { throw 'the packaged app is missing' }
                   packaging/windows/msix/build.ps1 -Source $exe.DirectoryName -Version 0.0.1 -Out SteamCloudFileManager.msix
             - uses: actions/upload-artifact@v7
               with:
