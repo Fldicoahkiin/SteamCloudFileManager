@@ -34,21 +34,25 @@ export function SyncPanel(props: { known: Known[] }) {
   const latest = computed(() =>
     props.known.reduce<Known | null>((last, item) => ((item.state.lastSync?.time ?? 0) > (last?.state.lastSync?.time ?? 0) ? item : last), null),
   );
+  const unrecorded = () => props.known.every(({ state }) => state.sync === "unknown");
   const off = () => steam()?.cloudEnabled === false;
   const title = () => {
     if (off()) return t("home.cloudOff");
     if (busy().length > 0) return t("home.syncing", { name: busy().map(({ game }) => gameTitle(game)).join(t("listSeparator")) });
     if (!gameStates()) return t("sync.loading");
-    return urgent().length > 0 ? counted("home.urgent", urgent().length) : t("home.calm");
+    if (urgent().length > 0) return counted("home.urgent", urgent().length);
+    return t(unrecorded() ? "home.noRecord" : "home.calm");
   };
   const text = () => {
     if (off()) return t("home.cloudOffText");
     const last = latest();
+    if (!last && unrecorded()) return t("home.noRecordText");
     return last ? t("home.lastSync", { name: gameTitle(last.game), time: formatTime(last.state.lastSync!.time), what: syncText(last.state.lastSync!) }) : "";
   };
   const look = () => {
     if (off()) return { name: "cloud-off" as const, tone: "local" as const };
     if (busy().length > 0) return { name: "loader-circle" as const, tone: "cloud" as const, spin: true };
+    if (urgent().length === 0 && unrecorded()) return { name: "circle-dashed" as const, tone: "muted-foreground" as const };
     return urgent().length > 0 ? { name: "triangle-alert" as const, tone: "local" as const } : { name: "circle-check" as const, tone: "synced" as const };
   };
   return (

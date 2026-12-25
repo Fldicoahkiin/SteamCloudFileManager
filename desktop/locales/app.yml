@@ -1896,3 +1896,9 @@ home.games:
 home.games.one:
   en: "1 game with cloud saves"
   zh: "1 个游戏有云存档"
+home.noRecord:
+  en: "No sync recorded yet"
+  zh: "还没有同步记录"
+home.noRecordText:
+  en: "Steam writes one the first time a game syncs on this computer."
+  zh: "游戏在这台电脑上第一次同步后，Steam 才会记下状态。"

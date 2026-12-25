@@ -427,6 +427,12 @@ test("a sync state on the overview lists only the games in it", async () => {
   expect(app.shows("Only: Newer in the cloud")).toBe(false);
 });
 
+test("without any sync record the overview does not claim that all is well", async () => {
+  const { app } = await openApp({ state: { sync: "unknown" } });
+  expect(app.shows("No sync recorded yet")).toBe(true);
+  expect(app.shows("Nothing to do")).toBe(false);
+});
+
 test("Steam Cloud switched off for the account is said before anything about the games", async () => {
   const { app } = await openApp({ steam: { cloudEnabled: false } });
   expect(app.shows("Steam Cloud is off for this account")).toBe(true);
