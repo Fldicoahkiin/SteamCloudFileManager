@@ -1,4 +1,4 @@
-import { Text, View, computed, keymap, linkedSignal, resource, signal } from "nsh";
+import { Text, View, computed, effect, keymap, linkedSignal, resource, signal } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import { Menu, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -122,12 +122,21 @@ function Files(props: { game: Game }) {
     if (files.length > 0) review(props.game, { kind: "upload", picked: files });
   };
 
-  keymap.bind("mod+a", () => check(visible().map((file) => file.cloudName), true), { when: "notEditing", overFocused: true });
-  keymap.bind("escape", () => (checked().size > 0 ? checked.set(new Set()) : inspectedName.set(null)), { when: "notEditing" });
   const deletePicked = () => {
     if (preferences().cloudChanges && suited("cloudDelete", picked()).length > 0) ask("cloudDelete", picked());
   };
-  keymap.bind({ backspace: deletePicked, delete: deletePicked, "mod+r": () => void loaded.refetch() }, { when: "notEditing" });
+  // An open dialog has the keys to itself, Escape first of all.
+  const shortcuts = () => [
+    keymap.bind("mod+a", () => check(visible().map((file) => file.cloudName), true), { when: "notEditing", overFocused: true }),
+    keymap.bind("escape", () => (checked().size > 0 ? checked.set(new Set()) : inspectedName.set(null)), { when: "notEditing" }),
+    keymap.bind({ backspace: deletePicked, delete: deletePicked, "mod+r": () => void loaded.refetch() }, { when: "notEditing" }),
+  ];
+  const showsDialog = computed(() => dialog() !== null);
+  effect(() => {
+    if (showsDialog()) return;
+    const unbind = shortcuts();
+    return () => unbind.forEach((remove) => remove());
+  });
 
   return (
     <View

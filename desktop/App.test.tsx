@@ -254,6 +254,21 @@ test("a listed link is made only after saying what becomes a link", async () => 
   expect(linked).toEqual(["1"]);
 });
 
+test("an open dialog has the keys to itself", async () => {
+  const { app } = await openGame();
+  await app.press("a.sav");
+  await app.press("label:Select b.sav");
+  await app.keyboard.press("mod+,");
+  await app.keyboard.press("delete");
+  expect(app.shows("Appearance")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.clock!.runFor(500);
+  expect(app.shows("Appearance")).toBe(false);
+  expect(app.shows("1 file selected · 25 B")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("1 file selected · 25 B")).toBe(false);
+});
+
 test("files hidden by a search are not acted on", async () => {
   const { app, asked } = await openGame();
   await app.press("label:Select a.sav");

@@ -1,7 +1,8 @@
-import { Text, View, computed, signal } from "nsh";
-import { DataTable, type DataTableCell, type DataTableColumn, type DataTableSort } from "nsh/base";
+import { Text, View, computed, effect, signal } from "nsh";
+import { DataTable, type DataTableCell, type DataTableColumn, type DataTableRef, type DataTableSort } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { CloudFile } from "engine-bridge";
+import { dialog } from "../state";
 import { Icon } from "../ui/Icon";
 import { Checkbox } from "../ui/controls";
 import { baseName, folderOf, formatSize, formatTime } from "../ui/format";
@@ -55,6 +56,11 @@ export function FileTable(props: {
   const currentRow = computed(() => sorted().findIndex((file) => file.cloudName === props.current?.cloudName));
   const checkedCount = computed(() => props.files.filter((file) => props.checked.has(file.cloudName)).length);
   let anchor = 0;
+  let table: DataTableRef | undefined;
+  // A pressed table keeps the keyboard, and would take the Escape that closes a dialog.
+  effect(() => {
+    if (dialog() !== null) table?.blur();
+  });
   const toggle = (index: number, range: boolean) => {
     const files = sorted();
     const checked = !props.checked.has(files[index].cloudName);
@@ -64,6 +70,7 @@ export function FileTable(props: {
   };
   return (
     <DataTable
+      ref={(ref) => (table = ref)}
       columns={columns(props.compact)}
       data={sorted().map(row)}
       rowHeight={34}
