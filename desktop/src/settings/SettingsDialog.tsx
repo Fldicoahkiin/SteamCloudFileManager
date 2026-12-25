@@ -1,7 +1,7 @@
-import { Notifications, Scroll, Text, View, openUrl, resource, signal } from "nsh";
+import { Notifications, Scroll, Text, View, openUrl, platform, resource, signal } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Dialog, Input } from "nsh/base";
-import { openPath, revealPath } from "nsh/desktop";
+import { Application, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Backups, Dialogs, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
 import { checkForRelease, copyBackups, dialog, loadGames, page, preferences, refreshSteam, release, resetPreferences, running, savePreferences, saveReport, steam, type SettingsSection } from "../state";
@@ -75,7 +75,27 @@ function General() {
         />
       </Row>
       <NotificationSwitch />
+      <Row title={t("settings.keepRunning")} text={t(platform.os === "macos" ? "settings.keepRunningMac" : "settings.keepRunningText")}>
+        <Switch checked={preferences().keepRunning} label={t("settings.keepRunning")} onChange={(keepRunning) => void savePreferences({ keepRunning })} />
+      </Row>
+      <LoginSwitch />
     </>
+  );
+}
+
+/** The system keeps this one, and the user may change it there too. */
+function LoginSwitch() {
+  const on = resource(() => Application.launchAtLogin());
+  const error = signal<string | null>(null);
+  const change = async (enabled: boolean) => {
+    error.set(null);
+    await Application.setLaunchAtLogin(enabled).catch((failure) => error.set(errorText(failure)));
+    await on.refetch();
+  };
+  return (
+    <Row title={t("settings.login")} text={error() ?? t(preferences().keepRunning ? "settings.loginTray" : "settings.loginText")}>
+      <Switch checked={on() ?? false} label={t("settings.login")} onChange={(enabled) => void change(enabled)} />
+    </Row>
   );
 }
 
@@ -206,6 +226,17 @@ function BackupSettings() {
       </Row>
       {error() ? <Text class="select-text text-sm text-destructive">{error()!}</Text> : null}
       <Text class="text-xs text-muted-foreground">{t("settings.backupFolderText")}</Text>
+      <Row title={t("settings.afterPlaying")} text={t("settings.afterPlayingText")}>
+        <Switch checked={preferences().backUpAfterPlaying} label={t("settings.afterPlaying")} onChange={(backUpAfterPlaying) => void savePreferences({ backUpAfterPlaying })} />
+      </Row>
+      <Row title={t("settings.daily")} text={t("settings.dailyText")}>
+        <Switch checked={preferences().backUpDaily} label={t("settings.daily")} onChange={(backUpDaily) => void savePreferences({ backUpDaily })} />
+      </Row>
+      {(preferences().backUpAfterPlaying || preferences().backUpDaily) && !preferences().keepRunning ? (
+        <Row title={t("settings.needsRunning")} text={t("settings.needsRunningText")}>
+          <Button label={t("settings.keepRunning")} onPress={() => void savePreferences({ keepRunning: true })} />
+        </Row>
+      ) : null}
       <Row title={t("settings.keep")} text={t("settings.keepText")}>
         <Segments
           label={t("settings.keep")}

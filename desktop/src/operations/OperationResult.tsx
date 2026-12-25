@@ -14,6 +14,8 @@ export function outcomeText(operation: Operation): string {
     case "running":
       return t(`outcome.${operation.kind}.running`);
     case "done":
+      if (operation.automatic && operation.kind === "backup") return t("outcome.backup.automatic") + (cloudNotRead(operation) ? t("outcome.cloudNotRead") : "");
+      if (operation.automatic) return t("outcome.accountBackup.automatic");
       return counted(`outcome.${operation.kind}.done`, done) + (cloudNotRead(operation) ? t("outcome.cloudNotRead") : "");
     case "partial":
       return t(`outcome.${operation.kind}.partial`, { count: done, total });

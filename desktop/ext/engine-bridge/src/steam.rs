@@ -183,6 +183,11 @@ impl Steam {
         .await
     }
 
+    /// Whether a window shows the status. Without one it is checked less often.
+    pub fn set_seen(seen: bool) {
+        Monitor::shared().set_seen(seen);
+    }
+
     /// Checks the status right now.
     pub async fn check() -> Result<SteamStatus, String> {
         off_ui(|| Ok(Monitor::shared().check_now().into())).await

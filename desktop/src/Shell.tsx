@@ -8,15 +8,13 @@ import { TaskDialog } from "./home/TaskDialog";
 import { GameView } from "./library/GameView";
 import { LocationsDialog } from "./library/LocationsDialog";
 import { Sidebar } from "./library/Sidebar";
-import { followMenu } from "./menu";
-import { followLifetime } from "./quit";
 import { ActivityPage } from "./operations/ActivityPage";
 import { ChangeDialog } from "./operations/ChangeDialog";
 import { OperationToast } from "./operations/OperationToast";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { SetupDialog } from "./settings/SetupDialog";
 import { WelcomeDialog } from "./settings/WelcomeDialog";
-import { dialog, preferences, savePreferences, selectedGame, page, start, type Dialog } from "./state";
+import { dialog, preferences, savePreferences, selectedGame, page, type Dialog } from "./state";
 
 const SIDEBAR_WIDTH = 272;
 const SAVE_DELAY = 500;
@@ -30,9 +28,6 @@ export function Shell() {
     clearTimeout(saving);
     saving = setTimeout(() => void savePreferences({ sidebarWidth: size }), SAVE_DELAY);
   };
-  setTimeout(start, 0);
-  followMenu();
-  followLifetime();
   keymap.bind({
     "mod+k": () => dialog.set({ kind: "commands" }),
     "mod+,": () => dialog.set({ kind: "settings" }),

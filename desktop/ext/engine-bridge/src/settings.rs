@@ -25,6 +25,12 @@ pub struct Preferences {
     pub welcomed: bool,
     /// The width of the game list; `null` before the user changed it.
     pub sidebar_width: Option<f64>,
+    /// Backs a game up after it was played, once Steam has synced it.
+    pub back_up_after_playing: bool,
+    /// Backs up every game once a day.
+    pub back_up_daily: bool,
+    /// Closing the window leaves the app in the tray.
+    pub keep_running: bool,
     /// How many automatic backups to keep for each game; `null` keeps all.
     pub keep_automatic: Option<u32>,
     /// The rclone destination backups are copied to, such as `nas:steam-saves`.
@@ -76,6 +82,9 @@ impl Settings {
                 notifications: config.ui.notifications,
                 welcomed: config.ui.welcomed,
                 sidebar_width: config.ui.sidebar_width,
+                back_up_after_playing: config.backup.after_playing,
+                back_up_daily: config.backup.daily,
+                keep_running: config.ui.keep_running,
                 keep_automatic: config.backup.keep_automatic.map(|keep| keep as u32),
                 remote: config.backup.remote,
                 debug_port: config.steam.debug_port.map(u32::from),
@@ -101,6 +110,9 @@ impl Settings {
                 config.ui.notifications = preferences.notifications;
                 config.ui.welcomed = preferences.welcomed;
                 config.ui.sidebar_width = preferences.sidebar_width;
+                config.backup.after_playing = preferences.back_up_after_playing;
+                config.backup.daily = preferences.back_up_daily;
+                config.ui.keep_running = preferences.keep_running;
                 config.backup.keep_automatic = preferences.keep_automatic.map(|keep| keep as usize);
                 config.backup.remote = remote;
                 config.steam.debug_port = debug_port;

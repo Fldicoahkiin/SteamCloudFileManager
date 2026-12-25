@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 use steam_cloud_engine::{
-    backup, config,
+    auto_backup, backup, config,
     operations::{self as engine, App, CloudChange, LocalChange, LocalSeen, Source, Task},
     snapshot::Snapshots,
 };
@@ -121,6 +121,8 @@ pub struct Operation {
     pub files: Vec<OperationFile>,
     /// The folder of the backup or the copies it made.
     pub output: Option<String>,
+    /// The app started it by itself.
+    pub automatic: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -234,7 +236,10 @@ impl Operations {
                 engine::OperationKind::AccountBackup,
                 0,
                 String::new(),
-                Task::AccountBackup { apps },
+                Task::AccountBackup {
+                    apps,
+                    automatic: false,
+                },
             )
         })
         .await
@@ -319,7 +324,12 @@ pub(crate) fn operations() -> anyhow::Result<&'static engine::Operations> {
         return Ok(operations);
     }
     let folder = config::get_config_dir()?.join("operations");
-    Ok(OPERATIONS.get_or_init(|| engine::Operations::open(folder)))
+    Ok(OPERATIONS.get_or_init(|| {
+        let operations = engine::Operations::open(folder);
+        let schedule = operations.clone();
+        std::thread::spawn(move || auto_backup::run(&schedule, snapshots));
+        operations
+    }))
 }
 
 pub(crate) fn snapshots() -> anyhow::Result<Snapshots> {
@@ -427,6 +437,16 @@ impl From<OperationKind> for engine::OperationKind {
 impl From<engine::Operation> for Operation {
     fn from(operation: engine::Operation) -> Self {
         Self {
+            automatic: matches!(
+                operation.task,
+                Task::Backup {
+                    automatic: true,
+                    ..
+                } | Task::AccountBackup {
+                    automatic: true,
+                    ..
+                }
+            ),
             id: operation.id as f64,
             kind: operation.kind.into(),
             app_id: operation.app_id,

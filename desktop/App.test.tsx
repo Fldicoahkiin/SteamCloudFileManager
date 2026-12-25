@@ -92,7 +92,7 @@ async function openApp(setup: Setup = {}) {
   let userId = "1";
   let list: OperationList = {
     revision: 0,
-    operations: setup.running ? [{ id: 9, kind: "backup", appId: 480, appName: "Spacewar", state: "running", steps: [], files: [] }] : [],
+    operations: setup.running ? [{ id: 9, kind: "backup", automatic: false, appId: 480, appName: "Spacewar", state: "running", steps: [], files: [] }] : [],
   };
   const steamStatus = (): SteamStatus => ({
     path: "/steam",
@@ -127,6 +127,7 @@ async function openApp(setup: Setup = {}) {
         }),
         "Library.places": async () => setup.places ?? [],
         "Steam.check": async () => steamStatus(),
+        "Steam.setSeen": () => {},
         "Steam.watch": async (revision: number | null) => {
           if (revision === 1) throw new Error("no change");
           return { revision: 1, status: steamStatus() };
@@ -146,6 +147,9 @@ async function openApp(setup: Setup = {}) {
           welcomed: true,
           startSteam: false,
           logFiles: true,
+          backUpAfterPlaying: false,
+          backUpDaily: false,
+          keepRunning: false,
           ...setup.preferences,
         }),
         "Settings.write": async (preferences: Preferences) => void saved.push(preferences),
@@ -153,6 +157,7 @@ async function openApp(setup: Setup = {}) {
         "Settings.folders": async () => ({ backups: "/backups", customBackups: false, logs: "/logs", config: "/config" }),
         "Support.about": async () => ({ version: "1.0.0", managed: false }),
         "Support.newerRelease": async () => null,
+        "Support.uptime": async () => 86400,
         "Locations.read": async () => ({
           remoteFolder: "/steam/480/remote",
           remoteExists: true,
@@ -188,6 +193,7 @@ async function openApp(setup: Setup = {}) {
             appId: 480,
             appName: "Spacewar",
             state: "done",
+            automatic: false,
             steps: [],
             files: changes.map((change) => ({ cloudName: change.cloudName, size: 25, state: "done" })),
             ...setup.result,
@@ -506,6 +512,18 @@ test("a new debugging port says that it waits for a restart and offers one", asy
   expect(saved[0].debugPort).toBe(8090);
   expect(app.shows("Steam still uses port 8080. It moves to 8090 after a restart.")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(true);
+});
+
+test("automatic backups say that the app has to go on without its window", async () => {
+  const { app, saved } = await openApp();
+  await app.keyboard.press("mod+,");
+  await app.press("Backups");
+  expect(app.shows("Backups are only made while the app runs")).toBe(false);
+  await app.press("label:Back up after playing");
+  expect(saved[0].backUpAfterPlaying).toBe(true);
+  await app.press("Keep running without a window");
+  expect(saved[1].keepRunning).toBe(true);
+  expect(app.shows("Backups are only made while the app runs")).toBe(false);
 });
 
 test("the introduction shows once", async () => {

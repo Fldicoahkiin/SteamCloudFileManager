@@ -1,5 +1,5 @@
 import { Notifications, Storage, computed, locale, setColorScheme, signal } from "nsh";
-import { windowState } from "nsh/desktop";
+import { Application, Window, windowState } from "nsh/desktop";
 import { setLocale, t } from "nsh/i18n";
 import {
   Dialogs,
@@ -65,7 +65,12 @@ export const preferences = signal<Preferences>({
   welcomed: true,
   startSteam: false,
   logFiles: true,
+  backUpAfterPlaying: false,
+  backUpDaily: false,
+  keepRunning: false,
 });
+/** The settings decide whether the app starts with its window. */
+export const windowOpen = signal(false);
 export const operations = signal<Operation[]>([]);
 export const selectedGame = signal<Game | null>(null);
 export const gameSection = signal<GameSection>("files");
@@ -79,6 +84,11 @@ export const dialog = signal<Dialog | null>(null);
 export const followedOperation = signal<number | null>(null);
 /** A release newer than this copy. */
 export const release = signal<Release | null>(null);
+
+export function showWindow() {
+  windowOpen.set(true);
+  Window.get("main")?.focus();
+}
 
 export const running = computed(() => operations().filter((operation) => operation.state === "running"));
 
@@ -235,7 +245,7 @@ async function followSteam() {
       const seen = await Steam.watch(revision);
       revision = seen.revision;
       showSteam(seen.status);
-      if (!askedToStart && preferences().startSteam && seen.status.path && !seen.status.running) void startSteam();
+      if (!askedToStart && preferences().startSteam && windowOpen() && seen.status.path && !seen.status.running) void startSteam();
     } catch (error) {
       console.warn("Steam status:", error);
       await wait(4000);
@@ -253,8 +263,8 @@ async function followOperations() {
       operations.set(list.operations);
       const ended = list.operations.filter((operation) => before.includes(operation.id) && operation.state !== "running");
       if (ended.length > 0) void loadGames();
-      if (preferences().remote && ended.some((operation) => madeBackup(operation))) void Operations.copyBackups(false);
-      for (const operation of ended) notify(operation);
+      if (preferences().remote && ended.some((operation) => madeBackup(operation, list.operations))) void Operations.copyBackups(false);
+      for (const operation of ended) if (!operation.automatic) notify(operation);
     } catch (error) {
       console.warn("Operations:", error);
       await wait(4000);
@@ -262,9 +272,11 @@ async function followOperations() {
   }
 }
 
-// Only a new backup is worth sending; copying backups itself is not one.
-function madeBackup(operation: Operation): boolean {
-  return operation.output != null && operation.kind !== "export";
+// Only a new backup is worth sending: copying backups is none, and an automatic one that found nothing new names the backup before it.
+function madeBackup(operation: Operation, all: Operation[]): boolean {
+  if (operation.output == null || operation.kind === "export") return false;
+  const isKnown = all.some((other) => other.id !== operation.id && other.kind === "backup" && other.output === operation.output);
+  return !(operation.automatic && isKnown);
 }
 
 function notify(operation: Operation) {
@@ -298,6 +310,15 @@ export async function checkForRelease() {
   await Storage.setItem("release", JSON.stringify({ at: Date.now(), found }));
 }
 
+// Started this soon after the computer, the app was opened at login and not by the user.
+const LOGIN_TAKES = 3 * 60;
+
+async function startsInTray(): Promise<boolean> {
+  if (!preferences().keepRunning || !(await Application.launchAtLogin())) return false;
+  const uptime = await Support.uptime();
+  return uptime != null && uptime < LOGIN_TAKES;
+}
+
 let started = false;
 
 /** Loads the library and settings, then keeps following Steam, the running operations and new releases. */
@@ -311,7 +332,10 @@ export function start() {
       await applyPreferences(saved);
     })
     .catch((error) => console.warn("Settings:", error))
-    .then(() => {
+    .then(startsInTray)
+    .catch(() => false)
+    .then((inTray) => {
+      windowOpen.set(!inTray);
       void loadGames();
       void followSteam();
     });

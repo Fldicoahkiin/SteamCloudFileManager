@@ -807,6 +807,42 @@ settings.backupFolderFailed:
 settings.usual:
     en: "Use Default"
     zh: "用默认位置"
+settings.keepRunning:
+    en: "Keep running without a window"
+    zh: "关窗后继续运行"
+settings.keepRunningText:
+    en: "Closing the window leaves an icon in the tray. Starting the app again opens the window."
+    zh: "关掉窗口后在托盘里留一个图标。再打开一次软件，窗口就会回来。"
+settings.keepRunningMac:
+    en: "An icon stays in the menu bar, also when the window is closed."
+    zh: "在菜单栏里留一个图标，关掉窗口也在。"
+settings.login:
+    en: "Open at login"
+    zh: "开机时启动"
+settings.loginText:
+    en: "Opens the app when you log in to this computer."
+    zh: "登录这台电脑时打开软件。"
+settings.loginTray:
+    en: "Starts without a window when you log in to this computer. It does not start Steam then."
+    zh: "登录这台电脑时启动，不打开窗口，也不会顺便启动 Steam。"
+settings.afterPlaying:
+    en: "Back up after playing"
+    zh: "玩完自动备份"
+settings.afterPlayingText:
+    en: "When a game quits and Steam has synced it. Nothing is kept when nothing changed."
+    zh: "游戏退出、Steam 同步完以后备份。没有变化就不留新的。"
+settings.daily:
+    en: "Back up every game once a day"
+    zh: "每天备份全部游戏"
+settings.dailyText:
+    en: "While Steam is connected. Games that did not change are not downloaded."
+    zh: "Steam 连着的时候进行。没有变化的游戏不会下载。"
+settings.needsRunning:
+    en: "Backups are only made while the app runs"
+    zh: "软件开着时才会备份"
+settings.needsRunningText:
+    en: "Let it go on after you close the window."
+    zh: "可以让它在关掉窗口后继续运行。"
 settings.keep:
     en: "Automatic backups to keep"
     zh: "保留多少自动备份"
@@ -1245,6 +1281,15 @@ outcome.backup.done:
 outcome.backup.done.one:
     en: "Backed up 1 file"
     zh: "已备份 1 个文件"
+outcome.backup.automatic:
+    en: "Backed up automatically"
+    zh: "已自动备份"
+outcome.accountBackup.automatic:
+    en: "Daily backup made"
+    zh: "每日备份完成"
+tray.open:
+    en: "Open Window"
+    zh: "打开窗口"
 outcome.backup.partial:
     en: "Backed up %{count} of %{total} files"
     zh: "备份了 %{total} 个文件中的 %{count} 个"

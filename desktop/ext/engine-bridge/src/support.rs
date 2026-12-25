@@ -6,6 +6,7 @@ use std::time::Duration;
 use steam_cloud_engine::{
     diagnostics,
     update::{InstallSource, UpdateManager},
+    uptime,
     vdf_parser::VdfParser,
 };
 
@@ -54,6 +55,11 @@ impl Support {
             })
         })
         .await
+    }
+
+    /// How long this computer has been on, in seconds; `null` when it does not say.
+    pub async fn uptime() -> Result<Option<f64>, String> {
+        off_ui(|| Ok(uptime::uptime().map(|time| time.as_secs_f64()))).await
     }
 
     /// The release newer than this copy; `null` when this is the latest.
