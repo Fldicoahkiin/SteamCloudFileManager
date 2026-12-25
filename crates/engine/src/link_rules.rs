@@ -38,6 +38,24 @@ const LINUX_ROOTS: [RootType; 3] = [
     RootType::LinuxHome,
 ];
 
+// 应用数据里存着密码、登录状态或开机启动项的文件夹，不属于任何游戏
+const PRIVATE_FOLDERS: [&str; 14] = [
+    "Microsoft",
+    "Google",
+    "google-chrome",
+    "Chromium",
+    "BraveSoftware",
+    "Mozilla",
+    "Firefox",
+    "Apple",
+    "AddressBook",
+    "MobileSync",
+    "keyrings",
+    "gcloud",
+    "autostart",
+    "systemd",
+];
+
 #[derive(Debug, Serialize, Deserialize)]
 struct RuleFile {
     format: String,
@@ -151,6 +169,7 @@ fn read(text: &str, app_id: u32) -> Result<Vec<LinkRule>> {
 
 // 规则里的 Root 和占位符在这台电脑上是什么
 struct Places {
+    steam: PathBuf,
     roots: Vec<(RootType, PathBuf)>,
     accounts: Vec<(&'static str, String)>,
 }
@@ -180,6 +199,7 @@ impl Places {
         let account = steam.get_user_id();
         let id64 = account.parse::<u64>().map(|id| id + STEAM_ID64_BASE);
         Self {
+            steam: steam.get_steam_path().to_path_buf(),
             roots: std::iter::once(&RootType::GameInstall)
                 .chain(own)
                 .filter_map(folder)
@@ -228,9 +248,13 @@ impl Places {
             .strip_prefix('%')
             .and_then(|folder| folder.split_once('%'))
             .and_then(|(name, rest)| {
-                let (root, base) = self.roots.iter().find(|(root, _)| root.to_name() == name)?;
-                inside(*root, base, rest)
+                let (_, base) = self.roots.iter().find(|(root, _)| root.to_name() == name)?;
+                match rest {
+                    "" => Some(base.clone()),
+                    _ => path_within(base, rest).ok(),
+                }
             })
+            .filter(|place| self.may_be_shared(place))
             .ok_or_else(|| {
                 anyhow!(say!(
                     "规则里的文件夹在这台电脑上没有对应位置，或不允许使用: {folder}",
@@ -246,6 +270,51 @@ impl Places {
         Ok(SymlinkConfig::new(app_id, direction, place, cloud_folder))
     }
 
+    // 规则可能来自别人，只能指向像是游戏存档的文件夹：不能是装着别的程序的大文件夹、
+    // Steam 自己的文件夹、隐藏文件夹，或存着密码和开机启动项的地方
+    fn may_be_shared(&self, place: &Path) -> bool {
+        let place = real_place(place);
+        let roots: Vec<_> = self
+            .roots
+            .iter()
+            .map(|(root, base)| (*root, real_place(base)))
+            .collect();
+        let in_game = roots
+            .iter()
+            .any(|(root, base)| *root == RootType::GameInstall && place.starts_with(base));
+        if !in_game
+            && (roots.iter().any(|(_, base)| base.starts_with(&place))
+                || place.starts_with(real_place(&self.steam)))
+        {
+            return false;
+        }
+        let Some((root, rest)) = roots
+            .iter()
+            .filter_map(|(root, base)| Some((root, base, place.strip_prefix(base).ok()?)))
+            .max_by_key(|(_, base, _)| base.components().count())
+            .map(|(root, _, rest)| (root, rest.to_string_lossy().into_owned()))
+        else {
+            return false;
+        };
+        // Windows 会忽略名字末尾的点和空格
+        let mut parts = rest
+            .split(['/', '\\'])
+            .map(|part| part.trim_end_matches(['.', ' ']))
+            .peekable();
+        let private: &[&str] = match root {
+            RootType::GameInstall => &[],
+            // 里面能放存档的几个文件夹各有自己的 Root
+            RootType::MacHome => &["Library"],
+            RootType::WindowsHome => &["AppData"],
+            _ => &PRIVATE_FOLDERS,
+        };
+        let is_private = parts.peek().is_some_and(|first| {
+            first.starts_with("com.apple.")
+                || private.iter().any(|name| name.eq_ignore_ascii_case(first))
+        });
+        !is_private && !parts.any(|part| part.starts_with('.'))
+    }
+
     fn without_account(&self, text: &str) -> String {
         self.accounts
             .iter()
@@ -259,17 +328,16 @@ impl Places {
     }
 }
 
-// 规则可能来自别人：不能指向整个用户目录这类大文件夹，也不能指向存着密钥和配置的隐藏文件夹
-fn inside(root: RootType, base: &Path, rest: &str) -> Option<PathBuf> {
-    let mut parts = rest
-        .split(['/', '\\'])
-        .filter(|part| !part.is_empty())
-        .peekable();
-    let is_whole_root = parts.peek().is_none();
-    if (is_whole_root && root != RootType::GameInstall) || parts.any(|part| part.starts_with('.')) {
-        return None;
-    }
-    path_within(base, rest).ok()
+// 上级文件夹的真实位置加自己的名字；自己可能就是一条建好的链接，不跟过去
+fn real_place(path: &Path) -> PathBuf {
+    let parent = path.parent().unwrap_or(path);
+    let existing = parent.ancestors().find(|folder| folder.exists());
+    existing
+        .and_then(|folder| {
+            let rest = path.strip_prefix(folder).ok()?;
+            Some(folder.canonicalize().ok()?.join(rest))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 #[cfg(test)]
@@ -279,7 +347,12 @@ mod tests {
     fn places(home: &str) -> Places {
         let home = std::env::temp_dir().join(home);
         Places {
+            steam: home.join("Support/Steam"),
             roots: vec![
+                (
+                    RootType::GameInstall,
+                    home.join("Support/Steam/steamapps/common/Game"),
+                ),
                 (RootType::MacAppSupport, home.join("Support")),
                 (RootType::MacHome, home),
             ],
@@ -301,14 +374,14 @@ mod tests {
     #[test]
     fn a_rule_names_no_user_and_finds_the_same_folder_elsewhere() {
         let (ada, ben) = (places("ada"), places("ben"));
-        let saves = ada.roots[0].1.join("Game/4242/Saves");
+        let saves = ada.roots[1].1.join("Game/4242/Saves");
         let link = SymlinkConfig::new(480, LinkDirection::LocalToRemote, saves, "s".to_string());
 
         let rule = ada.rule(&link).unwrap();
         assert_eq!(rule.folder, "%MacAppSupport%Game/{Steam3AccountID}/Saves");
 
         let there = ben.link(480, &rule).unwrap();
-        assert_eq!(there.local_path, ben.roots[0].1.join("Game/4242/Saves"));
+        assert_eq!(there.local_path, ben.roots[1].1.join("Game/4242/Saves"));
         assert_eq!(there.direction, LinkDirection::LocalToRemote);
     }
 
@@ -320,13 +393,17 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_stays_in_its_root_and_off_hidden_folders() {
+    fn a_rule_only_leads_to_folders_that_can_hold_saves() {
         for folder in [
             "%MacHome%../ben",
             "%MacHome%/etc",
             "%MacHome%",
             "%MacHome%.ssh",
             r"%MacHome%a\.ssh",
+            "%MacHome%Library/Keychains",
+            "%MacHome%Support",
+            "%MacAppSupport%Steam/config",
+            "%MacAppSupport%google. /Chrome",
             "%Unknown%a",
             "/etc",
             "a",
@@ -338,6 +415,15 @@ mod tests {
                 files_in_steam: false,
             };
             assert!(places("ada").link(480, &rule).is_err(), "{folder}");
+        }
+        for folder in ["%GameInstall%", "%GameInstall%Saves", "%MacHome%Games/a"] {
+            let rule = LinkRule {
+                platform: get_current_platform().to_string(),
+                folder: folder.to_string(),
+                cloud_folder: "s".to_string(),
+                files_in_steam: false,
+            };
+            assert!(places("ada").link(480, &rule).is_ok(), "{folder}");
         }
     }
 

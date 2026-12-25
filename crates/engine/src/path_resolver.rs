@@ -550,7 +550,17 @@ fn sandbox_folders(steam_path: &Path) -> Option<Vec<PathBuf>> {
     let home = steam_path
         .ancestors()
         .find(|path| path.ends_with(FLATPAK_STEAM))?;
+    // 游戏库的清单游戏也能改：steamapps 换成通到别处的链接时不算数
+    let is_real = |steamapps: &PathBuf| {
+        let expected = steamapps
+            .parent()
+            .and_then(|library| library.canonicalize().ok())
+            .zip(steamapps.file_name())
+            .map(|(library, name)| library.join(name));
+        expected.is_some() && steamapps.canonicalize().ok() == expected
+    };
     let mut folders = crate::game_scanner::discover_library_steamapps(steam_path);
+    folders.retain(is_real);
     folders.push(home.to_path_buf());
     Some(folders)
 }
@@ -1463,6 +1473,20 @@ mod tests {
             assert!(leaves_sandbox(&steam, &home.join(name)), "{name}");
         }
         assert!(!leaves_sandbox(&steam, &home.join("saves/new.sav")));
+
+        // 游戏自己加进清单的库，steamapps 是通到外面的链接
+        let private = folder.path().join("private");
+        let library = home.join("library");
+        for new in [&private, &library, &steam.join("steamapps")] {
+            std::fs::create_dir_all(new).unwrap();
+        }
+        link(&private, "library/steamapps");
+        std::fs::write(
+            steam.join("steamapps/libraryfolders.vdf"),
+            format!("\"path\" \"{}\"\n", library.display()),
+        )
+        .unwrap();
+        assert!(leaves_sandbox(&steam, &library.join("steamapps/file")));
         // 不是 Flatpak 时不限制
         assert!(!leaves_sandbox(folder.path(), &home.join("file")));
     }

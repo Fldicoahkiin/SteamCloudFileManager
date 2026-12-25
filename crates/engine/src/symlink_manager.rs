@@ -160,9 +160,13 @@ impl SymlinkManager {
         );
         // 沙箱里的游戏能把自己的文件夹换成通到外面的链接
         let cloud_folder = remote_dir.join(subfolder);
-        let parent = cloud_folder.parent().unwrap_or(&remote_dir);
+        let steam_side = match config.direction {
+            LinkDirection::LocalToRemote => cloud_folder.as_path(),
+            // 最后一层就是要建的链接
+            LinkDirection::RemoteToLocal => cloud_folder.parent().unwrap_or(&remote_dir),
+        };
         ensure!(
-            ![config.local_path.as_path(), parent]
+            ![config.local_path.as_path(), steam_side]
                 .iter()
                 .any(|path| escapes_sandbox(&self.steam_path, path)),
             say!(
@@ -631,5 +635,11 @@ mod tests {
         // 用户自己选的外部文件夹可以用
         let link = config(LinkDirection::RemoteToLocal, &outside, "saves");
         assert!(manager.check(&link).is_ok());
+
+        let remote = manager.get_remote_dir(480);
+        fs::create_dir_all(&remote).unwrap();
+        std::os::unix::fs::symlink(&outside, remote.join("saves")).unwrap();
+        let link = config(LinkDirection::LocalToRemote, &home.join("game"), "saves");
+        assert!(manager.create_symlink(&link).is_err());
     }
 }
