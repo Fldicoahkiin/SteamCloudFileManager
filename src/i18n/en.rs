@@ -662,6 +662,30 @@ pub fn error_not_connected() -> &'static str {
     "Not connected to Steam"
 }
 
+pub fn error_transfer_running() -> &'static str {
+    "An upload, download or backup is still running. Wait for it to finish or cancel it first"
+}
+
+pub fn upload_cancelled_title() -> &'static str {
+    "Upload cancelled"
+}
+
+pub fn upload_cancelled_none() -> &'static str {
+    "No files were uploaded"
+}
+
+pub fn upload_too_large(names: &str) -> String {
+    format!("Over 100 MB, not added: {}", names)
+}
+
+pub fn cloud_status_unknown() -> &'static str {
+    "Unknown"
+}
+
+pub fn error_other_game_connected() -> &'static str {
+    "Steam is not connected to this game, so nothing was changed. Connect again and retry"
+}
+
 pub fn hint_you_can() -> &'static str {
     "You can:"
 }

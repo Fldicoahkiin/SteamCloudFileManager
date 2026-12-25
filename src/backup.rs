@@ -1,4 +1,4 @@
-use crate::downloader::{download_single_file, path_within};
+use crate::downloader::{download_file_full, path_within};
 use crate::path_resolver::get_root_type_name;
 use crate::steam_api::CloudFile;
 use anyhow::{Result, anyhow};
@@ -6,8 +6,8 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 // 备份清单文件格式
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,7 +149,8 @@ impl BackupManager {
         &self,
         app_id: u32,
         game_name: &str,
-        files: &[CloudFile],
+        files: &[(CloudFile, Option<PathBuf>)], // 云文件和它在本地的位置
+        steam_manager: &Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
         cancel_flag: Arc<AtomicBool>,
         progress_callback: impl Fn(&BackupProgress),
     ) -> Result<BackupResult> {
@@ -168,7 +169,7 @@ impl BackupManager {
         let mut manifest_files = Vec::new();
         let mut roots_map: HashMap<u32, RootInfo> = HashMap::new();
 
-        for file in files {
+        for (file, local_copy) in files {
             // 检查取消
             if cancel_flag.load(Ordering::Relaxed) {
                 tracing::info!("备份已取消");
@@ -214,7 +215,13 @@ impl BackupManager {
             }
 
             // 下载文件（使用共享下载模块）
-            match download_single_file(file, &target_path) {
+            match download_file_full(
+                app_id,
+                file,
+                &target_path,
+                local_copy.as_deref(),
+                Some(steam_manager),
+            ) {
                 Ok(_) => {
                     tracing::debug!("备份成功: {}", file.name);
                     manifest_files.push(BackupFileEntry {

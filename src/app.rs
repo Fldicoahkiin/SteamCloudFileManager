@@ -75,6 +75,8 @@ impl SteamCloudApp {
             }
         };
 
+        // 输入框里可能带空格，之后都按连接的这个游戏算
+        self.connection.app_id_input = app_id.to_string();
         self.handlers.connect_to_steam(
             &mut self.connection,
             &mut self.misc,
@@ -171,10 +173,13 @@ impl SteamCloudApp {
     }
 
     fn disconnect_from_steam(&mut self) {
+        // 准备好的上传是给断开的这个游戏的
+        self.dialogs.upload_preview = None;
         self.handlers.disconnect_from_steam(
             &mut self.connection,
             &mut self.file_list,
             &mut self.misc,
+            &mut self.async_handlers,
         );
     }
 
@@ -192,36 +197,67 @@ impl SteamCloudApp {
         self.handlers.open_cloud_url(&self.connection.app_id_input);
     }
 
+    // 上传、下载和备份一次只跑一个，也不和删除、同步同时进行
+    fn transfer_running(&mut self) -> bool {
+        let running = self.async_handlers.upload_rx.is_some()
+            || self.async_handlers.download_rx.is_some()
+            || self.async_handlers.backup_rx.is_some();
+        if running {
+            self.show_error(self.misc.i18n.error_transfer_running());
+        }
+        running
+    }
+
     fn download(&mut self) {
-        if let Some((tasks, _base_dir)) =
-            self.handlers
-                .prepare_download(&self.file_list, &mut self.dialogs, &self.misc.i18n)
-        {
+        if self.transfer_running() {
+            return;
+        }
+        let app_id = self.connection.app_id_input.trim().parse().unwrap_or(0);
+        if let Some((tasks, _base_dir)) = self.handlers.prepare_download(
+            app_id,
+            &self.file_list,
+            &mut self.dialogs,
+            &self.misc.i18n,
+        ) {
             self.handlers
                 .start_download(tasks, &mut self.dialogs, &mut self.async_handlers);
         }
     }
 
     fn upload(&mut self) {
+        if self.transfer_running() {
+            return;
+        }
         self.handlers
             .upload_files(&self.connection, &mut self.dialogs, &self.misc.i18n);
     }
 
     fn upload_start(&mut self, queue: crate::file_manager::UploadQueue) {
+        if self.transfer_running() {
+            return;
+        }
+        let app_id = self.connection.app_id_input.trim().parse().unwrap_or(0);
         self.handlers
-            .start_upload(queue, &mut self.dialogs, &mut self.async_handlers);
+            .start_upload(app_id, queue, &mut self.dialogs, &mut self.async_handlers);
     }
 
     fn forget(&mut self) {
+        if self.transfer_running() {
+            return;
+        }
+        let app_id = self.connection.app_id_input.trim().parse().unwrap_or(0);
         if self
             .handlers
-            .forget_files(&self.file_list, &mut self.misc, &mut self.dialogs)
+            .forget_files(&self.file_list, &mut self.misc, &mut self.dialogs, app_id)
         {
             self.refresh_files();
         }
     }
 
     fn sync_to_cloud(&mut self) {
+        if self.transfer_running() {
+            return;
+        }
         if let Ok(app_id) = self.connection.app_id_input.trim().parse::<u32>() {
             if self.handlers.sync_to_cloud(
                 &self.file_list,
@@ -237,6 +273,9 @@ impl SteamCloudApp {
     }
 
     fn delete(&mut self) {
+        if self.transfer_running() {
+            return;
+        }
         if let Ok(app_id) = self.connection.app_id_input.trim().parse::<u32>() {
             if self.handlers.delete_files(
                 &self.file_list,
@@ -448,6 +487,10 @@ impl SteamCloudApp {
                 return;
             }
 
+            if self.transfer_running() {
+                return;
+            }
+
             let mut queue = crate::file_manager::UploadQueue::new();
             let mut added_count = 0;
 
@@ -468,7 +511,7 @@ impl SteamCloudApp {
                 }
             }
 
-            if added_count > 0 {
+            if added_count > 0 || !queue.too_large.is_empty() {
                 // 显示预览对话框，而不是直接上传
                 self.dialogs.upload_preview = Some(crate::ui::UploadPreviewDialog::new(queue));
             }
@@ -573,10 +616,15 @@ impl SteamCloudApp {
 
         // 备份结果
         if let Some(ref rx) = self.async_handlers.backup_rx
-            && let Ok(result) = rx.try_recv()
+            && let Some(result) = finished(rx)
         {
-            if let Some(ref mut dialog) = self.dialogs.backup_progress {
-                dialog.set_result(result);
+            match (result, self.dialogs.backup_progress.as_mut()) {
+                (Some(result), Some(dialog)) => dialog.set_result(result),
+                (None, _) => {
+                    self.dialogs.backup_progress = None;
+                    self.dialogs.show_error(self.misc.i18n.error_task_aborted());
+                }
+                _ => {}
             }
             self.async_handlers.backup_rx = None;
             self.async_handlers.backup_progress_rx = None;
@@ -593,10 +641,15 @@ impl SteamCloudApp {
 
         // 下载结果
         if let Some(ref rx) = self.async_handlers.download_rx
-            && let Ok(result) = rx.try_recv()
+            && let Some(result) = finished(rx)
         {
-            if let Some(ref mut dialog) = self.dialogs.download_progress {
-                dialog.set_result(result);
+            match (result, self.dialogs.download_progress.as_mut()) {
+                (Some(result), Some(dialog)) => dialog.set_result(result),
+                (None, _) => {
+                    self.dialogs.download_progress = None;
+                    self.dialogs.show_error(self.misc.i18n.error_task_aborted());
+                }
+                _ => {}
             }
             self.async_handlers.download_rx = None;
             self.async_handlers.download_progress_rx = None;
@@ -628,8 +681,12 @@ impl SteamCloudApp {
 
     fn check_steam_connection(&mut self) {
         if self.connection.is_connected {
+            // Steam 客户端自己的文件不经过 Worker，没有 Worker 不算断开
+            let app_id = self.connection.app_id_input.trim().parse().unwrap_or(0);
             // 只用 try_lock：后台线程持锁时跳过本帧，不阻塞 UI
-            if let Ok(mut manager) = self.steam_manager.try_lock() {
+            if !crate::app_handlers::is_system_app_id(app_id)
+                && let Ok(mut manager) = self.steam_manager.try_lock()
+            {
                 if !manager.is_connected() {
                     // Worker 已被终止（请求失败或进程退出）
                     drop(manager);
@@ -662,9 +719,19 @@ impl SteamCloudApp {
                 self.file_list.is_refreshing = false;
                 self.connection.remote_ready = true;
                 self.async_handlers.loader_rx = None;
+                self.misc.status_message = self.misc.i18n.error_load_timeout().to_string();
                 self.file_list.load_error = Some(self.misc.i18n.error_load_timeout().to_string());
             }
         }
+    }
+}
+
+// 后台任务结束了没有：Some(Some) 是结果，Some(None) 是没给结果就退出了
+fn finished<T>(rx: &std::sync::mpsc::Receiver<T>) -> Option<Option<T>> {
+    match rx.try_recv() {
+        Ok(result) => Some(Some(result)),
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(None),
+        Err(std::sync::mpsc::TryRecvError::Empty) => None,
     }
 }
 
@@ -749,7 +816,7 @@ impl eframe::App for SteamCloudApp {
             crate::ui::BottomPanelEvent::SyncToCloud => self.sync_to_cloud(),
             crate::ui::BottomPanelEvent::CompareFiles => self.compare_files(),
             crate::ui::BottomPanelEvent::ToggleCloud => {
-                if let Ok(mut manager) = self.steam_manager.lock()
+                if let Ok(mut manager) = self.steam_manager.try_lock()
                     && let Ok(enabled) = manager.is_cloud_enabled_for_app()
                 {
                     let _ = manager.set_cloud_enabled_for_app(!enabled);
@@ -854,7 +921,7 @@ impl eframe::App for SteamCloudApp {
                 self.game_library.cdp_count,
                 &self.misc.i18n,
             );
-            if let Some(app_id) = selected_app_id {
+            if let Some(app_id) = selected_app_id.filter(|_| !self.connection.is_connecting) {
                 self.connection.app_id_input = app_id.to_string();
                 self.game_library.show_game_selector = false;
                 self.connect_to_steam();
@@ -1045,6 +1112,14 @@ impl eframe::App for SteamCloudApp {
 
         if let Some(lang) = self.dialogs.settings_state.language_selection.take() {
             self.misc.i18n.set_language(lang);
+            if self.connection.is_connected && self.connection.remote_ready {
+                self.misc.status_message = self
+                    .misc
+                    .i18n
+                    .status_files_loaded(self.file_list.files.len());
+            } else if !self.connection.is_connecting {
+                self.misc.status_message = self.misc.i18n.status_enter_app_id().to_string();
+            }
             if let Err(e) = crate::config::update_config(|config| {
                 config.appearance.language = lang.to_config().to_string();
             }) {
@@ -1064,6 +1139,9 @@ impl eframe::App for SteamCloudApp {
         }
 
         // 备份对话框
+        if self.dialogs.show_backup && self.transfer_running() {
+            self.dialogs.show_backup = false;
+        }
         if self.dialogs.show_backup && self.dialogs.backup_preview.is_none() {
             // 创建备份预览对话框
             let app_id = self.connection.app_id_input.parse::<u32>().unwrap_or(0);
@@ -1099,6 +1177,7 @@ impl eframe::App for SteamCloudApp {
                         app_id,
                         game_name,
                         files,
+                        self.file_list.local_save_paths.clone(),
                         &mut self.dialogs,
                         &mut self.async_handlers,
                     );

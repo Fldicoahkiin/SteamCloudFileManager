@@ -1195,6 +1195,48 @@ impl I18n {
         }
     }
 
+    pub fn error_transfer_running(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::error_transfer_running(),
+            Language::Chinese => zh::error_transfer_running(),
+        }
+    }
+
+    pub fn upload_cancelled_title(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::upload_cancelled_title(),
+            Language::Chinese => zh::upload_cancelled_title(),
+        }
+    }
+
+    pub fn upload_cancelled_none(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::upload_cancelled_none(),
+            Language::Chinese => zh::upload_cancelled_none(),
+        }
+    }
+
+    pub fn upload_too_large(&self, names: &str) -> String {
+        match self.lang {
+            Language::English => en::upload_too_large(names),
+            Language::Chinese => zh::upload_too_large(names),
+        }
+    }
+
+    pub fn cloud_status_unknown(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::cloud_status_unknown(),
+            Language::Chinese => zh::cloud_status_unknown(),
+        }
+    }
+
+    pub fn error_other_game_connected(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::error_other_game_connected(),
+            Language::Chinese => zh::error_other_game_connected(),
+        }
+    }
+
     // ========== 提示文本 ==========
 
     pub fn hint_you_can(&self) -> &'static str {

@@ -1,7 +1,6 @@
 use chrono::{DateTime, Local, TimeZone};
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -54,7 +53,7 @@ pub struct LocalFileInfo {
 #[derive(Debug, Clone)]
 pub struct CloudFileInfo {
     pub size: u64,
-    pub timestamp: DateTime<Local>,
+    pub timestamp: Option<DateTime<Local>>,
     pub is_persisted: bool,
     pub hash: Option<String>,         // 云端文件 SHA1 hash（需要下载计算）
     pub download_url: Option<String>, // CDP 下载链接
@@ -147,9 +146,14 @@ impl FileComparison {
                 let size_tolerance = (c.size as f64 * 0.01).max(1024.0) as i64;
                 flags.size_diff = size_diff.abs() > size_tolerance;
 
+                // 云端时间未知时不判断新旧，等 hash 确认
+                let Some(cloud_time) = c.timestamp else {
+                    return (SyncStatus::Unknown, 0, size_diff, flags);
+                };
+
                 // 计算时间差异
                 let local_minutes = l.modified.timestamp() / 60;
-                let cloud_minutes = c.timestamp.timestamp() / 60;
+                let cloud_minutes = cloud_time.timestamp() / 60;
                 let time_diff_minutes = local_minutes - cloud_minutes;
                 flags.time_diff = time_diff_minutes != 0;
 
@@ -166,7 +170,7 @@ impl FileComparison {
                 };
 
                 // time_diff_secs 保留秒级差异用于显示
-                let time_diff_secs = l.modified.timestamp() - c.timestamp.timestamp();
+                let time_diff_secs = l.modified.timestamp() - cloud_time.timestamp();
                 (status, time_diff_secs, size_diff, flags)
             }
             (Some(l), None) if l.exists => {
@@ -213,12 +217,7 @@ pub fn detect_all(
 ) -> Vec<FileComparison> {
     tracing::info!("开始文件对比检测，共 {} 个云端文件", cloud_files.len());
 
-    let steam_info = crate::vdf_parser::VdfParser::new().ok().map(|p| {
-        (
-            p.get_steam_path().to_path_buf(),
-            p.get_user_id().to_string(),
-        )
-    });
+    let steam = crate::vdf_parser::VdfParser::new().ok();
 
     let comparisons: Vec<FileComparison> = cloud_files
         .iter()
@@ -228,19 +227,7 @@ pub fn detect_all(
                 crate::path_resolver::parse_cdp_root_description(&cf.root_description);
             let download_url = download_url.map(|s| s.to_string());
 
-            // 优先用 resolve_cloud_file_path（处理 rootoverrides + pathtransforms），回退到 find_local_path_for_file
-            let resolved_path = steam_info.as_ref().and_then(|(steam_path, user_id)| {
-                crate::path_resolver::resolve_cloud_file_path(
-                    cf.root, &cf.name, steam_path, user_id, app_id,
-                )
-                .ok()
-            });
-
-            let full_local_path = if let Some(path) = resolved_path {
-                Some(path)
-            } else {
-                find_local_path_for_file(cf, local_save_paths).map(|p| p.join(&cf.name))
-            };
+            let full_local_path = local_copy(cf, app_id, steam.as_ref(), local_save_paths);
 
             let cloud_info = CloudFileInfo {
                 size: cf.size,
@@ -295,7 +282,32 @@ pub fn detect_all(
     comparisons
 }
 
-pub fn find_local_path_for_file(
+// 一个云文件在本地的位置。以 resolve_cloud_file_path 为准，它应用了 rootoverrides 和 addpath；
+// 只有它解析不了时，才按 Root 说明在扫描到的目录里找
+pub fn local_copy(
+    file: &crate::steam_api::CloudFile,
+    app_id: u32,
+    steam: Option<&crate::vdf_parser::VdfParser>,
+    local_save_paths: &[(String, PathBuf)],
+) -> Option<PathBuf> {
+    steam
+        .and_then(|steam| {
+            crate::path_resolver::resolve_cloud_file_path(
+                file.root,
+                &file.name,
+                steam.get_steam_path(),
+                steam.get_user_id(),
+                app_id,
+            )
+            .ok()
+        })
+        .or_else(|| {
+            let base = find_local_path_for_file(file, local_save_paths)?;
+            crate::downloader::path_within(&base, &file.name).ok()
+        })
+}
+
+fn find_local_path_for_file(
     cloud_file: &crate::steam_api::CloudFile,
     local_save_paths: &[(String, PathBuf)],
 ) -> Option<PathBuf> {
@@ -595,19 +607,36 @@ fn calculate_file_hash(path: &PathBuf) -> Result<String, String> {
 
 // 下载文件并计算 hash
 fn download_and_hash(url: &str) -> Result<String, String> {
-    let resp = ureq::get(url)
-        .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-        .call()
-        .map_err(|e| format!("Download failed: {}", e))?;
-
-    let mut data = Vec::new();
-    resp.into_body()
-        .into_reader()
-        .read_to_end(&mut data)
-        .map_err(|e| format!("Read failed: {}", e))?;
-
+    let data = crate::downloader::fetch(url).map_err(|e| format!("Download failed: {}", e))?;
     let mut hasher = Sha1::new();
     hasher.update(&data);
     let hash = hasher.finalize();
     Ok(hash.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cloud_file_without_a_time_is_not_called_older_or_newer() {
+        let local = LocalFileInfo {
+            size: 1,
+            modified: Local::now(),
+            exists: true,
+            hash: None,
+        };
+        let cloud = CloudFileInfo {
+            size: 1,
+            timestamp: None,
+            is_persisted: true,
+            hash: None,
+            download_url: None,
+        };
+
+        let comparison =
+            FileComparison::new("a.sav".to_string(), Some(local), Some(cloud), None, None);
+
+        assert_eq!(comparison.status, SyncStatus::Unknown);
+    }
 }

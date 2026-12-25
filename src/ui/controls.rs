@@ -186,7 +186,11 @@ pub fn draw_connection_controls(
     i18n: &I18n,
 ) -> ConnectionAction {
     ui.label("App ID:");
-    let response = ui.add(egui::TextEdit::singleline(app_id_input).desired_width(150.0));
+    // 连接过程中换 App ID，会变成连着一个、显示另一个
+    let response = ui.add_enabled(
+        !is_connecting,
+        egui::TextEdit::singleline(app_id_input).desired_width(150.0),
+    );
 
     let mut action = ConnectionAction::None;
 

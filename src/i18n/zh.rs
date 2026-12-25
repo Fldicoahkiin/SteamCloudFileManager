@@ -621,6 +621,30 @@ pub fn error_not_connected() -> &'static str {
     "未连接到 Steam"
 }
 
+pub fn error_transfer_running() -> &'static str {
+    "还有上传、下载或备份没结束，请等它完成或先取消"
+}
+
+pub fn upload_cancelled_title() -> &'static str {
+    "上传已取消"
+}
+
+pub fn upload_cancelled_none() -> &'static str {
+    "没有上传任何文件"
+}
+
+pub fn upload_too_large(names: &str) -> String {
+    format!("超过 100 MB，没有加入：{}", names)
+}
+
+pub fn cloud_status_unknown() -> &'static str {
+    "未知"
+}
+
+pub fn error_other_game_connected() -> &'static str {
+    "Steam 没有连着这个游戏，所以什么都没改。请重新连接后再试"
+}
+
 pub fn hint_you_can() -> &'static str {
     "您可以："
 }
