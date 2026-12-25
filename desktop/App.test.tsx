@@ -487,6 +487,18 @@ test("a port that belongs to another program leads to the port setting", async (
   expect(saved).toEqual([]);
 });
 
+test("a new debugging port says that it waits for a restart and offers one", async () => {
+  const { app, saved } = await openApp();
+  await app.keyboard.press("mod+,");
+  await app.press("Steam");
+  expect(app.shows("Restart Steam")).toBe(false);
+  await app.type("label:Debugging port", "8090");
+  await app.keyboard.press("tab");
+  expect(saved[0].debugPort).toBe(8090);
+  expect(app.shows("Steam still uses port 8080. It moves to 8090 after a restart.")).toBe(true);
+  expect(app.shows("Restart Steam")).toBe(true);
+});
+
 test("the introduction shows once", async () => {
   const { app, saved } = await openApp({ preferences: { welcomed: false } });
   expect(app.shows("See what Steam keeps in the cloud")).toBe(true);

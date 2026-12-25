@@ -1639,8 +1639,11 @@ settings.debugPort:
     en: "Debugging port"
     zh: "调试端口"
 settings.debugPortText:
-    en: "Empty means 8080. Change it when another program uses 8080, then restart Steam from this app."
-    zh: "留空就是 8080。被别的程序占用时换一个，再从本软件重启 Steam。"
+    en: "Empty means 8080. Change it when another program uses 8080."
+    zh: "留空就是 8080。被别的程序占用时换一个。"
+settings.portWaits:
+    en: "Steam still uses port %{used}. It moves to %{chosen} after a restart."
+    zh: "Steam 还在用 %{used} 端口，重启后换到 %{chosen}。"
 settings.debugPortWrong:
     en: "Enter a number from 1024 to 65535."
     zh: "请填 1024 到 65535 之间的数字。"

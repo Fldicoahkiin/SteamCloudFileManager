@@ -85,6 +85,8 @@ const CDP_SOCKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2
 
 // 上次找到 Steam 的端口；0 表示还没找到
 static FOUND_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+// 最近一次找到 Steam 的端口，之后找不到也留着；0 表示从没找到过
+static LAST_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
 
 /// 调试端口上是谁。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,21 +115,33 @@ pub fn debug_port() -> u16 {
     }
 }
 
-/// 先看设置的端口，再看 Steam 和 Decky 默认的端口。
+// 换了端口后，Steam 重启之前还在原来的端口上，所以 last 也要看
+fn ports_to_ask(chosen: u16, last: u16) -> Vec<u16> {
+    let mut ports = vec![chosen];
+    for port in [last, DEFAULT_DEBUG_PORT, DECK_DEBUG_PORT] {
+        if port != 0 && !ports.contains(&port) {
+            ports.push(port);
+        }
+    }
+    ports
+}
+
+/// 先看设置的端口，再看上次找到 Steam 的端口，最后看 Steam 和 Decky 默认的端口。
 pub fn find_debug_port() -> DebugPort {
-    let mut ports = vec![chosen_port(), DEFAULT_DEBUG_PORT, DECK_DEBUG_PORT];
-    ports.dedup();
+    let last = LAST_PORT.load(std::sync::atomic::Ordering::Relaxed);
+    let ports = ports_to_ask(chosen_port(), last);
     let answers: Vec<_> = ports.iter().map(|port| ask_port(*port)).collect();
     let found = answers
         .iter()
         .find(|answer| matches!(answer, DebugPort::Steam { .. }));
-    FOUND_PORT.store(
-        match found {
-            Some(DebugPort::Steam { port, .. }) => *port,
-            _ => 0,
-        },
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    let port = match found {
+        Some(DebugPort::Steam { port, .. }) => *port,
+        _ => 0,
+    };
+    FOUND_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
+    if port != 0 {
+        LAST_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
+    }
     // 不是 Steam 的程序只有占着设置的端口才碍事
     found.unwrap_or(&answers[0]).clone()
 }
@@ -690,6 +704,12 @@ fn parse_steam_time(s: &str) -> Option<chrono::DateTime<Local>> {
 mod tests {
     use super::*;
     use chrono::{Datelike, Local, TimeZone};
+
+    #[test]
+    fn a_steam_still_on_the_port_used_before_is_looked_for() {
+        assert_eq!(ports_to_ask(8080, 8090), [8080, 8090, 8081]);
+        assert_eq!(ports_to_ask(8090, 0), [8090, 8080, 8081]);
+    }
 
     #[test]
     fn a_web_page_with_the_same_title_is_not_the_client_ui() {

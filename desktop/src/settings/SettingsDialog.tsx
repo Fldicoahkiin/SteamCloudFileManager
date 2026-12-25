@@ -4,9 +4,10 @@ import { Dialog, Input } from "nsh/base";
 import { openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Backups, Dialogs, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
-import { checkForRelease, copyBackups, dialog, loadGames, page, preferences, refreshSteam, release, resetPreferences, savePreferences, saveReport, steam, type SettingsSection } from "../state";
+import { checkForRelease, copyBackups, dialog, loadGames, page, preferences, refreshSteam, release, resetPreferences, running, savePreferences, saveReport, steam, type SettingsSection } from "../state";
 import { Button, IconButton, Segments, Switch } from "../ui/controls";
 import { Accounts } from "./Accounts";
+import { useRestart } from "../connection/Lifecycle";
 import { errorText } from "../ui/format";
 
 const REPOSITORY = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
@@ -120,6 +121,7 @@ function SteamSettings() {
   );
 }
 
+const DEFAULT_PORT = 8080;
 const LOWEST_PORT = 1024;
 const HIGHEST_PORT = 65535;
 
@@ -138,16 +140,38 @@ function DebugPort() {
     await refreshSteam();
   };
   return (
-    <Row title={t("settings.debugPort")} text={t(wrong() ? "settings.debugPortWrong" : "settings.debugPortText")}>
-      <Input
-        value={value()}
-        onChange={({ value: next }) => typed.set(next)}
-        onBlur={() => void save()}
-        placeholder="8080"
-        accessibilityLabel={t("settings.debugPort")}
-        class="h-8 w-24 rounded-(--radius) border border-input bg-background px-2 font-mono text-sm text-foreground placeholder:text-muted-foreground focus:border-ring"
-      />
-    </Row>
+    <>
+      <Row title={t("settings.debugPort")} text={t(wrong() ? "settings.debugPortWrong" : "settings.debugPortText")}>
+        <Input
+          value={value()}
+          onChange={({ value: next }) => typed.set(next)}
+          onBlur={() => void save()}
+          placeholder={String(DEFAULT_PORT)}
+          accessibilityLabel={t("settings.debugPort")}
+          class="h-8 w-24 rounded-(--radius) border border-input bg-background px-2 font-mono text-sm text-foreground placeholder:text-muted-foreground focus:border-ring"
+        />
+      </Row>
+      <PortInUse chosen={preferences().debugPort ?? DEFAULT_PORT} />
+    </>
+  );
+}
+
+/** Steam opens its port when it starts, so a newly chosen one waits for a restart. */
+function PortInUse(props: { chosen: number }) {
+  const { busy, error, restart } = useRestart();
+  const waits = () => steam()?.reachable === true && steam()?.port !== props.chosen;
+  return (
+    <>
+      {waits() || busy() ? (
+        <Row
+          title={t("settings.portWaits", { used: String(steam()?.port ?? ""), chosen: String(props.chosen) })}
+          text={t("setup.restartEffect")}
+        >
+          <Button busy={busy()} disabled={running().length > 0} label={t("setup.restart")} onPress={() => void restart()} />
+        </Row>
+      ) : null}
+      {error() ? <Text class="select-text text-sm text-destructive">{error()!}</Text> : null}
+    </>
   );
 }
 
