@@ -77,6 +77,10 @@ impl SteamCloudApp {
 
         // 输入框里可能带空格，之后都按连接的这个游戏算
         self.connection.app_id_input = app_id.to_string();
+        // 上一个游戏的列表和准备好的上传不能留给这个游戏
+        self.file_list.clear();
+        self.misc.quota_info = None;
+        self.dialogs.upload_preview = None;
         self.handlers.connect_to_steam(
             &mut self.connection,
             &mut self.misc,
