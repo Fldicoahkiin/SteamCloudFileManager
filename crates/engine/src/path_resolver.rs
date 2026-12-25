@@ -524,10 +524,7 @@ fn linux_home(steam_path: &Path) -> Result<PathBuf> {
 /// Flatpak 版 Steam 里的游戏出不了沙箱，但能放一个指向外面的链接，让本程序替它读写。
 /// 路径的真实位置离开沙箱和游戏库时返回 true；其他安装方式的游戏本来就有用户的全部权限，不用查。
 pub fn leaves_sandbox(steam_path: &Path, path: &Path) -> bool {
-    let Some(home) = steam_path
-        .ancestors()
-        .find(|path| path.ends_with(FLATPAK_STEAM))
-    else {
+    let Some(folders) = sandbox_folders(steam_path) else {
         return false;
     };
     // 文件可能还不存在，看最近的、已经存在的上级；悬空的链接也算链接
@@ -535,11 +532,27 @@ pub fn leaves_sandbox(steam_path: &Path, path: &Path) -> bool {
         .ancestors()
         .find(|path| path.symlink_metadata().is_ok())
         .and_then(|path| path.canonicalize().ok());
-    let libraries = crate::game_scanner::discover_library_steamapps(steam_path);
-    let allowed = std::iter::once(home)
-        .chain(libraries.iter().map(PathBuf::as_path))
+    let allowed = folders
+        .iter()
         .filter_map(|folder| folder.canonicalize().ok());
     real.is_none_or(|real| !allowed.into_iter().any(|folder| real.starts_with(folder)))
+}
+
+/// 路径写着在沙箱或游戏库里，实际却通到外面。用户自己选的外部文件夹不算。
+pub(crate) fn escapes_sandbox(steam_path: &Path, path: &Path) -> bool {
+    sandbox_folders(steam_path)
+        .is_some_and(|folders| folders.iter().any(|folder| path.starts_with(folder)))
+        && leaves_sandbox(steam_path, path)
+}
+
+// Flatpak 版 Steam 里的游戏能写的文件夹；其他安装方式没有沙箱
+fn sandbox_folders(steam_path: &Path) -> Option<Vec<PathBuf>> {
+    let home = steam_path
+        .ancestors()
+        .find(|path| path.ends_with(FLATPAK_STEAM))?;
+    let mut folders = crate::game_scanner::discover_library_steamapps(steam_path);
+    folders.push(home.to_path_buf());
+    Some(folders)
 }
 
 // 用 Proton 运行的 Windows 游戏有自己的 C 盘；没用 Proton 跑过时没有

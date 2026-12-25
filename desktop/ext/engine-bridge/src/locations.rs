@@ -1,3 +1,4 @@
+use crate::dialogs::{LocalFile, files_in};
 use crate::off_ui;
 use anyhow::anyhow;
 use nsh_core::prelude::*;
@@ -162,11 +163,22 @@ impl Locations {
         off_ui(move || {
             let manager = links(&VdfParser::new()?)?;
             let link = find(&manager, app_id, &id)?;
-            match manager.verify_symlink(&link) {
-                LinkStatus::Valid | LinkStatus::Broken => manager.remove_symlink(&link)?,
-                LinkStatus::NotExists | LinkStatus::Conflict => {}
+            // Anything else in its place is not ours to remove.
+            if manager.is_in_place(&link) {
+                manager.remove_symlink(&link)?;
             }
             config::remove_symlink_config(&id)
+        })
+        .await
+    }
+
+    /// The files in a linked folder, named from there.
+    pub async fn files(app_id: u32, id: String) -> Result<Vec<LocalFile>, String> {
+        off_ui(move || {
+            let manager = links(&VdfParser::new()?)?;
+            let link = find(&manager, app_id, &id)?;
+            manager.check(&link)?;
+            files_in(&link.local_path)
         })
         .await
     }

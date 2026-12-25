@@ -1230,6 +1230,15 @@ outcome.failedAt.verify:
 settings.backups:
   en: "Backups"
   zh: "备份"
+links.make:
+  en: "Link…"
+  zh: "建立链接…"
+links.effectHere:
+  en: "“%{cloud}” in Steam's cloud folder becomes a link to %{folder}. The files stay where they are and can then be uploaded to the cloud."
+  zh: "Steam 的云端文件夹里会多出“%{cloud}”，指向 %{folder}。文件留在原处，之后可以上传到云端。"
+links.effectSteam:
+  en: "%{folder} becomes a link to “%{cloud}” in Steam's cloud folder, and what is saved there goes into Steam's folder. This only works while it is empty or does not exist."
+  zh: "%{folder} 会变成链接，指向 Steam 云端文件夹里的“%{cloud}”，存到这里的文件会进 Steam 的文件夹。只有它是空的或还不存在时才能建立。"
 outcome.backup.running:
   en: "Backing up…"
   zh: "正在备份…"

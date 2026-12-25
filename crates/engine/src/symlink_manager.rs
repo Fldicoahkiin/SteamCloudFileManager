@@ -1,5 +1,6 @@
 use crate::downloader::path_within;
 use crate::language::say;
+use crate::path_resolver::escapes_sandbox;
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -134,7 +135,7 @@ impl SymlinkManager {
     }
 
     // 云端文件夹的名字和本地文件夹能不能用来建链接
-    pub(crate) fn check(&self, config: &SymlinkConfig) -> Result<()> {
+    pub fn check(&self, config: &SymlinkConfig) -> Result<()> {
         let remote_dir = self.get_remote_dir(config.app_id);
         let subfolder = config.remote_subfolder.as_str();
         ensure!(
@@ -157,6 +158,18 @@ impl SymlinkManager {
                 "This folder and Steam's cloud folder are inside one another: {local}"
             )
         );
+        // 沙箱里的游戏能把自己的文件夹换成通到外面的链接
+        let cloud_folder = remote_dir.join(subfolder);
+        let parent = cloud_folder.parent().unwrap_or(&remote_dir);
+        ensure!(
+            ![config.local_path.as_path(), parent]
+                .iter()
+                .any(|path| escapes_sandbox(&self.steam_path, path)),
+            say!(
+                "这个文件夹通到 Steam 的沙箱外面: {local}",
+                "This folder leads out of Steam's sandbox: {local}"
+            )
+        );
         Ok(())
     }
 
@@ -170,9 +183,8 @@ impl SymlinkManager {
         // 链接的位置只能是空的：里面有文件时不动它
         if let Ok(existing) = link_path.symlink_metadata() {
             let link = link_path.display();
-            let is_empty = existing.is_dir() && fs::read_dir(&link_path)?.next().is_none();
             ensure!(
-                is_empty,
+                existing.is_dir() && is_empty_folder(&link_path)?,
                 say!(
                     "这里已经有内容，请先移走: {link}",
                     "Something is already here. Move it away first: {link}"
@@ -212,10 +224,8 @@ impl SymlinkManager {
         let remote_dir = self.get_remote_dir(config.app_id);
         let link_path = config.get_link_path(&remote_dir);
 
-        // 检查是否是软链接
-        if let Ok(metadata) = link_path.symlink_metadata()
-            && metadata.file_type().is_symlink()
-        {
+        // 同一个位置可能是用户自己的另一条链接
+        if self.is_in_place(config) {
             remove_symlink_platform(&link_path)?;
             tracing::info!("删除软链接: {:?}", link_path);
             return Ok(());
@@ -223,9 +233,18 @@ impl SymlinkManager {
 
         let link = link_path.display();
         Err(anyhow!(say!(
-            "这里不是链接，没有改动: {link}",
-            "This is not a link, so it was left alone: {link}"
+            "这里不是本程序建立的链接，没有改动: {link}",
+            "The app did not make this link, so it was left alone: {link}"
         )))
+    }
+
+    // 这条链接在它的位置上，且指向它的目标；目标不在了也算
+    pub fn is_in_place(&self, config: &SymlinkConfig) -> bool {
+        let remote_dir = self.get_remote_dir(config.app_id);
+        points_to(
+            &config.get_link_path(&remote_dir),
+            &config.get_target_path(&remote_dir),
+        )
     }
 
     // 验证软链接状态
@@ -237,34 +256,17 @@ impl SymlinkManager {
         // 检查链接路径
         match link_path.symlink_metadata() {
             Ok(metadata) => {
-                if metadata.file_type().is_symlink() {
-                    // 是软链接，检查目标
-                    if let Ok(resolved) = fs::read_link(&link_path) {
-                        // 比较解析后的路径是否指向正确目标
-                        let resolved_abs = if resolved.is_absolute() {
-                            resolved
-                        } else {
-                            link_path.parent().unwrap_or(Path::new("")).join(&resolved)
-                        };
-
-                        if resolved_abs == target_path
-                            || fs::canonicalize(&resolved_abs).ok()
-                                == fs::canonicalize(&target_path).ok()
-                        {
-                            if target_path.exists() {
-                                LinkStatus::Valid
-                            } else {
-                                LinkStatus::Broken
-                            }
-                        } else {
-                            LinkStatus::Broken
-                        }
+                if !metadata.file_type().is_symlink() {
+                    // 空文件夹会让位给链接
+                    if metadata.is_dir() && is_empty_folder(&link_path).unwrap_or(false) {
+                        LinkStatus::NotExists
                     } else {
-                        LinkStatus::Broken
+                        LinkStatus::Conflict
                     }
+                } else if points_to(&link_path, &target_path) && target_path.exists() {
+                    LinkStatus::Valid
                 } else {
-                    // 不是软链接，是普通文件/目录
-                    LinkStatus::Conflict
+                    LinkStatus::Broken
                 }
             }
             Err(_) => LinkStatus::NotExists,
@@ -398,6 +400,20 @@ impl SymlinkManager {
 
         Ok(files)
     }
+}
+
+fn is_empty_folder(folder: &Path) -> std::io::Result<bool> {
+    Ok(fs::read_dir(folder)?.next().is_none())
+}
+
+// 这个位置是不是指向 target 的链接；target 不在了也算
+fn points_to(link: &Path, target: &Path) -> bool {
+    let Ok(leads_to) = fs::read_link(link) else {
+        return false;
+    };
+    let leads_to = link.parent().unwrap_or(Path::new("")).join(leads_to);
+    leads_to == target
+        || matches!((leads_to.canonicalize(), target.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 // 获取当前平台名称
@@ -564,10 +580,12 @@ mod tests {
         let place = place();
         fs::write(place.saves.join("1.sav"), b"one").unwrap();
         let link = config(LinkDirection::LocalToRemote, &place.saves, "saves");
+        assert_eq!(place.manager.verify_symlink(&link), LinkStatus::Conflict);
         assert!(place.manager.create_symlink(&link).is_err());
         assert_eq!(fs::read(place.saves.join("1.sav")).unwrap(), b"one");
 
         fs::remove_file(place.saves.join("1.sav")).unwrap();
+        assert_eq!(place.manager.verify_symlink(&link), LinkStatus::NotExists);
         place.manager.create_symlink(&link).unwrap();
         assert_eq!(place.manager.verify_symlink(&link), LinkStatus::Valid);
     }
@@ -585,5 +603,33 @@ mod tests {
             let link = config(LinkDirection::RemoteToLocal, local, "saves");
             assert!(place.manager.create_symlink(&link).is_err(), "{local:?}");
         }
+    }
+    #[test]
+    fn a_link_that_leads_elsewhere_is_left_alone() {
+        let place = place();
+        let (own, other) = (place.saves.join("own"), place.saves.join("gone"));
+        std::os::unix::fs::symlink(&other, &own).unwrap();
+        let link = config(LinkDirection::LocalToRemote, &own, "saves");
+        assert_eq!(place.manager.verify_symlink(&link), LinkStatus::Broken);
+        assert!(place.manager.remove_symlink(&link).is_err());
+        assert_eq!(fs::read_link(&own).unwrap(), other);
+    }
+
+    #[test]
+    fn a_sandboxed_game_cannot_lead_a_link_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().join(".var/app/com.valvesoftware.Steam");
+        let outside = folder.path().join("private");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, home.join("saves")).unwrap();
+        let steam = home.join(".local/share/Steam");
+        let manager = SymlinkManager::new(steam, "1".to_string()).unwrap();
+
+        let link = config(LinkDirection::RemoteToLocal, &home.join("saves"), "saves");
+        assert!(manager.create_symlink(&link).is_err());
+        // 用户自己选的外部文件夹可以用
+        let link = config(LinkDirection::RemoteToLocal, &outside, "saves");
+        assert!(manager.check(&link).is_ok());
     }
 }

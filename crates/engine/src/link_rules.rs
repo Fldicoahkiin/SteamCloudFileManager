@@ -211,12 +211,15 @@ impl Places {
                 ))
             })?;
         let rest: Vec<_> = rest.iter().map(|part| part.to_string_lossy()).collect();
-        Ok(LinkRule {
+        let rule = LinkRule {
             platform: get_current_platform().to_string(),
             folder: self.without_account(&format!("%{}%{}", root.to_name(), rest.join("/"))),
             cloud_folder: self.without_account(&link.remote_subfolder),
             files_in_steam: link.direction == LinkDirection::LocalToRemote,
-        })
+        };
+        // 自己导不回来的规则，别人也导不了
+        self.link(link.app_id, &rule)?;
+        Ok(rule)
     }
 
     fn link(&self, app_id: u32, rule: &LinkRule) -> Result<SymlinkConfig> {
@@ -225,13 +228,13 @@ impl Places {
             .strip_prefix('%')
             .and_then(|folder| folder.split_once('%'))
             .and_then(|(name, rest)| {
-                let (_, base) = self.roots.iter().find(|(root, _)| root.to_name() == name)?;
-                inside(base, rest)
+                let (root, base) = self.roots.iter().find(|(root, _)| root.to_name() == name)?;
+                inside(*root, base, rest)
             })
             .ok_or_else(|| {
                 anyhow!(say!(
-                    "这台电脑上找不到规则里的文件夹: {folder}",
-                    "This computer has no place for a folder in the rules: {folder}"
+                    "规则里的文件夹在这台电脑上没有对应位置，或不允许使用: {folder}",
+                    "A folder in the rules has no place on this computer or is not allowed: {folder}"
                 ))
             })?;
         let direction = if rule.files_in_steam {
@@ -256,11 +259,17 @@ impl Places {
     }
 }
 
-fn inside(base: &Path, rest: &str) -> Option<PathBuf> {
-    match rest {
-        "" => Some(base.to_path_buf()),
-        _ => path_within(base, rest).ok(),
+// 规则可能来自别人：不能指向整个用户目录这类大文件夹，也不能指向存着密钥和配置的隐藏文件夹
+fn inside(root: RootType, base: &Path, rest: &str) -> Option<PathBuf> {
+    let mut parts = rest
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .peekable();
+    let is_whole_root = parts.peek().is_none();
+    if (is_whole_root && root != RootType::GameInstall) || parts.any(|part| part.starts_with('.')) {
+        return None;
     }
+    path_within(base, rest).ok()
 }
 
 #[cfg(test)]
@@ -311,10 +320,13 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_stays_in_its_root() {
+    fn a_rule_stays_in_its_root_and_off_hidden_folders() {
         for folder in [
             "%MacHome%../ben",
             "%MacHome%/etc",
+            "%MacHome%",
+            "%MacHome%.ssh",
+            r"%MacHome%a\.ssh",
             "%Unknown%a",
             "/etc",
             "a",

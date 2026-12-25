@@ -123,7 +123,7 @@ function Links(props: { game: Game }) {
     await links.refetch();
   };
   const upload = async (link: FolderLink) => {
-    const files = await Dialogs.filesIn(link.localFolder);
+    const files = await Locations.files(props.game.appId, link.id);
     if (files.length === 0) error.set(t("links.nothing"));
     else review(props.game, { kind: "upload", picked: files, folder: link.cloudFolder });
   };
@@ -147,22 +147,12 @@ function Links(props: { game: Game }) {
       </View>
       <Text class="text-sm text-muted-foreground">{t("links.text")}</Text>
       {(links() ?? []).map((link) => (
-        <View class="flex-row items-center gap-2">
-          <Icon name={link.state === "linked" ? "circle-check" : "triangle-alert"} tone={link.state === "linked" ? "synced" : "muted-foreground"} />
-          <View class="flex-1 gap-0.5">
-            <Text class="select-text text-sm text-foreground">{link.localFolder}</Text>
-            <Text class="text-xs text-muted-foreground">
-              {`${t("links.cloudFolder", { folder: link.cloudFolder })} · ${t(`links.${link.state}`)}`}
-            </Text>
-          </View>
-          {link.state === "missing" ? (
-            <Button label={t("links.confirm")} onPress={() => void run(() => Locations.relink(props.game.appId, link.id))} />
-          ) : null}
-          {link.state === "linked" && preferences().cloudChanges ? (
-            <Button icon="upload" label={t("links.upload")} onPress={() => void run(() => upload(link))} />
-          ) : null}
-          <IconButton icon="x" label={t("links.remove")} onPress={() => void run(() => Locations.unlink(props.game.appId, link.id))} />
-        </View>
+        <LinkRow
+          link={link}
+          onLink={() => void run(() => Locations.relink(props.game.appId, link.id))}
+          onUpload={() => void run(() => upload(link))}
+          onRemove={() => void run(() => Locations.unlink(props.game.appId, link.id))}
+        />
       ))}
       {adding() ? (
         <NewLink
@@ -184,6 +174,41 @@ function Links(props: { game: Game }) {
       )}
       {note() ? <Text class="text-sm text-muted-foreground">{note()!}</Text> : null}
       {error() ? <Text class="select-text text-sm text-destructive">{error()!}</Text> : null}
+    </View>
+  );
+}
+
+function LinkRow(props: { link: FolderLink; onLink: () => void; onUpload: () => void; onRemove: () => void }) {
+  const confirming = signal(false);
+  const linked = () => props.link.state === "linked";
+  return (
+    <View class="gap-2">
+      <View class="flex-row items-center gap-2">
+        <Icon name={linked() ? "circle-check" : "triangle-alert"} tone={linked() ? "synced" : "muted-foreground"} />
+        <View class="flex-1 gap-0.5">
+          <Text class="select-text text-sm text-foreground">{props.link.localFolder}</Text>
+          <Text class="text-xs text-muted-foreground">
+            {`${t("links.cloudFolder", { folder: props.link.cloudFolder })} · ${t(`links.${props.link.state}`)}`}
+          </Text>
+        </View>
+        {props.link.state === "missing" && !confirming() ? <Button label={t("links.make")} onPress={() => confirming.set(true)} /> : null}
+        {linked() && preferences().cloudChanges ? <Button icon="upload" label={t("links.upload")} onPress={props.onUpload} /> : null}
+        <IconButton icon="x" label={t("links.remove")} onPress={props.onRemove} />
+      </View>
+      {confirming() ? (
+        <View class="gap-3 rounded-(--radius) bg-muted p-3">
+          <Text class="text-sm text-foreground">
+            {t(props.link.filesInSteam ? "links.effectSteam" : "links.effectHere", {
+              folder: props.link.localFolder,
+              cloud: props.link.cloudFolder,
+            })}
+          </Text>
+          <View class="flex-row justify-end gap-2">
+            <Button variant="ghost" label={t("action.cancel")} onPress={() => confirming.set(false)} />
+            <Button variant="primary" label={t("links.confirm")} onPress={props.onLink} />
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }

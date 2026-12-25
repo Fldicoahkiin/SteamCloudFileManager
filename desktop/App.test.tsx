@@ -67,6 +67,7 @@ async function openApp(setup: Setup = {}) {
   const saved: Preferences[] = [];
   const switched: string[] = [];
   const imported: string[] = [];
+  const linked: string[] = [];
   let userId = "1";
   let list: OperationList = { revision: 0, operations: [] };
   const app = await open("./App.tsx", {
@@ -103,7 +104,6 @@ async function openApp(setup: Setup = {}) {
         "Settings.folders": async () => ({ backups: "/backups", customBackups: false, logs: "/logs", config: "/config" }),
         "Support.about": async () => ({ version: "1.0.0", managed: false }),
         "Support.newerRelease": async () => null,
-        "Dialogs.filesIn": async () => setup.folder ?? [],
         "Locations.read": async () => ({
           remoteFolder: "/steam/480/remote",
           remoteExists: true,
@@ -116,6 +116,8 @@ async function openApp(setup: Setup = {}) {
           raw: '"ufs" {}',
         }),
         "Locations.links": async () => setup.links ?? [],
+        "Locations.files": async () => setup.folder ?? [],
+        "Locations.relink": async (_app: number, id: string) => void linked.push(id),
         "Locations.importRules": async (_app: number, path: string) => {
           imported.push(path);
           return 1;
@@ -150,7 +152,7 @@ async function openApp(setup: Setup = {}) {
       },
     },
   });
-  return { app, asked, retried, saved, switched, imported };
+  return { app, asked, retried, saved, switched, imported, linked };
 }
 
 async function openGame(setup: Setup = {}) {
@@ -238,6 +240,18 @@ test("link rules from a file are listed for the user to check", async () => {
   await app.press("Import Rules…");
   expect(imported).toEqual(["/rules/links-480.json"]);
   expect(app.shows("1 link added. Check its folder, then link it.")).toBe(true);
+});
+
+test("a listed link is made only after saying what becomes a link", async () => {
+  const { app, linked } = await openGame({
+    links: [{ id: "1", localFolder: "/Users/ada/mods", cloudFolder: "mods", filesInSteam: true, state: "missing" }],
+  });
+  await app.press("label:Save Locations");
+  await app.press("Link…");
+  expect(app.shows("/Users/ada/mods becomes a link to “mods” in Steam's cloud folder, and what is saved there goes into Steam's folder. This only works while it is empty or does not exist.")).toBe(true);
+  expect(linked).toEqual([]);
+  await app.press("Link");
+  expect(linked).toEqual(["1"]);
 });
 
 test("files hidden by a search are not acted on", async () => {
