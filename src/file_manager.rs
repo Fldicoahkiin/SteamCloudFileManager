@@ -250,13 +250,40 @@ impl FileService {
     }
 
     // remotecache.vdf 和网页都要过一会儿才反映刚做的改动，连着时以接口为准
-    pub fn apply_connected_state(&self, files: &mut [CloudFile], app_id: u32) {
+    pub fn apply_connected_state(&self, files: &mut Vec<CloudFile>, app_id: u32) {
         if let Some(manager) = &self.steam_manager
             && let Ok(mut manager) = manager.lock()
             && manager.get_app_id() == app_id
             && let Ok(current) = manager.get_files()
         {
             mark_files_in_cloud(files, &current);
+
+            // 刚上传的文件可能还没写进 remotecache.vdf。带 % 前缀的是其他 Root 的文件
+            let Some(parser) = &self.vdf_parser else {
+                return;
+            };
+            for now in current {
+                let listed = files.iter().any(|file| file.name == now.name);
+                let exists = resolve_cloud_file_path(
+                    0,
+                    &now.name,
+                    parser.get_steam_path(),
+                    parser.get_user_id(),
+                    app_id,
+                )
+                .is_ok_and(|path| path.is_file());
+                if !listed && exists && !now.name.starts_with('%') {
+                    files.push(CloudFile {
+                        name: now.name,
+                        size: now.size,
+                        timestamp: steam_time(now.timestamp),
+                        is_persisted: now.is_persisted,
+                        exists,
+                        root: 0,
+                        root_description: get_root_description(0),
+                    });
+                }
+            }
         }
     }
 
