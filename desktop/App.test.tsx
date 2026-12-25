@@ -8,6 +8,7 @@ import type {
   LinkHistory,
   LocalFile,
   Operation,
+  OwnRule,
   OperationKind,
   OperationList,
   Place,
@@ -66,6 +67,8 @@ interface Setup {
   steam?: Partial<SteamStatus>;
   gamesError?: string;
   preferences?: Partial<Preferences>;
+  /** Why rules cannot be written for this Steam. */
+  rulesProblem?: string;
   files?: Partial<GameFiles>;
   state?: Partial<GameState>;
   places?: Place[];
@@ -90,6 +93,7 @@ async function openApp(setup: Setup = {}) {
   const imported: string[] = [];
   const linked: string[] = [];
   let userId = "1";
+  let ownRules: OwnRule[] = [];
   let list: OperationList = {
     revision: 0,
     operations: setup.running ? [{ id: 9, kind: "backup", automatic: false, appId: 480, appName: "Spacewar", state: "running", steps: [], files: [] }] : [],
@@ -143,6 +147,7 @@ async function openApp(setup: Setup = {}) {
           theme: "system",
           language: "en",
           cloudChanges: true,
+          ownRules: false,
           notifications: false,
           welcomed: true,
           startSteam: false,
@@ -169,6 +174,10 @@ async function openApp(setup: Setup = {}) {
           maxFiles: 10,
           raw: '"ufs" {}',
         }),
+        "Locations.ownRules": async () => ({ rules: ownRules, overrides: [], pending: ownRules.length > 0, problem: setup.rulesProblem }),
+        "Locations.saveOwnRules": async (_app: number, rules: OwnRule[]) => void (ownRules = rules),
+        "Locations.folderOf": async (_app: number, _root: string, path: string) => `/games/spacewar/${path}`,
+        "Locations.gamesWithOwnRules": async () => [],
         "Locations.links": async () => setup.links ?? [],
         "Locations.files": async () => setup.folder ?? [],
         "Locations.relink": async (_app: number, id: string) => void linked.push(id),
@@ -524,6 +533,29 @@ test("automatic backups say that the app has to go on without its window", async
   await app.press("Keep running without a window");
   expect(saved[1].keepRunning).toBe(true);
   expect(app.shows("Backups are only made while the app runs")).toBe(false);
+});
+
+test("a rule the user adds to a game is kept and waits for Steam to be restarted", async () => {
+  const { app } = await openGame({ preferences: { ownRules: true } });
+  await app.press("label:Save Locations");
+  await app.press("Edit Save Rules…");
+  expect(app.shows("MacHome / Saves / *.sav")).toBe(true);
+  await app.press("Add Rule");
+  await app.type("label:Folder below it", "Mods");
+  expect(app.shows("/games/spacewar/Mods")).toBe(true);
+  expect(app.shows("Restart Steam")).toBe(false);
+  await app.press("Save");
+  expect(app.shows("Saved. Steam takes them over when this app restarts it.")).toBe(true);
+  expect(app.shows("Restart Steam")).toBe(true);
+});
+
+test("rules cannot be saved for a Steam whose data is not understood", async () => {
+  const { app } = await openGame({ preferences: { ownRules: true }, rulesProblem: "Update Steam first" });
+  await app.press("label:Save Locations");
+  await app.press("Edit Save Rules…");
+  expect(app.shows("Update Steam first")).toBe(true);
+  await app.press("Add Rule");
+  await expect(app.press("Save")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
 });
 
 test("the introduction shows once", async () => {

@@ -11,6 +11,7 @@ import { Sidebar } from "./library/Sidebar";
 import { ActivityPage } from "./operations/ActivityPage";
 import { ChangeDialog } from "./operations/ChangeDialog";
 import { OperationToast } from "./operations/OperationToast";
+import { RulesPage } from "./rules/RulesPage";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { SetupDialog } from "./settings/SetupDialog";
 import { WelcomeDialog } from "./settings/WelcomeDialog";
@@ -49,6 +50,8 @@ export function Shell() {
             <ActivityPage />
           ) : page() === "connection" ? (
             <ConnectionPage />
+          ) : page() === "rules" && selectedGame() ? (
+            <RulesPage game={selectedGame()!} />
           ) : selectedGame() ? (
             <GameView game={selectedGame()!} />
           ) : (

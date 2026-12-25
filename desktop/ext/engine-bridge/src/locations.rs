@@ -5,7 +5,10 @@ use nsh_core::prelude::*;
 use std::io::Read;
 use std::path::PathBuf;
 use steam_cloud_engine::{
-    config, game_files, link_rules,
+    config::{self, PathTransform, RootOverrideEntry, SaveFileEntry, UfsGameConfig},
+    custom_rules::{self, CustomRules},
+    game_files, link_rules,
+    path_resolver::{RootType, SaveFileConfig},
     symlink_manager::{LinkDirection, LinkStatus, SymlinkConfig, SymlinkManager},
     vdf_parser::VdfParser,
 };
@@ -42,6 +45,43 @@ pub struct SaveLocations {
     pub max_files: Option<u32>,
     /// The `ufs` section as Steam has it.
     pub raw: String,
+}
+
+/// A rule the user added for a game's saves.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct OwnRule {
+    /// The Steamworks name of the root, such as `WinMyDocuments`.
+    pub root: String,
+    pub path: String,
+    pub pattern: String,
+    pub recursive: bool,
+    /// `windows`, `macos` and `linux`; empty means all.
+    pub platforms: Vec<String>,
+}
+
+/// On one system, saves are looked for in another root.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct OwnOverride {
+    pub root: String,
+    /// `windows`, `macos` or `linux`.
+    pub system: String,
+    pub new_root: String,
+    /// Goes between the new root and the path, unless `find` is replaced.
+    pub add_path: String,
+    /// The start of the path that `replace` takes the place of; empty for none.
+    pub find: String,
+    pub replace: String,
+}
+
+/// What the user added to the developer's rules of a game.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct OwnRules {
+    pub rules: Vec<OwnRule>,
+    pub overrides: Vec<OwnOverride>,
+    /// Steam does not have them like this yet; it gets them when the app restarts it.
+    pub pending: bool,
+    /// Why they cannot be written for this Steam; `null` when they can.
+    pub problem: Option<String>,
 }
 
 /// How a link is right now.
@@ -99,6 +139,80 @@ impl Locations {
                 max_files: Some(ufs.maxnumfiles).filter(|count| *count > 0),
                 raw: ufs.raw_text,
             })
+        })
+        .await
+    }
+
+    /// The rules the user added for a game.
+    pub async fn own_rules(app_id: u32) -> Result<OwnRules, String> {
+        off_ui(move || {
+            let steam_path = VdfParser::find_steam_path()?;
+            let saved = CustomRules::open()?;
+            let mine = saved.get(app_id);
+            let problem = custom_rules::check_writable(&steam_path).err();
+            let pending = match problem {
+                Some(_) => false,
+                None => saved.is_pending(&steam_path, app_id)?,
+            };
+            Ok(OwnRules {
+                rules: mine.savefiles.into_iter().map(OwnRule::from).collect(),
+                overrides: mine
+                    .root_overrides
+                    .into_iter()
+                    .map(OwnOverride::from)
+                    .collect(),
+                pending,
+                problem: problem.map(|e| format!("{e:#}")),
+            })
+        })
+        .await
+    }
+
+    /// Keeps the rules. Steam gets them the next time the app starts it.
+    pub async fn save_own_rules(
+        app_id: u32,
+        rules: Vec<OwnRule>,
+        overrides: Vec<OwnOverride>,
+    ) -> Result<(), String> {
+        off_ui(move || {
+            CustomRules::open()?.save(&UfsGameConfig {
+                app_id,
+                savefiles: rules.into_iter().map(SaveFileEntry::from).collect(),
+                root_overrides: overrides.into_iter().map(RootOverrideEntry::from).collect(),
+            })
+        })
+        .await
+    }
+
+    /// The games the user added rules for.
+    pub async fn games_with_own_rules() -> Result<Vec<u32>, String> {
+        off_ui(|| {
+            let saved = CustomRules::open()?;
+            let has_rules = |app_id: &u32| {
+                let mine = saved.get(*app_id);
+                !mine.savefiles.is_empty() || !mine.root_overrides.is_empty()
+            };
+            Ok(saved.apps().into_iter().filter(has_rules).collect())
+        })
+        .await
+    }
+
+    /// The folder on this computer that a root and a path lead to; `null` when the root has none here.
+    pub async fn folder_of(
+        app_id: u32,
+        root: String,
+        path: String,
+    ) -> Result<Option<String>, String> {
+        off_ui(move || {
+            let rule = SaveFileConfig {
+                root_type: RootType::from_name(&root),
+                root,
+                path,
+                ..Default::default()
+            };
+            let found = game_files::save_rules(&VdfParser::new()?, app_id, &[rule]);
+            let folder = found.into_iter().next().and_then(|rule| rule.folder);
+            Ok(folder.map(|folder| folder.display().to_string()))
         })
         .await
     }
@@ -204,6 +318,69 @@ impl Locations {
             Ok(link_rules::import(&VdfParser::new()?, app_id, &text)? as u32)
         })
         .await
+    }
+}
+
+impl From<SaveFileEntry> for OwnRule {
+    fn from(rule: SaveFileEntry) -> Self {
+        Self {
+            root: rule.root,
+            path: rule.path,
+            pattern: rule.pattern,
+            recursive: rule.recursive,
+            platforms: rule
+                .platforms
+                .into_iter()
+                .map(|system| system.to_lowercase())
+                .filter(|system| system != "all")
+                .collect(),
+        }
+    }
+}
+
+impl From<OwnRule> for SaveFileEntry {
+    fn from(rule: OwnRule) -> Self {
+        Self {
+            root: rule.root,
+            path: rule.path,
+            pattern: rule.pattern,
+            recursive: rule.recursive,
+            platforms: rule.platforms,
+        }
+    }
+}
+
+impl From<RootOverrideEntry> for OwnOverride {
+    fn from(rule: RootOverrideEntry) -> Self {
+        let transform = rule.path_transforms.into_iter().next().unwrap_or_default();
+        Self {
+            root: rule.original_root,
+            system: rule.os.to_lowercase(),
+            new_root: rule.new_root,
+            add_path: rule.add_path,
+            find: transform.find,
+            replace: transform.replace,
+        }
+    }
+}
+
+impl From<OwnOverride> for RootOverrideEntry {
+    fn from(rule: OwnOverride) -> Self {
+        let transform = PathTransform {
+            find: rule.find,
+            replace: rule.replace,
+        };
+        Self {
+            original_root: rule.root,
+            os: rule.system,
+            new_root: rule.new_root,
+            add_path: rule.add_path,
+            path_transforms: if transform.find.is_empty() {
+                Vec::new()
+            } else {
+                vec![transform]
+            },
+        }
     }
 }
 

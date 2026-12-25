@@ -61,6 +61,7 @@ export const preferences = signal<Preferences>({
   theme: "system",
   language: "auto",
   cloudChanges: false,
+  ownRules: false,
   notifications: false,
   welcomed: true,
   startSteam: false,
@@ -76,8 +77,8 @@ export const selectedGame = signal<Game | null>(null);
 export const gameSection = signal<GameSection>("files");
 /** The task the open game was opened for. */
 export const task = signal<Task | null>(null);
-export type Page = "games" | "activity" | "connection";
-/** What the main area shows; `games` is the open game, or the overview without one. */
+export type Page = "games" | "activity" | "connection" | "rules";
+/** What the main area shows; `games` is the open game, or the overview without one, and `rules` the open game's save rules. */
 export const page = signal<Page>("games");
 export const dialog = signal<Dialog | null>(null);
 /** The operation shown in the corner. */
@@ -136,6 +137,12 @@ export function openGame(game: Game, section?: GameSection) {
   page.set("games");
   task.set(null);
   if (section) gameSection.set(section);
+}
+
+export function openRules(game: Game) {
+  selectedGame.set(game);
+  dialog.set(null);
+  page.set("rules");
 }
 
 export function goHome() {

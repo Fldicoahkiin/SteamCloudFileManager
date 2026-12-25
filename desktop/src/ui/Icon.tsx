@@ -5,6 +5,7 @@ import arrowDown from "./icons/arrow-down.svg";
 import arrowUp from "./icons/arrow-up.svg";
 import check from "./icons/check.svg";
 import chevronDown from "./icons/chevron-down.svg";
+import chevronLeft from "./icons/chevron-left.svg";
 import chevronRight from "./icons/chevron-right.svg";
 import circleAlert from "./icons/circle-alert.svg";
 import circleCheck from "./icons/circle-check.svg";
@@ -46,6 +47,7 @@ const icons = {
   "arrow-up": arrowUp,
   check: check,
   "chevron-down": chevronDown,
+  "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
   "circle-alert": circleAlert,
   "circle-check": circleCheck,

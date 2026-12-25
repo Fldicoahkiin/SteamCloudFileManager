@@ -3,8 +3,8 @@ import type { JSX } from "nsh/jsx-runtime";
 import { Dialog, Input } from "nsh/base";
 import { Application, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { Backups, Dialogs, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
-import { checkForRelease, copyBackups, dialog, loadGames, page, preferences, refreshSteam, release, resetPreferences, running, savePreferences, saveReport, steam, type SettingsSection } from "../state";
+import { Backups, Dialogs, Locations, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
+import { checkForRelease, copyBackups, dialog, gameTitle, games, loadGames, openRules, page, preferences, refreshSteam, release, resetPreferences, running, savePreferences, saveReport, steam, type SettingsSection } from "../state";
 import { Button, IconButton, Segments, Switch } from "../ui/controls";
 import { Accounts } from "./Accounts";
 import { useRestart } from "../connection/Lifecycle";
@@ -342,7 +342,26 @@ function Experiments() {
         <CloudChangesSwitch />
       </Row>
       <Text class="text-xs text-muted-foreground">{t("change.verified")}</Text>
+      <Row title={t("settings.ownRules")} text={t("settings.ownRulesText")}>
+        <Switch checked={preferences().ownRules} label={t("settings.ownRules")} onChange={(ownRules) => void savePreferences({ ownRules })} />
+      </Row>
+      {preferences().ownRules ? <GamesWithRules /> : null}
     </>
+  );
+}
+
+function GamesWithRules() {
+  const found = resource(() => Locations.gamesWithOwnRules());
+  const known = () => (games() ?? []).filter((game) => found()?.includes(game.appId));
+  return (
+    <View class="gap-1">
+      {known().length === 0 ? <Text class="text-xs text-muted-foreground">{t("settings.noOwnRules")}</Text> : null}
+      {known().map((game) => (
+        <Row title={gameTitle(game)}>
+          <Button label={t("rules.open")} onPress={() => openRules(game)} />
+        </Row>
+      ))}
+    </View>
   );
 }
 

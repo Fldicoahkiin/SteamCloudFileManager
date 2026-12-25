@@ -3,7 +3,7 @@ import { Collapsible, Dialog, Input } from "nsh/base";
 import { openPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Dialogs, Locations, type FolderLink, type Game, type SaveRule } from "engine-bridge";
-import { dialog, gameTitle, preferences, review } from "../state";
+import { dialog, gameTitle, openRules, preferences, review } from "../state";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Button, ExperimentTag, Field, IconButton, Loading, Segments } from "../ui/controls";
@@ -31,7 +31,7 @@ export function LocationsDialog(props: { game: Game }) {
       </View>
       <Scroll class="max-h-[480px]">
         <View class="gap-6 pr-1">
-          <Rules appId={props.game.appId} />
+          <Rules appId={props.game.appId} onEdit={() => openRules(props.game)} />
           <Links game={props.game} />
         </View>
       </Scroll>
@@ -39,7 +39,7 @@ export function LocationsDialog(props: { game: Game }) {
   );
 }
 
-function Rules(props: { appId: number }) {
+function Rules(props: { appId: number; onEdit: () => void }) {
   const found = resource(() => Locations.read(props.appId));
   const technical = signal(false);
   const here = () => found()!.rules.filter((rule) => rule.applies);
@@ -81,6 +81,9 @@ function Rules(props: { appId: number }) {
           >
             <Disclosure open={technical()} onChange={(next) => technical.set(next)} label={t("inspector.technical")} />
           </Collapsible>
+          <View class="flex-row">
+            <Button label={t("rules.open")} onPress={props.onEdit} />
+          </View>
         </View>
       )}
     </>

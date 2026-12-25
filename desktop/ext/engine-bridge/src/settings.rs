@@ -19,6 +19,8 @@ pub struct Preferences {
     pub language: String,
     /// Experimental: uploading to and deleting from Steam Cloud directly.
     pub cloud_changes: bool,
+    /// Experimental: adding the user's own rules to Steam's list of where games save.
+    pub own_rules: bool,
     /// A system notification when an operation ends while the window is behind others.
     pub notifications: bool,
     /// The introduction was shown.
@@ -79,6 +81,7 @@ impl Settings {
                 theme: config.appearance.theme_mode,
                 language: config.appearance.language,
                 cloud_changes: config.steam.cloud_changes_enabled,
+                own_rules: config.steam.ufs_injection_enabled,
                 notifications: config.ui.notifications,
                 welcomed: config.ui.welcomed,
                 sidebar_width: config.ui.sidebar_width,
@@ -107,6 +110,7 @@ impl Settings {
                 config.appearance.theme_mode = preferences.theme;
                 config.appearance.language = preferences.language;
                 config.steam.cloud_changes_enabled = preferences.cloud_changes;
+                config.steam.ufs_injection_enabled = preferences.own_rules;
                 config.ui.notifications = preferences.notifications;
                 config.ui.welcomed = preferences.welcomed;
                 config.ui.sidebar_width = preferences.sidebar_width;

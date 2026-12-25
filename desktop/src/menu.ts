@@ -14,6 +14,7 @@ import {
   gameTitle,
   goHome,
   loadGames,
+  openRules,
   page,
   pickAndUpload,
   preferences,
@@ -130,6 +131,7 @@ function steamMenu(): MenuItem {
       { label: t("settings.debugPort"), onSelect: showSettings("steam") },
       separator,
       { label: t("locations.title"), disabled: !game, onSelect: () => game && dialog.set({ kind: "locations", game }) },
+      { label: t("rules.title"), disabled: !game, onSelect: () => game && openRules(game) },
       { label: t("menu.cloudPage"), onSelect: () => void openUrl(CLOUD_PAGE) },
       {
         label: t("menu.steamFolder"),

@@ -852,6 +852,15 @@ settings.keepText:
 settings.keepAll:
     en: "All"
     zh: "全部"
+settings.ownRules:
+    en: "Add your own save rules"
+    zh: "给游戏加存档规则"
+settings.ownRulesText:
+    en: "Changes Steam's local list of where games save, so that Steam syncs more folders. Steam may drop the rules when it updates a game's data; they are added again each time this app starts Steam. It adds no cloud space."
+    zh: "改的是 Steam 本地的存档位置表，让它多同步一些文件夹。Steam 更新游戏信息时可能会去掉这些规则，每次由本软件启动 Steam 时会补上。不会增加云端空间。"
+settings.noOwnRules:
+    en: "Open a game, then Save Locations, to add rules."
+    zh: "打开一个游戏，在“存档位置”里可以加规则。"
 settings.cloudChanges:
     en: "Change files in Steam Cloud"
     zh: "直接改动 Steam 云端"
@@ -1089,6 +1098,102 @@ accounts.wait:
 commands.locations:
     en: "Save locations of %{name}"
     zh: "查看“%{name}”的存档位置"
+rules.title:
+    en: "Save Rules"
+    zh: "存档规则"
+rules.open:
+    en: "Edit Save Rules…"
+    zh: "编辑存档规则…"
+rules.back:
+    en: "Back to the game"
+    zh: "回到游戏"
+rules.developers:
+    en: "The developer's rules"
+    zh: "开发者的规则"
+rules.noDevelopers:
+    en: "None. The game hands its saves to Steam itself, or has no cloud saves."
+    zh: "没有。游戏自己把存档交给 Steam，或者没有云存档。"
+rules.everySystem:
+    en: "Every system"
+    zh: "所有系统"
+rules.mine:
+    en: "Your rules"
+    zh: "你加的规则"
+rules.mineText:
+    en: "They come after the developer's, which stay as they are. Steam then uploads these files too, into this game's cloud space."
+    zh: "排在开发者的后面，开发者的不会动。Steam 会把这些文件也同步到这个游戏的云端空间。"
+rules.turnOn:
+    en: "Turn On"
+    zh: "打开"
+rules.add:
+    en: "Add Rule"
+    zh: "加一条规则"
+rules.remove:
+    en: "Remove"
+    zh: "去掉"
+rules.root:
+    en: "Root folder"
+    zh: "根目录"
+rules.path:
+    en: "Folder below it"
+    zh: "里面的文件夹"
+rules.pattern:
+    en: "Files"
+    zh: "哪些文件"
+rules.recursive:
+    en: "Folders inside"
+    zh: "包含子文件夹"
+rules.systems:
+    en: "Systems"
+    zh: "用于"
+rules.here:
+    en: "On this computer"
+    zh: "在这台电脑上"
+rules.overrides:
+    en: "Other folders on other systems"
+    zh: "不同系统用不同的文件夹"
+rules.overridesText:
+    en: "On one system, look for the files of a root somewhere else."
+    zh: "让某个系统到另一个地方去找同一批文件。"
+rules.addOverride:
+    en: "Add Override"
+    zh: "加一条替换"
+rules.original:
+    en: "Instead of"
+    zh: "原来的根目录"
+rules.system:
+    en: "On"
+    zh: "哪个系统"
+rules.newRoot:
+    en: "Use"
+    zh: "改用"
+rules.replaces:
+    en: "Replace the path"
+    zh: "替换路径"
+rules.find:
+    en: "Path to replace"
+    zh: "要替换的路径"
+rules.replace:
+    en: "New path"
+    zh: "换成"
+rules.addPath:
+    en: "Folder in between"
+    zh: "中间加一层文件夹"
+rules.unsaved:
+    en: "Not saved yet."
+    zh: "还没保存。"
+rules.pending:
+    en: "Saved. Steam takes them over when this app restarts it."
+    zh: "已保存。由本软件重启 Steam 时写进去。"
+rules.written:
+    en: "Steam has these rules."
+    zh: "Steam 里已经有这些规则。"
+rules.save:
+    en: "Save"
+    zh: "保存"
+rules.discard:
+    en: "Discard Changes"
+    zh: "放弃修改"
 locations.title:
     en: "Save Locations"
     zh: "存档位置"
