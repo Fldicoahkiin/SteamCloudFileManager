@@ -524,7 +524,7 @@ fn linux_home(steam_path: &Path) -> Result<PathBuf> {
 /// Flatpak 版 Steam 里的游戏出不了沙箱，但能放一个指向外面的链接，让本程序替它读写。
 /// 路径的真实位置离开沙箱和游戏库时返回 true；其他安装方式的游戏本来就有用户的全部权限，不用查。
 pub fn leaves_sandbox(steam_path: &Path, path: &Path) -> bool {
-    let Some(folders) = sandbox_folders(steam_path) else {
+    let Some((home, libraries)) = sandbox_folders(steam_path) else {
         return false;
     };
     // 文件可能还不存在，看最近的、已经存在的上级；悬空的链接也算链接
@@ -532,37 +532,36 @@ pub fn leaves_sandbox(steam_path: &Path, path: &Path) -> bool {
         .ancestors()
         .find(|path| path.symlink_metadata().is_ok())
         .and_then(|path| path.canonicalize().ok());
-    let allowed = folders
+    let allowed = libraries
         .iter()
-        .filter_map(|folder| folder.canonicalize().ok());
+        .filter_map(|steamapps| real_library(steamapps))
+        .chain(home.canonicalize());
     real.is_none_or(|real| !allowed.into_iter().any(|folder| real.starts_with(folder)))
 }
 
 /// 路径写着在沙箱或游戏库里，实际却通到外面。用户自己选的外部文件夹不算。
 pub(crate) fn escapes_sandbox(steam_path: &Path, path: &Path) -> bool {
-    sandbox_folders(steam_path)
-        .is_some_and(|folders| folders.iter().any(|folder| path.starts_with(folder)))
-        && leaves_sandbox(steam_path, path)
+    sandbox_folders(steam_path).is_some_and(|(home, libraries)| {
+        path.starts_with(home) || libraries.iter().any(|folder| path.starts_with(folder))
+    }) && leaves_sandbox(steam_path, path)
 }
 
-// Flatpak 版 Steam 里的游戏能写的文件夹；其他安装方式没有沙箱
-fn sandbox_folders(steam_path: &Path) -> Option<Vec<PathBuf>> {
+// Flatpak 版 Steam 里的游戏能写的文件夹：它的用户目录和各个游戏库；其他安装方式没有沙箱
+fn sandbox_folders(steam_path: &Path) -> Option<(&Path, Vec<PathBuf>)> {
     let home = steam_path
         .ancestors()
         .find(|path| path.ends_with(FLATPAK_STEAM))?;
-    // 游戏库的清单游戏也能改：steamapps 换成通到别处的链接时不算数
-    let is_real = |steamapps: &PathBuf| {
-        let expected = steamapps
-            .parent()
-            .and_then(|library| library.canonicalize().ok())
-            .zip(steamapps.file_name())
-            .map(|(library, name)| library.join(name));
-        expected.is_some() && steamapps.canonicalize().ok() == expected
-    };
-    let mut folders = crate::game_scanner::discover_library_steamapps(steam_path);
-    folders.retain(is_real);
-    folders.push(home.to_path_buf());
-    Some(folders)
+    Some((
+        home,
+        crate::game_scanner::discover_library_steamapps(steam_path),
+    ))
+}
+
+// 游戏库的真实位置。清单和库里的内容游戏都能改，所以 steamapps 自己是链接时不算数
+fn real_library(steamapps: &Path) -> Option<PathBuf> {
+    let real = steamapps.canonicalize().ok()?;
+    let library = steamapps.parent()?.canonicalize().ok()?;
+    (real == library.join(steamapps.file_name()?)).then_some(real)
 }
 
 // 用 Proton 运行的 Windows 游戏有自己的 C 盘；没用 Proton 跑过时没有
@@ -1456,6 +1455,21 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn flatpak_steam_may_live_on_another_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        let (disk, home) = (
+            folder.path().join("disk"),
+            folder.path().join(FLATPAK_STEAM),
+        );
+        std::fs::create_dir_all(disk.join("saves")).unwrap();
+        std::fs::create_dir_all(home.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&disk, &home).unwrap();
+        let steam = home.join(".local/share/Steam");
+        assert!(!leaves_sandbox(&steam, &home.join("saves/1.sav")));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_link_out_of_flatpak_steam_is_noticed() {
         let folder = tempfile::tempdir().unwrap();
         let home = folder.path().join(FLATPAK_STEAM);
@@ -1487,6 +1501,16 @@ mod tests {
         )
         .unwrap();
         assert!(leaves_sandbox(&steam, &library.join("steamapps/file")));
+        // 库在沙箱的用户目录外面时也一样
+        let outer = folder.path().join("outer");
+        std::fs::create_dir_all(&outer).unwrap();
+        std::os::unix::fs::symlink(&private, outer.join("steamapps")).unwrap();
+        std::fs::write(
+            steam.join("steamapps/libraryfolders.vdf"),
+            format!("\"path\" \"{}\"\n", outer.display()),
+        )
+        .unwrap();
+        assert!(escapes_sandbox(&steam, &outer.join("steamapps/file")));
         // 不是 Flatpak 时不限制
         assert!(!leaves_sandbox(folder.path(), &home.join("file")));
     }

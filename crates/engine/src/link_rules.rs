@@ -38,22 +38,31 @@ const LINUX_ROOTS: [RootType; 3] = [
     RootType::LinuxHome,
 ];
 
-// 应用数据里存着密码、登录状态或开机启动项的文件夹，不属于任何游戏
-const PRIVATE_FOLDERS: [&str; 14] = [
-    "Microsoft",
-    "Google",
-    "google-chrome",
-    "Chromium",
-    "BraveSoftware",
-    "Mozilla",
-    "Firefox",
-    "Apple",
-    "AddressBook",
-    "MobileSync",
-    "keyrings",
-    "gcloud",
+// 应用数据里存着密码、登录状态或开机启动项的常见文件夹，不属于任何游戏。
+// 名单列不全，最后一关是建立链接前让用户看过完整路径再确认
+const PRIVATE_FOLDERS: [&str; 22] = [
+    "1password",
+    "addressbook",
+    "apple",
     "autostart",
+    "bitwarden",
+    "bravesoftware",
+    "chromium",
+    "electrum",
+    "exodus",
+    "firefox",
+    "gcloud",
+    "gh",
+    "google",
+    "google-chrome",
+    "keyrings",
+    "microsoft",
+    "microsoft edge",
+    "mobilesync",
+    "mozilla",
+    "opera software",
     "systemd",
+    "vivaldi",
 ];
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -273,46 +282,45 @@ impl Places {
     // 规则可能来自别人，只能指向像是游戏存档的文件夹：不能是装着别的程序的大文件夹、
     // Steam 自己的文件夹、隐藏文件夹，或存着密码和开机启动项的地方
     fn may_be_shared(&self, place: &Path) -> bool {
-        let place = real_place(place);
+        let place = parts(&place_of(place));
         let roots: Vec<_> = self
             .roots
             .iter()
-            .map(|(root, base)| (*root, real_place(base)))
+            .map(|(root, base)| (*root, parts(&trusted(base))))
             .collect();
         let in_game = roots
             .iter()
             .any(|(root, base)| *root == RootType::GameInstall && place.starts_with(base));
         if !in_game
             && (roots.iter().any(|(_, base)| base.starts_with(&place))
-                || place.starts_with(real_place(&self.steam)))
+                || place.starts_with(&parts(&trusted(&self.steam))))
         {
             return false;
         }
         let Some((root, rest)) = roots
             .iter()
-            .filter_map(|(root, base)| Some((root, base, place.strip_prefix(base).ok()?)))
-            .max_by_key(|(_, base, _)| base.components().count())
-            .map(|(root, _, rest)| (root, rest.to_string_lossy().into_owned()))
+            .filter_map(|(root, base)| Some((root, base, place.strip_prefix(base.as_slice())?)))
+            .max_by_key(|(_, base, _)| base.len())
+            .map(|(root, _, rest)| (root, rest))
         else {
             return false;
         };
-        // Windows 会忽略名字末尾的点和空格
-        let mut parts = rest
-            .split(['/', '\\'])
-            .map(|part| part.trim_end_matches(['.', ' ']))
-            .peekable();
         let private: &[&str] = match root {
             RootType::GameInstall => &[],
             // 里面能放存档的几个文件夹各有自己的 Root
-            RootType::MacHome => &["Library"],
-            RootType::WindowsHome => &["AppData"],
+            RootType::MacHome => &["library"],
+            RootType::WindowsHome => &["appdata"],
             _ => &PRIVATE_FOLDERS,
         };
-        let is_private = parts.peek().is_some_and(|first| {
-            first.starts_with("com.apple.")
-                || private.iter().any(|name| name.eq_ignore_ascii_case(first))
+        let is_private = rest.first().is_some_and(|first| {
+            first.starts_with("com.apple.") || private.contains(&first.as_str())
         });
-        !is_private && !parts.any(|part| part.starts_with('.'))
+        // Windows 的短文件名和数据流是同一个文件夹的另一种写法
+        let is_alias = |part: &String| cfg!(windows) && part.contains(['~', ':']);
+        !is_private
+            && !rest
+                .iter()
+                .any(|part| part.starts_with('.') || is_alias(part))
     }
 
     fn without_account(&self, text: &str) -> String {
@@ -328,16 +336,33 @@ impl Places {
     }
 }
 
-// 上级文件夹的真实位置加自己的名字；自己可能就是一条建好的链接，不跟过去
-fn real_place(path: &Path) -> PathBuf {
-    let parent = path.parent().unwrap_or(path);
-    let existing = parent.ancestors().find(|folder| folder.exists());
-    existing
-        .and_then(|folder| {
+// 这台电脑自己的文件夹的真实位置，例如 `~/.steam/steam` 是一条链接
+fn trusted(folder: &Path) -> PathBuf {
+    folder.canonicalize().unwrap_or_else(|_| place_of(folder))
+}
+
+// 规则指的文件夹的真实位置。它自己是链接时停在这里：可能就是一条建好的链接
+fn place_of(path: &Path) -> PathBuf {
+    let is_link = path
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_symlink());
+    path.ancestors()
+        .skip(usize::from(is_link))
+        .find_map(|folder| {
             let rest = path.strip_prefix(folder).ok()?;
-            Some(folder.canonicalize().ok()?.join(rest))
+            let real = folder.canonicalize().ok()?;
+            Some(real.components().chain(rest.components()).collect())
         })
         .unwrap_or_else(|| path.to_path_buf())
+}
+
+// 比较用的写法：Windows 和 macOS 不分大小写，Windows 还忽略末尾的点和空格
+fn parts(path: &Path) -> Vec<String> {
+    path.to_string_lossy()
+        .split(['/', '\\'])
+        .map(|part| part.trim_end_matches(['.', ' ']).to_lowercase())
+        .filter(|part| !part.is_empty())
+        .collect()
 }
 
 #[cfg(test)]
@@ -401,6 +426,9 @@ mod tests {
             "%MacHome%.ssh",
             r"%MacHome%a\.ssh",
             "%MacHome%Library/Keychains",
+            "%MacHome%library/Keychains",
+            "%MacHome%SUPPORT",
+            "%MacAppSupport%steam/config",
             "%MacHome%Support",
             "%MacAppSupport%Steam/config",
             "%MacAppSupport%google. /Chrome",
@@ -434,5 +462,18 @@ mod tests {
         assert!(read(&file(481, here), 480).is_err());
         assert!(read(&file(480, "other"), 480).is_err());
         assert!(read("{}", 480).is_err());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn steams_folder_is_known_by_its_real_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut places = places("ada");
+        let steam = folder.path().join("share/Steam");
+        std::fs::create_dir_all(&steam).unwrap();
+        std::os::unix::fs::symlink(&steam, folder.path().join("steam")).unwrap();
+        places.steam = folder.path().join("steam");
+        places.roots = vec![(RootType::LinuxHome, folder.path().to_path_buf())];
+        assert!(!places.may_be_shared(&steam.join("config")));
+        assert!(places.may_be_shared(&folder.path().join("share/Game")));
     }
 }
