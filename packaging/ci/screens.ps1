@@ -8,9 +8,6 @@ Add-Type -Namespace Native -Name Mouse -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
 '@
 
-$steam = Join-Path $env:RUNNER_TEMP 'Steam'
-python "$PSScriptRoot/sample_steam.py" $steam
-$env:STEAM_PATH = $steam
 New-Item $Out -ItemType Directory -Force | Out-Null
 $Out = Resolve-Path $Out
 
@@ -49,6 +46,14 @@ function Click($x, $y) {
 }
 
 Start-App
+Save-Screen '0-no-steam'
+Stop-Process $app
+$app.WaitForExit()
+
+$steam = Join-Path $env:RUNNER_TEMP 'Steam'
+python "$PSScriptRoot/sample_steam.py" $steam
+$env:STEAM_PATH = $steam
+Start-App
 Save-Screen '1-first-launch'
 Stop-Process $app
 $app.WaitForExit()
@@ -61,4 +66,8 @@ Click 520 260
 Save-Screen '3-details'
 [Windows.Forms.SendKeys]::SendWait('^,')
 Save-Screen '4-settings'
+[Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Sleep 1
+Click 110 665
+Save-Screen '5-connection'
 Stop-Process $app

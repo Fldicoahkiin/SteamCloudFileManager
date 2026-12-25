@@ -12,7 +12,6 @@ out=$(realpath "$1")
 here=$(realpath "$(dirname "$0")")
 HOME=$(mktemp -d)
 export HOME GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none
-python3 "$here/sample_steam.py" "$HOME/.local/share/Steam"
 openbox &
 sleep 2
 
@@ -32,10 +31,19 @@ shot() {
     [ "$colors" -gt 50 ] || { echo "$1: only $colors colors"; exit 1; }
 }
 
+stop() {
+    kill "$app"
+    wait "$app" || true
+}
+
+start
+shot 0-no-steam
+stop
+
+python3 "$here/sample_steam.py" "$HOME/.local/share/Steam"
 start
 shot 1-first-launch
-kill "$app"
-wait "$app" || true
+stop
 
 mkdir -p "$HOME/.config/SteamCloudFileManager"
 printf '[ui]\nwelcomed = true\n' > "$HOME/.config/SteamCloudFileManager/config.toml"
@@ -46,4 +54,8 @@ xdotool mousemove 500 201 click 1
 shot 3-details
 xdotool key ctrl+comma
 shot 4-settings
+xdotool key Escape
+sleep 1
+xdotool mousemove 145 770 click 1
+shot 5-connection
 kill "$app"
