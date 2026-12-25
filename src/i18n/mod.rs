@@ -1230,6 +1230,13 @@ impl I18n {
         }
     }
 
+    pub fn cloud_changes_after_disconnect(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::cloud_changes_after_disconnect(),
+            Language::Chinese => zh::cloud_changes_after_disconnect(),
+        }
+    }
+
     pub fn error_other_game_connected(&self) -> &'static str {
         match self.lang {
             Language::English => en::error_other_game_connected(),
@@ -1839,10 +1846,10 @@ impl I18n {
         }
     }
 
-    pub fn backup_cdp_warning(&self, count: usize) -> String {
+    pub fn backup_no_link_warning(&self, count: usize) -> String {
         match self.lang {
-            Language::English => en::backup_cdp_warning(count),
-            Language::Chinese => zh::backup_cdp_warning(count),
+            Language::English => en::backup_no_link_warning(count),
+            Language::Chinese => zh::backup_no_link_warning(count),
         }
     }
 
@@ -3001,3 +3008,33 @@ impl I18n {
         }
     }
 }
+
+// 错误里的说明用哪种语言。和界面的语言一起切换
+static ENGLISH_ERRORS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_error_language(lang: Language) {
+    ENGLISH_ERRORS.store(
+        lang == Language::English,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+pub fn error_language() -> Language {
+    if ENGLISH_ERRORS.load(std::sync::atomic::Ordering::Relaxed) {
+        Language::English
+    } else {
+        Language::Chinese
+    }
+}
+
+// say!("中文 {}", "English {}", 参数)：按当前语言选一句
+macro_rules! say {
+    ($zh:literal, $en:literal $(, $arg:expr)* $(,)?) => {
+        if crate::i18n::error_language() == crate::i18n::Language::English {
+            format!($en $(, $arg)*)
+        } else {
+            format!($zh $(, $arg)*)
+        }
+    };
+}
+pub(crate) use say;

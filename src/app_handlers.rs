@@ -177,6 +177,10 @@ impl AppHandlers {
                     }
                 };
 
+            let result = result.map(|mut files| {
+                file_service.apply_connected_state(&mut files, app_id);
+                files
+            });
             let _ = tx.send(result);
         });
 

@@ -1,3 +1,4 @@
+use crate::i18n::say;
 use crate::path_resolver::{get_root_description, resolve_cloud_file_path};
 use crate::steam_api::CloudFile;
 use crate::vdf_parser::{VdfFileEntry, VdfParser};
@@ -60,7 +61,10 @@ impl FileService {
             }
         }
 
-        Err(anyhow!("无法获取文件列表：所有策略均失败"))
+        Err(anyhow!(say!(
+            "无法获取文件列表：所有策略均失败",
+            "The file list could not be read in any way"
+        )))
     }
 
     // 从 VDF 获取文件列表
@@ -245,6 +249,17 @@ impl FileService {
         Ok(files)
     }
 
+    // remotecache.vdf 和网页都要过一会儿才反映刚做的改动，连着时以接口为准
+    pub fn apply_connected_state(&self, files: &mut [CloudFile], app_id: u32) {
+        if let Some(manager) = &self.steam_manager
+            && let Ok(mut manager) = manager.lock()
+            && manager.get_app_id() == app_id
+            && let Ok(current) = manager.get_files()
+        {
+            mark_files_in_cloud(files, &current);
+        }
+    }
+
     pub fn get_files_from_cdp_only(&self, app_id: u32) -> Result<Vec<CloudFile>> {
         if app_id == 0 {
             return Err(anyhow!("未设置 App ID"));
@@ -375,6 +390,15 @@ pub fn get_platform_name() -> &'static str {
 impl Default for FileService {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+// 按接口的结果标出文件在不在云端。只改 root 0：其他 Root 的文件名在接口里写法不同
+fn mark_files_in_cloud(files: &mut [CloudFile], current: &[crate::steam_worker::WorkerCloudFile]) {
+    for file in files.iter_mut().filter(|file| file.root == 0) {
+        if let Some(now) = current.iter().find(|now| now.name == file.name) {
+            file.is_persisted = now.is_persisted;
+        }
     }
 }
 
@@ -535,7 +559,9 @@ impl FileOperations {
                     tracing::debug!("{}: {}", false_reason, filename);
                     failed_files.push(FailedFile::new(filename, false_reason));
                 }
-                Err(e) => failed_files.push(FailedFile::new(filename, format!("错误: {}", e))),
+                Err(e) => {
+                    failed_files.push(FailedFile::new(filename, say!("错误: {}", "Error: {}", e)))
+                }
             }
         }
 
@@ -595,7 +621,10 @@ impl FileOperations {
         let (success_count, failed_files) = self.batch_operation(
             filenames,
             |filename| self.forget_file(filename),
-            "Steam API 返回 false（文件不存在或自动云同步文件不支持 API 移出）",
+            &say!(
+                "Steam API 返回 false（文件不存在或自动云同步文件不支持 API 移出）",
+                "Steam refused it (no such file, or an auto-sync file that cannot be removed this way)"
+            ),
         );
 
         if success_count > 0 {
@@ -618,7 +647,10 @@ impl FileOperations {
         let (success_count, failed_files) = self.batch_operation(
             filenames,
             |filename| self.delete_file(filename),
-            "Steam API 返回 false（文件不存在或自动云同步文件不支持 API 删除）",
+            &say!(
+                "Steam API 返回 false（文件不存在或自动云同步文件不支持 API 删除）",
+                "Steam refused it (no such file, or an auto-sync file that cannot be deleted this way)"
+            ),
         );
 
         if success_count > 0 {
@@ -711,6 +743,7 @@ impl FileOperations {
 
         if total_forgotten > 0 {
             messages.push(i18n.forgotten_files(total_forgotten));
+            messages.push(i18n.cloud_changes_after_disconnect().to_string());
         }
         if ufs_api_failed > 0 {
             messages.push(i18n.ufs_forget_failed(ufs_api_failed));
@@ -919,7 +952,11 @@ impl FileOperations {
                             tracing::error!("删除本地文件失败: {} - {}", path.display(), e);
                             all_failed.push(FailedFile::new(
                                 &file.name,
-                                format!("删除本地文件失败: {}", e),
+                                say!(
+                                    "删除本地文件失败: {}",
+                                    "The local file was not deleted: {}",
+                                    e
+                                ),
                             ));
                         }
                     }
@@ -927,7 +964,10 @@ impl FileOperations {
                     total_deleted += 1;
                 }
             } else {
-                all_failed.push(FailedFile::new(&file.name, "无法解析本地路径"));
+                all_failed.push(FailedFile::new(
+                    &file.name,
+                    say!("无法解析本地路径", "Its place on this computer is unknown"),
+                ));
             }
         }
 
@@ -956,6 +996,9 @@ impl FileOperations {
 
         if total_deleted > 0 {
             messages.push(i18n.deleted_files(total_deleted));
+        }
+        if !api_cloud_files.is_empty() && total_deleted > 0 {
+            messages.push(i18n.cloud_changes_after_disconnect().to_string());
         }
         // 通过删除本地文件触发云端同步删除，提醒等待
         if ufs_local_deleted > 0 {
@@ -1024,21 +1067,37 @@ impl FileOperations {
                                 }
                                 Err(e) => {
                                     tracing::error!("同步失败: {} - {}", file.name, e);
-                                    failed_files
-                                        .push(format!("{} (写入云端失败: {})", file.name, e));
+                                    failed_files.push(say!(
+                                        "{} (写入云端失败: {})",
+                                        "{} (not written to the cloud: {})",
+                                        file.name,
+                                        e
+                                    ));
                                 }
                             },
                             Err(e) => {
                                 tracing::error!("读取文件失败: {} - {}", path.display(), e);
-                                failed_files
-                                    .push(format!("{} (读取本地文件失败: {})", file.name, e));
+                                failed_files.push(say!(
+                                    "{} (读取本地文件失败: {})",
+                                    "{} (the local file cannot be read: {})",
+                                    file.name,
+                                    e
+                                ));
                             }
                         }
                     } else {
-                        failed_files.push(format!("{} (本地文件不存在)", file.name));
+                        failed_files.push(say!(
+                            "{} (本地文件不存在)",
+                            "{} (no local file)",
+                            file.name
+                        ));
                     }
                 } else {
-                    failed_files.push(format!("{} (无法解析本地路径)", file.name));
+                    failed_files.push(say!(
+                        "{} (无法解析本地路径)",
+                        "{} (its place on this computer is unknown)",
+                        file.name
+                    ));
                 }
             }
         }
@@ -1414,7 +1473,10 @@ impl UploadExecutor {
 
         // 上传途中断开或换了游戏时，剩下的文件不能写进别的游戏
         if manager.get_app_id() != self.app_id {
-            return Err(anyhow!("上传途中断开了连接或换了游戏"));
+            return Err(anyhow!(say!(
+                "上传途中断开了连接或换了游戏",
+                "Disconnected or switched to another game during the upload"
+            )));
         }
         manager.write_file(cloud_path, data)?;
         Ok(())
@@ -1488,7 +1550,7 @@ pub fn parse_size(s: &str) -> u64 {
 mod tests {
     use super::{
         FailedFile, FileOperations, TaskStatus, UploadExecutor, UploadQueue, UploadTask,
-        failed_in_both,
+        failed_in_both, mark_files_in_cloud,
     };
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
@@ -1544,6 +1606,42 @@ mod tests {
 
         let alone = FileOperations::prepare_download_tasks(480, &[in_root(1)], &[0], base, &[]);
         assert_eq!(alone[0].base_dir, base);
+    }
+
+    #[test]
+    fn a_file_synced_or_removed_a_moment_ago_shows_its_new_state() {
+        let file = |name: &str, root, is_persisted| crate::steam_api::CloudFile {
+            name: name.to_string(),
+            size: 1,
+            timestamp: None,
+            is_persisted,
+            exists: true,
+            root,
+            root_description: String::new(),
+        };
+        let now = |name: &str, is_persisted| crate::steam_worker::WorkerCloudFile {
+            name: name.to_string(),
+            size: 1,
+            timestamp: 0,
+            is_persisted,
+            exists: true,
+            root: 0,
+            root_description: String::new(),
+        };
+        let current = [now("synced.dat", true), now("removed.dat", false)];
+        let mut files = [
+            file("synced.dat", 0, false),
+            file("removed.dat", 0, true),
+            file("unknown.dat", 0, true),
+            file("synced.dat", 1, false),
+        ];
+
+        mark_files_in_cloud(&mut files, &current);
+
+        assert_eq!(
+            files.map(|file| file.is_persisted),
+            [true, false, true, false]
+        );
     }
 
     #[test]

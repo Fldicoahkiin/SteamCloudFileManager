@@ -493,6 +493,8 @@ pub fn render_center_panel(
         draw_loading_view(ui, connection.is_connecting, &misc.i18n);
     } else if let Some(error) = &file_list.load_error {
         return draw_load_failed_view(ui, error, &misc.i18n);
+    } else if file_list.files.is_empty() {
+        draw_no_files_view(ui, &misc.i18n);
     } else if let Some(tree) = &mut file_list.file_tree {
         let mut state = crate::ui::TreeViewState {
             search_query: &mut file_list.search_query,

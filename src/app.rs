@@ -692,6 +692,8 @@ impl SteamCloudApp {
                     drop(manager);
                     tracing::warn!("Steam Worker 已断开，重置连接状态");
                     self.connection.reset();
+                    self.file_list.clear();
+                    self.misc.quota_info = None;
                     self.misc.status_message = self.misc.i18n.error_worker_lost().to_string();
                     return;
                 }
@@ -1112,6 +1114,7 @@ impl eframe::App for SteamCloudApp {
 
         if let Some(lang) = self.dialogs.settings_state.language_selection.take() {
             self.misc.i18n.set_language(lang);
+            crate::i18n::set_error_language(lang);
             if self.connection.is_connected && self.connection.remote_ready {
                 self.misc.status_message = self
                     .misc

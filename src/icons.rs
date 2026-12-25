@@ -8,6 +8,7 @@ use egui_phosphor::regular as ph;
 
 // 通用操作图标
 pub const COPY: &str = ph::COPY;
+pub const EDIT: &str = ph::PENCIL_SIMPLE;
 pub const TRASH: &str = ph::TRASH;
 pub const REFRESH: &str = ph::ARROWS_CLOCKWISE;
 pub const CLOSE: &str = ph::X;
