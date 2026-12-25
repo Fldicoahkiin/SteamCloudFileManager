@@ -30,6 +30,10 @@ export function SteamSteps() {
     else await Promise.all([refreshSteam(), loadGames()]);
   };
   const found = () => steam()?.path != null;
+  const onlineText = () => {
+    if (steam()?.online) return steam()?.userName ?? "";
+    return t(steam()?.waitsForSignIn ? "setup.signInHelp" : "setup.onlineHelp");
+  };
   return (
     <View class="gap-3">
       <Check done={found()} title={t("setup.found")} text={steam()?.path ?? t("setup.foundHelp")}>
@@ -37,12 +41,12 @@ export function SteamSteps() {
       </Check>
       <Check done={steam()?.running === true} title={t("setup.running")} text={t("setup.runningHelp")} />
       <Check done={steam()?.reachable === true} title={t("setup.debug")} text={t("setup.debugHelp")} />
-      {steam()?.reachable ? <Check done={steam()!.online} title={t("setup.online")} text={t("setup.onlineHelp")} /> : null}
-      {found() && !steam()?.reachable ? (
+      {steam()?.reachable ? <Check done={steam()!.online} title={t("setup.online")} text={onlineText()} /> : null}
+      {found() && !steam()?.online && !steam()?.waitsForSignIn ? (
         <View class="flex-row items-center gap-3 rounded-(--radius) bg-muted p-3">
           <Text class="flex-1 text-sm text-foreground">{t(steam()?.running ? "setup.restartEffect" : "setup.startEffect")}</Text>
           <Button
-            variant="primary"
+            variant={steam()?.reachable ? "secondary" : "primary"}
             busy={busy()}
             disabled={running().length > 0}
             label={t(steam()?.running ? "setup.restart" : "setup.start")}

@@ -83,7 +83,7 @@ async function openApp(setup: Setup = {}) {
           ...setup.files,
         }),
         "Library.places": async () => setup.places ?? [],
-        "Steam.status": async () => ({ path: "/steam", userId, userName: "Ada", running: true, reachable: true, online: true, ...setup.steam }),
+        "Steam.status": async () => ({ path: "/steam", userId, userName: "Ada", running: true, reachable: true, online: true, waitsForSignIn: false, ...setup.steam }),
         "Steam.accounts": async () => (setup.accounts ?? []).map((account) => ({ ...account, current: account.userId === userId })),
         "Steam.switchAccount": async (next: string) => {
           switched.push(next);
@@ -210,13 +210,21 @@ test("a failed backup is reported as nothing changed and can be tried again", as
 });
 
 test("without debug mode a change asks for the connection first, then goes on", async () => {
-  const { app } = await openGame({ steam: { reachable: false }, files: { live: false, liveError: "refused" } });
+  const { app } = await openGame({ steam: { reachable: false, online: false }, files: { live: false, liveError: "refused" } });
   expect(app.shows("Showing Steam's record of its last sync")).toBe(true);
   await app.press("label:Select b.sav");
   await app.press("Delete from Cloud…");
   expect(app.shows("Steam runs in debug mode")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(true);
   expect(app.shows("Continue")).toBe(true);
+});
+
+test("while Steam waits for a sign-in, a change says so and offers no restart", async () => {
+  const { app } = await openGame({ steam: { online: false, waitsForSignIn: true }, files: { live: false, liveError: "offline" } });
+  await app.press("label:Select b.sav");
+  await app.press("Delete from Cloud…");
+  expect(app.shows("Steam shows a sign-in window and waits for you. Type your password there, or scan the code.")).toBe(true);
+  expect(app.shows("Restart Steam")).toBe(false);
 });
 
 test("files hidden by a search are not acted on", async () => {

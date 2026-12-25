@@ -254,6 +254,13 @@ impl CdpClient {
             .is_ok_and(|value| value != false)
     }
 
+    /// Steam 开着登录窗口，在等用户输入密码或扫码；这时它不会自己重连成功。
+    pub fn waits_for_sign_in(&mut self) -> bool {
+        // k_ELoginState_WaitingForCredentials
+        self.evaluate("window.App?.cm?.m_bLoggedOn === false && window.App.LoginState === 1")
+            .is_ok_and(|value| value == true)
+    }
+
     // 发送命令并等待响应
     fn send_command(&mut self, method: &str, params: Value) -> Result<Value> {
         self.message_id += 1;

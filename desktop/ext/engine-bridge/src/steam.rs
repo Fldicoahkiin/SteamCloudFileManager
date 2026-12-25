@@ -27,6 +27,8 @@ pub struct SteamStatus {
     pub reachable: bool,
     /// Steam is signed in to its servers. Only known while `reachable`.
     pub online: bool,
+    /// Steam shows its sign-in window and stays offline until the user signs in there.
+    pub waits_for_sign_in: bool,
 }
 
 /// An account that signed in to Steam on this computer.
@@ -136,6 +138,7 @@ fn read_status() -> SteamStatus {
     let mut client = CdpClient::connect_to_client_ui().ok();
     SteamStatus {
         online: client.as_mut().is_some_and(CdpClient::is_signed_in),
+        waits_for_sign_in: client.as_mut().is_some_and(CdpClient::waits_for_sign_in),
         reachable: client.is_some(),
         path: steam.map(|steam| steam.get_steam_path().display().to_string()),
         user_id,

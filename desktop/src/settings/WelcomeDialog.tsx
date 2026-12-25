@@ -49,7 +49,7 @@ export function WelcomeDialog() {
         {index() > 0 ? <Button variant="ghost" label={t("welcome.back")} onPress={() => index.set(index() - 1)} /> : null}
         <Button
           variant="primary"
-          label={t(last() ? "welcome.start" : page() === "connect" && !steam()?.reachable ? "welcome.skip" : "welcome.next")}
+          label={t(last() ? "welcome.start" : page() === "connect" && !steam()?.online ? "welcome.skip" : "welcome.next")}
           onPress={() => (last() ? finish() : index.set(index() + 1))}
         />
       </View>

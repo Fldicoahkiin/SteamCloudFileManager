@@ -101,6 +101,7 @@ export function steamStateText(): string {
   if (!status.path) return t("steam.notFound");
   if (!status.running) return t("steam.notRunning");
   if (!status.reachable) return t("steam.recorded");
+  if (status.waitsForSignIn) return t("steam.signIn");
   return t(status.online ? "steam.live" : "steam.offline");
 }
 

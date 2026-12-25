@@ -110,7 +110,7 @@ export async function saveCopies(game: Game, names: string[] = []) {
 export function review(game: Game, request: ChangeRequest) {
   const change: Dialog = { kind: "change", game, request };
   const needsSteam = request.kind !== "restore";
-  dialog.set(needsSteam && !steam()?.reachable ? { kind: "setup", then: change } : change);
+  dialog.set(needsSteam && !steam()?.online ? { kind: "setup", then: change } : change);
 }
 
 export async function pickAndUpload(game: Game) {

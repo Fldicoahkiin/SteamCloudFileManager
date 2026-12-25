@@ -331,8 +331,8 @@ setup.title:
   en: "Steam connection"
   zh: "Steam 连接"
 setup.text:
-  en: "With all three in place, the app shows what is in the cloud right now, and can download and delete it."
-  zh: "三项都满足后，可以看到云端现在的内容，也能下载和删除。"
+  en: "With everything in place, the app shows what is in the cloud right now, and can download and delete it."
+  zh: "全部满足后，可以看到云端现在的内容，也能下载和删除。"
 setup.found:
   en: "Steam is installed"
   zh: "已安装 Steam"
@@ -343,8 +343,8 @@ setup.running:
   en: "Steam is running"
   zh: "Steam 正在运行"
 setup.runningHelp:
-  en: "The app uses the account signed in there."
-  zh: "使用其中已登录的账号，不需要再登录。"
+  en: "The app uses the sign-in of Steam and needs no password."
+  zh: "程序借用 Steam 的登录，自己不需要密码。"
 setup.debug:
   en: "Steam runs in debug mode"
   zh: "Steam 以调试模式运行"
@@ -1003,11 +1003,11 @@ source.offline:
   en: "Steam is offline; showing its record of the last sync"
   zh: "Steam 离线，显示的是上次同步时的记录"
 setup.online:
-  en: "Steam is connected to its servers"
-  zh: "Steam 已连上服务器"
+  en: "Steam is signed in to its servers"
+  zh: "Steam 已登录到服务器"
 setup.onlineHelp:
-  en: "Steam reconnects by itself; this can take a few minutes."
-  zh: "断开后 Steam 会自己重连，有时要等几分钟。"
+  en: "Steam reconnects by itself within a few minutes. If it does not, restart it."
+  zh: "断开后 Steam 会在几分钟内自己重连。一直连不上时，可以重启 Steam。"
 statusMeaning.recordLeft:
   en: "The cloud no longer has this file; only Steam's local record is left."
   zh: "云端已经没有这个文件，只剩 Steam 的本地记录。"
@@ -1086,33 +1086,6 @@ accounts.effectPassword:
 accounts.wait:
   en: "Wait until the running operation ends."
   zh: "先等正在进行的操作结束。"
-outcome.cloudNotRead:
-  en: ". The cloud could not be read, so newer versions there are not included."
-  zh: "。没能读取云端，那边如果有更新的版本，不在其中"
-fileMoment.cloudDelete:
-  en: "Deleted from the cloud with this app"
-  zh: "用本程序从云端删除"
-outcome.cancelled:
-  en: "Stopped before anything was changed"
-  zh: "已停止，没有改动任何文件"
-outcome.interrupted:
-  en: "The app quit before this ended. Refresh the file list to see what was changed."
-  zh: "进行到一半时程序退出了，请刷新文件列表查看改动了什么"
-outcome.failedAt.check:
-  en: "The files changed or could not be read. Nothing was changed."
-  zh: "文件有变化或读不到，没有改动任何文件"
-outcome.failedAt.backup:
-  en: "The backup did not succeed, so nothing was changed."
-  zh: "备份没有成功，所以没有改动任何文件"
-outcome.failedAt.beginBatch:
-  en: "Steam did not accept the change. Nothing was changed."
-  zh: "Steam 没有接受这批改动，没有改动任何文件"
-outcome.failedAt.verify:
-  en: "The requests were sent, but the result could not be confirmed. Refresh the file list to check."
-  zh: "请求已发出，但没能确认结果，请刷新文件列表查看"
-settings.backups:
-  en: "Backups"
-  zh: "备份"
 commands.locations:
   en: "Save locations of %{name}"
   zh: "查看“%{name}”的存档位置"
@@ -1209,6 +1182,39 @@ links.remove:
 links.nothing:
   en: "The folder has no files."
   zh: "这个文件夹里没有文件。"
+setup.signInHelp:
+  en: "Steam shows a sign-in window and waits for you. Type your password there, or scan the code."
+  zh: "Steam 开着登录窗口在等你。请在那里输入密码或扫码。"
+steam.signIn:
+  en: "Sign in to Steam again"
+  zh: "请在 Steam 里重新登录"
+outcome.cloudNotRead:
+  en: ". The cloud could not be read, so newer versions there are not included."
+  zh: "。没能读取云端，那边如果有更新的版本，不在其中"
+fileMoment.cloudDelete:
+  en: "Deleted from the cloud with this app"
+  zh: "用本程序从云端删除"
+outcome.cancelled:
+  en: "Stopped before anything was changed"
+  zh: "已停止，没有改动任何文件"
+outcome.interrupted:
+  en: "The app quit before this ended. Refresh the file list to see what was changed."
+  zh: "进行到一半时程序退出了，请刷新文件列表查看改动了什么"
+outcome.failedAt.check:
+  en: "The files changed or could not be read. Nothing was changed."
+  zh: "文件有变化或读不到，没有改动任何文件"
+outcome.failedAt.backup:
+  en: "The backup did not succeed, so nothing was changed."
+  zh: "备份没有成功，所以没有改动任何文件"
+outcome.failedAt.beginBatch:
+  en: "Steam did not accept the change. Nothing was changed."
+  zh: "Steam 没有接受这批改动，没有改动任何文件"
+outcome.failedAt.verify:
+  en: "The requests were sent, but the result could not be confirmed. Refresh the file list to check."
+  zh: "请求已发出，但没能确认结果，请刷新文件列表查看"
+settings.backups:
+  en: "Backups"
+  zh: "备份"
 outcome.backup.running:
   en: "Backing up…"
   zh: "正在备份…"

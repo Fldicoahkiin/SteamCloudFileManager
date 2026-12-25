@@ -9,7 +9,7 @@ import { SteamSteps } from "./SteamSteps";
 /** Connects to Steam, then goes on with what the user was doing. */
 export function SetupDialog(props: { then: OpenDialog | null }) {
   const close = () => dialog.set(null);
-  const ready = () => steam()?.reachable === true;
+  const ready = () => steam()?.online === true;
   return (
     <Dialog
       open

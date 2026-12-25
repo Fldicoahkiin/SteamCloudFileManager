@@ -191,7 +191,7 @@ function Files(props: { game: Game }) {
                 variant="danger"
                 icon="trash-2"
                 label={t("action.cloudDelete")}
-                disabled={steam()?.reachable === true && suited("cloudDelete", picked()).length === 0}
+                disabled={steam()?.online === true && suited("cloudDelete", picked()).length === 0}
                 onPress={() => ask("cloudDelete", picked())}
               />
             </>
