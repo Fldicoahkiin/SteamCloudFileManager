@@ -47,7 +47,7 @@ pub fn disconnect_sync_hint() -> &'static str {
 }
 
 pub fn refresh_open_url_hint() -> &'static str {
-    "Open cloud storage page in Steam"
+    "Read the file list again and open the cloud storage page in Steam"
 }
 
 pub fn show_appinfo_vdf() -> &'static str {
@@ -155,15 +155,15 @@ pub fn steam_path_valid(user_count: usize) -> String {
 }
 
 pub fn steam_path_not_exists() -> &'static str {
-    "✗ Path not exists"
+    "Path not exists"
 }
 
 pub fn steam_path_no_userdata() -> &'static str {
-    "✗ Missing userdata folder"
+    "Missing userdata folder"
 }
 
 pub fn steam_path_no_users() -> &'static str {
-    "✗ No users found"
+    "No users found"
 }
 
 pub fn steam_path_hint() -> &'static str {
@@ -441,10 +441,6 @@ pub fn upload_progress(current: usize, total: usize) -> String {
     format!("Progress: {} / {} files", current, total)
 }
 
-pub fn speed(speed: &str) -> String {
-    format!("Speed: {}/s", speed)
-}
-
 pub fn upload_complete() -> String {
     format!("{} Upload Complete", icons::CHECK)
 }
@@ -460,7 +456,7 @@ pub fn upload_success(count: usize) -> String {
 
 pub fn upload_partial(success: usize, failed: usize) -> String {
     format!(
-        "{} Upload complete: {} succeeded, {} failed",
+        "{} {} succeeded, {} failed",
         icons::WARNING,
         success,
         failed
@@ -662,6 +658,42 @@ pub fn error_not_connected() -> &'static str {
     "Not connected to Steam"
 }
 
+pub fn error_transfer_running() -> &'static str {
+    "An upload, download or backup is still running. Wait for it to finish or cancel it first"
+}
+
+pub fn upload_cancelled_title() -> &'static str {
+    "Upload cancelled"
+}
+
+pub fn upload_cancelled_none() -> &'static str {
+    "No files were uploaded"
+}
+
+pub fn upload_too_large(names: &str) -> String {
+    format!("Over 100 MB, not added: {}", names)
+}
+
+pub fn cloud_status_unknown() -> &'static str {
+    "Unknown"
+}
+
+pub fn cloud_changes_after_disconnect() -> &'static str {
+    "Steam updates the cloud after you click Disconnect"
+}
+
+pub fn upload_incomplete_title() -> &'static str {
+    "Some files were not uploaded"
+}
+
+pub fn error_system_app_read_only() -> &'static str {
+    "These files belong to the Steam client itself. They can be viewed, downloaded and backed up, but not changed here"
+}
+
+pub fn error_other_game_connected() -> &'static str {
+    "Steam is not connected to this game, so nothing was changed. Connect again and retry"
+}
+
 pub fn hint_you_can() -> &'static str {
     "You can:"
 }
@@ -710,7 +742,7 @@ pub fn connect_steam_failed(err: &str) -> String {
 }
 
 pub fn vdf_parser_not_initialized() -> &'static str {
-    "VDF parser not initialized"
+    "Steam data was not found. Install Steam and run it once; if it is not in the default place, choose its folder in Settings → Advanced"
 }
 
 pub fn scanning_game_library() -> &'static str {
@@ -1001,11 +1033,13 @@ pub fn backup_total_size(size: &str) -> String {
     format!("Total size: {}", size)
 }
 
-pub fn backup_cdp_warning(count: usize) -> String {
+pub fn backup_no_link_warning(count: usize) -> String {
     format!(
-        "{} {} files without download URL will be skipped",
+        "{} {} file{} only in the cloud without a download link; the backup may miss {}",
         icons::WARNING,
-        count
+        count,
+        if count != 1 { "s are" } else { " is" },
+        if count != 1 { "them" } else { "it" }
     )
 }
 
@@ -1761,4 +1795,8 @@ pub fn failure_another_game() -> &'static str {
 
 pub fn failure_unresolved_path() -> &'static str {
     "the local path could not be resolved"
+}
+
+pub fn failure_shared_name() -> &'static str {
+    "It has the same name as a file in the default folder, which Steam cannot tell apart, so it was left alone"
 }

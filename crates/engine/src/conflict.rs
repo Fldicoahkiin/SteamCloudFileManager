@@ -1,7 +1,6 @@
 use chrono::{DateTime, Local, TimeZone};
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -195,12 +194,7 @@ pub fn detect_all(
 ) -> Vec<FileComparison> {
     tracing::info!("开始文件对比检测，共 {} 个云端文件", cloud_files.len());
 
-    let steam_info = crate::vdf_parser::VdfParser::new().ok().map(|p| {
-        (
-            p.get_steam_path().to_path_buf(),
-            p.get_user_id().to_string(),
-        )
-    });
+    let steam = crate::vdf_parser::VdfParser::new().ok();
 
     let comparisons: Vec<FileComparison> = cloud_files
         .iter()
@@ -210,19 +204,7 @@ pub fn detect_all(
                 crate::path_resolver::parse_cdp_root_description(&cf.root_description);
             let download_url = download_url.map(|s| s.to_string());
 
-            // 优先用 resolve_cloud_file_path（处理 rootoverrides + pathtransforms），回退到 find_local_path_for_file
-            let resolved_path = steam_info.as_ref().and_then(|(steam_path, user_id)| {
-                crate::path_resolver::resolve_cloud_file_path(
-                    cf.root, &cf.name, steam_path, user_id, app_id,
-                )
-                .ok()
-            });
-
-            let full_local_path = if let Some(path) = resolved_path {
-                Some(path)
-            } else {
-                find_local_path_for_file(cf, local_save_paths).map(|p| p.join(&cf.name))
-            };
+            let full_local_path = local_copy(cf, app_id, steam.as_ref(), local_save_paths);
 
             let cloud_info = CloudFileInfo {
                 size: cf.size,
@@ -389,6 +371,7 @@ fn get_local_file_info(path: &PathBuf) -> Option<LocalFileInfo> {
 // Hash 检测任务
 #[derive(Debug, Clone)]
 pub struct HashCheckTask {
+    pub cloud_size: u64,
     pub filename: String,
     pub local_path: Option<PathBuf>,
     pub download_url: Option<String>,
@@ -462,6 +445,7 @@ impl AsyncHashChecker {
                     && c.local_path.is_some()
             })
             .map(|c| HashCheckTask {
+                cloud_size: c.cloud.as_ref().map_or(0, |cloud| cloud.size),
                 filename: c.filename.clone(),
                 local_path: c.local_path.clone(),
                 download_url: c.cloud.as_ref().and_then(|c| c.download_url.clone()),
@@ -580,7 +564,7 @@ fn check_file_hash(task: &HashCheckTask) -> HashCheckResult {
 
     // 下载云端文件并计算 hash
     if let Some(ref url) = task.download_url {
-        match download_and_hash(url) {
+        match download_and_hash(url, task.cloud_size) {
             Ok(hash) => result.cloud_hash = Some(hash),
             Err(e) => {
                 result.error = Some(format!("Cloud file hash error: {}", e));
@@ -601,18 +585,9 @@ fn calculate_file_hash(path: &PathBuf) -> Result<String, String> {
 }
 
 // 下载文件并计算 hash
-fn download_and_hash(url: &str) -> Result<String, String> {
-    let resp = ureq::get(url)
-        .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-        .call()
-        .map_err(|e| format!("Download failed: {}", e))?;
-
-    let mut data = Vec::new();
-    resp.into_body()
-        .into_reader()
-        .read_to_end(&mut data)
-        .map_err(|e| format!("Read failed: {}", e))?;
-
+fn download_and_hash(url: &str, size: u64) -> Result<String, String> {
+    let data =
+        crate::downloader::fetch(url, size).map_err(|e| format!("Download failed: {}", e))?;
     let mut hasher = Sha1::new();
     hasher.update(&data);
     let hash = hasher.finalize();

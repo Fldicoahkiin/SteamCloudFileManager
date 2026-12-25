@@ -2,6 +2,7 @@
 
 use crate::file_manager::{DeleteOutcome, FailureReason, FileFailure, ForgetOutcome, SyncOutcome};
 use crate::i18n::I18n;
+use steam_cloud_engine::language::say;
 
 // Ok 是成功消息，文件列表需要刷新；Err 是错误消息
 pub type Message = Result<String, String>;
@@ -10,6 +11,7 @@ pub fn forget_message(outcome: &ForgetOutcome, i18n: &I18n) -> Message {
     let mut messages = Vec::new();
     if outcome.forgotten > 0 {
         messages.push(i18n.forgotten_files(outcome.forgotten));
+        messages.push(i18n.cloud_changes_after_disconnect().to_string());
     }
     if outcome.auto_cloud_refused > 0 {
         messages.push(i18n.ufs_forget_failed(outcome.auto_cloud_refused));
@@ -36,6 +38,9 @@ pub fn delete_message(outcome: &DeleteOutcome, i18n: &I18n) -> Message {
     let mut messages = Vec::new();
     if outcome.deleted > 0 {
         messages.push(i18n.deleted_files(outcome.deleted));
+    }
+    if outcome.through_api {
+        messages.push(i18n.cloud_changes_after_disconnect().to_string());
     }
     if outcome.waiting_for_sync {
         messages.push(i18n.ufs_cloud_sync_hint().to_string());
@@ -71,7 +76,7 @@ pub fn sync_message(outcome: &SyncOutcome, i18n: &I18n) -> Message {
 }
 
 fn finish(messages: Vec<String>, succeeded: bool) -> Message {
-    let message = messages.join("，");
+    let message = messages.join(&say!("，", ". "));
     if succeeded { Ok(message) } else { Err(message) }
 }
 
@@ -94,5 +99,6 @@ fn failure_reason(reason: &FailureReason, i18n: &I18n) -> String {
         FailureReason::LocalMissing => i18n.failure_local_missing().to_string(),
         FailureReason::UnresolvedPath => i18n.failure_unresolved_path().to_string(),
         FailureReason::AnotherGame => i18n.failure_another_game().to_string(),
+        FailureReason::SharedName => i18n.failure_shared_name().to_string(),
     }
 }

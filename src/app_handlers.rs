@@ -5,7 +5,8 @@ use crate::vdf_parser::VdfParser;
 use anyhow::{Result as AnyhowResult, anyhow};
 use chrono::TimeZone;
 use eframe::egui;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Instant;
 
 // 系统级 App ID，这些 App ID 不需要通过 Steam API 连接
@@ -16,13 +17,15 @@ const SYSTEM_APP_IDS: [u32; 1] = [
 ];
 
 // 检查是否为系统级 App ID
-fn is_system_app_id(app_id: u32) -> bool {
+pub fn is_system_app_id(app_id: u32) -> bool {
     SYSTEM_APP_IDS.contains(&app_id)
 }
 
 pub struct AppHandlers {
     pub steam_manager: Arc<Mutex<SteamWorkerManager>>,
     vdf_parser: Option<VdfParser>,
+    // 第几次连接。推迟执行的断开只对它当时的那次连接有效
+    connection_number: Arc<AtomicU64>,
 }
 
 impl AppHandlers {
@@ -33,7 +36,28 @@ impl AppHandlers {
         Self {
             steam_manager,
             vdf_parser,
+            connection_number: Arc::default(),
         }
+    }
+
+    // 列表显示的是 app_id 的文件，云端操作却作用在实际连上的游戏；两者不同时什么都不做
+    fn is_connected_to(&self, app_id: u32, misc: &MiscState, dialogs: &mut DialogState) -> bool {
+        if is_system_app_id(app_id) {
+            dialogs.show_error(misc.i18n.error_system_app_read_only());
+            return false;
+        }
+        let connected = match self.steam_manager.try_lock() {
+            Ok(manager) => manager.is_connected() && manager.get_app_id() == app_id,
+            Err(TryLockError::WouldBlock) => {
+                dialogs.show_error(misc.i18n.error_transfer_running());
+                return false;
+            }
+            Err(TryLockError::Poisoned(_)) => false,
+        };
+        if !connected {
+            dialogs.show_error(misc.i18n.error_other_game_connected());
+        }
+        connected
     }
 
     pub fn connect_to_steam(
@@ -45,20 +69,43 @@ impl AppHandlers {
     ) {
         connection.reset();
         connection.is_connecting = true;
+        // 上一个游戏还没读完的列表不能算到这个游戏头上
+        async_handlers.loader_rx = None;
+        async_handlers.local_scan_rx = None;
         misc.status_message = misc.i18n.connecting_to_steam(app_id);
 
         // 系统级 App ID 不需要通过 Steam API 连接
         // 直接模拟连接成功，后续通过 CDP 获取文件列表
         if is_system_app_id(app_id) {
             tracing::info!("App ID {} 是系统级应用，跳过 Steam API 连接", app_id);
+            self.disconnect_worker();
             let (tx, rx) = std::sync::mpsc::channel();
             let _ = tx.send(Ok(app_id));
             async_handlers.connect_rx = Some(rx);
             return;
         }
 
+        self.connection_number.fetch_add(1, Ordering::SeqCst);
         let rx = SteamWorkerManager::connect_async(self.steam_manager.clone(), app_id);
         async_handlers.connect_rx = Some(rx);
+    }
+
+    // 传文件时 Worker 要等当前文件写完才能断开，那时不在界面线程上等
+    fn disconnect_worker(&self) {
+        if let Ok(mut manager) = self.steam_manager.try_lock() {
+            manager.disconnect();
+            return;
+        }
+        let steam_manager = self.steam_manager.clone();
+        let connection_number = self.connection_number.clone();
+        let current = connection_number.load(Ordering::SeqCst);
+        std::thread::spawn(move || {
+            if let Ok(mut manager) = steam_manager.lock()
+                && connection_number.load(Ordering::SeqCst) == current
+            {
+                manager.disconnect();
+            }
+        });
     }
 
     pub fn disconnect_from_steam(
@@ -66,10 +113,11 @@ impl AppHandlers {
         connection: &mut ConnectionState,
         file_list: &mut FileListState,
         misc: &mut MiscState,
+        async_handlers: &mut AsyncHandlers,
     ) {
-        if let Ok(mut manager) = self.steam_manager.lock() {
-            manager.disconnect();
-        }
+        self.disconnect_worker();
+        async_handlers.loader_rx = None;
+        async_handlers.local_scan_rx = None;
 
         connection.reset();
         file_list.clear();
@@ -92,6 +140,7 @@ impl AppHandlers {
         }
 
         file_list.is_refreshing = true;
+        async_handlers.local_scan_rx = None;
         file_list.load_error = None;
         file_list.files.clear();
         file_list.hash_checked_app_id = None;
@@ -142,6 +191,10 @@ impl AppHandlers {
                     }
                 };
 
+            let result = result.map(|mut files| {
+                file_service.apply_connected_state(&mut files, app_id);
+                files
+            });
             let _ = tx.send(result);
         });
 
@@ -149,7 +202,12 @@ impl AppHandlers {
     }
 
     // 从 appinfo.vdf 获取配额信息
-    pub fn update_quota(&self, misc: &mut MiscState, app_id: u32) {
+    pub fn update_quota(
+        &self,
+        misc: &mut MiscState,
+        files: &[crate::cloud_file::CloudFile],
+        app_id: u32,
+    ) {
         if app_id == 0 {
             misc.quota_info = None;
             return;
@@ -163,11 +221,11 @@ impl AppHandlers {
             Ok(config) if config.quota > 0 => {
                 let total = config.quota;
                 // 计算已用空间
-                let used = if let Ok(mut manager) = self.steam_manager.lock() {
-                    manager.calculate_used_space().unwrap_or(0)
-                } else {
-                    0
-                };
+                let used: u64 = files
+                    .iter()
+                    .filter(|file| file.is_persisted)
+                    .map(|file| file.size)
+                    .sum();
                 let available = total.saturating_sub(used);
                 misc.quota_info = Some((total, available));
             }
@@ -208,6 +266,7 @@ impl AppHandlers {
     // 准备异步下载（返回下载任务，由调用方启动异步下载）
     pub fn prepare_download(
         &self,
+        app_id: u32,
         file_list: &FileListState,
         dialogs: &mut DialogState,
         i18n: &crate::i18n::I18n,
@@ -222,6 +281,7 @@ impl AppHandlers {
 
         // 准备下载任务
         let tasks = crate::file_manager::prepare_download_tasks(
+            app_id,
             &file_list.files,
             &file_list.selected_files,
             &base_dir,
@@ -246,6 +306,10 @@ impl AppHandlers {
             dialogs.show_error(i18n.error_not_connected());
             return;
         }
+        if is_system_app_id(connection.app_id_input.trim().parse().unwrap_or(0)) {
+            dialogs.show_error(i18n.error_system_app_read_only());
+            return;
+        }
 
         // 直接打开空的上传准备对话框，用户在对话框中添加文件
         let queue = crate::file_manager::UploadQueue::new();
@@ -254,6 +318,7 @@ impl AppHandlers {
 
     pub fn start_upload(
         &self,
+        app_id: u32,
         queue: crate::file_manager::UploadQueue,
         dialogs: &mut DialogState,
         async_handlers: &mut AsyncHandlers,
@@ -273,9 +338,9 @@ impl AppHandlers {
 
         std::thread::spawn(move || {
             let mut queue = queue;
-            let executor = crate::file_manager::UploadExecutor::new(steam_manager)
-                .with_progress_callback(move |current, total, filename| {
-                    let _ = progress_tx.send((current, total, filename.to_string()));
+            let executor = crate::file_manager::UploadExecutor::new(app_id, steam_manager)
+                .with_progress_callback(move |event| {
+                    let _ = progress_tx.send(event);
                 });
 
             match executor.execute(&mut queue, &cancel) {
@@ -302,7 +367,11 @@ impl AppHandlers {
         file_list: &FileListState,
         misc: &mut MiscState,
         dialogs: &mut DialogState,
+        app_id: u32,
     ) -> bool {
+        if !self.is_connected_to(app_id, misc, dialogs) {
+            return false;
+        }
         if file_list.selected_files.is_empty() {
             dialogs.show_error(misc.i18n.error_select_files_to_forget());
             return false;
@@ -319,6 +388,9 @@ impl AppHandlers {
         dialogs: &mut DialogState,
         app_id: u32,
     ) -> bool {
+        if !self.is_connected_to(app_id, misc, dialogs) {
+            return false;
+        }
         if file_list.selected_files.is_empty() {
             dialogs.show_error(misc.i18n.error_select_files_to_sync());
             return false;
@@ -340,6 +412,9 @@ impl AppHandlers {
         dialogs: &mut DialogState,
         app_id: u32,
     ) -> bool {
+        if !self.is_connected_to(app_id, misc, dialogs) {
+            return false;
+        }
         if file_list.selected_files.is_empty() {
             dialogs.show_error(misc.i18n.error_select_files_to_delete());
             return false;
@@ -434,6 +509,7 @@ impl AppHandlers {
             }
             Err(err) => {
                 connection.is_connecting = false;
+                misc.status_message = misc.i18n.status_enter_app_id().to_string();
                 dialogs.show_error(&misc.i18n.connect_steam_failed(&err));
                 false
             }
@@ -456,7 +532,7 @@ impl AppHandlers {
                 file_list.selected_files.clear();
 
                 let app_id = connection.app_id_input.parse::<u32>().unwrap_or_default();
-                self.update_quota(misc, app_id);
+                self.update_quota(misc, &file_list.files, app_id);
 
                 if app_id > 0 {
                     let parser_data = self
@@ -530,6 +606,7 @@ impl AppHandlers {
                 connection.remote_ready = true;
             }
             Err(err) => {
+                misc.status_message = misc.i18n.refresh_files_failed(&err);
                 file_list.load_error = Some(misc.i18n.refresh_files_failed(&err));
                 file_list.is_refreshing = false;
                 connection.remote_ready = true;
@@ -603,8 +680,10 @@ impl AppHandlers {
                 game_library.vdf_count = result.vdf_count;
                 game_library.cdp_count = result.cdp_count;
 
-                // 状态消息将在 UI 渲染时动态生成，以支持语言切换
-                misc.status_message = String::new();
+                // 扫描期间可能已经连上游戏，那时状态栏写的是游戏的情况
+                if misc.status_message == misc.i18n.scanning_game_library() {
+                    misc.status_message = misc.i18n.status_enter_app_id().to_string();
+                }
 
                 if result.cdp_count == 0 && crate::cdp_client::CdpClient::is_cdp_running() {
                     dialogs.show_error(misc.i18n.cdp_no_data_error());
@@ -613,6 +692,9 @@ impl AppHandlers {
                 game_library.is_scanning_games = false;
             }
             Err(err) => {
+                if misc.status_message == misc.i18n.scanning_game_library() {
+                    misc.status_message = misc.i18n.status_enter_app_id().to_string();
+                }
                 dialogs.show_error(&misc.i18n.scan_games_failed(&err));
                 game_library.is_scanning_games = false;
             }
@@ -621,18 +703,17 @@ impl AppHandlers {
 
     pub fn handle_upload_progress(
         &self,
-        progress_data: (usize, usize, String),
+        event: crate::file_manager::UploadEvent,
         dialogs: &mut DialogState,
     ) {
-        let (current, total, filename) = progress_data;
+        use crate::file_manager::UploadEvent;
         if let Some(progress) = &mut dialogs.upload_progress {
-            progress.current_index = current;
-            progress.total_files = total;
-            progress.current_file = filename.clone();
-            progress.progress = current as f32 / total as f32;
-
-            if current > progress.completed_files.len() {
-                progress.completed_files.push(filename);
+            match event {
+                UploadEvent::Started { file } => progress.current_file = file,
+                UploadEvent::Finished { file, uploaded } => {
+                    progress.current_file.clear();
+                    progress.finished_files.push((file, uploaded));
+                }
             }
         }
     }
@@ -873,9 +954,11 @@ impl AppHandlers {
         app_id: u32,
         game_name: String,
         files: Vec<crate::cloud_file::CloudFile>,
+        local_save_paths: Vec<(String, std::path::PathBuf)>,
         dialogs: &mut DialogState,
         async_handlers: &mut AsyncHandlers,
     ) {
+        let steam_manager = self.steam_manager.clone();
         dialogs.backup_progress = Some(crate::ui::BackupProgressDialog::new(files.len()));
 
         let (result_tx, result_rx) = std::sync::mpsc::channel();
@@ -887,12 +970,30 @@ impl AppHandlers {
         async_handlers.backup_cancel = Some(cancel_flag.clone());
 
         std::thread::spawn(move || {
+            let steam = VdfParser::new().ok();
+            let files: Vec<_> = files
+                .into_iter()
+                .map(|file| {
+                    let local = crate::conflict::local_copy(
+                        &file,
+                        app_id,
+                        steam.as_ref(),
+                        &local_save_paths,
+                    );
+                    (file, local)
+                })
+                .collect();
             let result = match crate::backup::BackupManager::new() {
-                Ok(manager) => {
-                    manager.create_backup(app_id, &game_name, &files, cancel_flag, |progress| {
+                Ok(manager) => manager.create_backup(
+                    app_id,
+                    &game_name,
+                    &files,
+                    &steam_manager,
+                    cancel_flag,
+                    |progress| {
                         let _ = progress_tx.send(progress.clone());
-                    })
-                }
+                    },
+                ),
                 Err(e) => Err(e),
             };
 

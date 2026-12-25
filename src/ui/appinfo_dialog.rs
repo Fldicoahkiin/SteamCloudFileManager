@@ -417,11 +417,9 @@ pub fn draw_appinfo_dialog(
                                             for (idx, sf) in
                                                 dialog.editing_savefiles.iter().enumerate()
                                             {
-                                                ui.label(
-                                                    egui::RichText::new(&sf.root).color(
-                                                        egui::Color32::from_rgb(100, 180, 255),
-                                                    ),
-                                                );
+                                                ui.label(egui::RichText::new(&sf.root).color(
+                                                    crate::ui::theme::accent_color(ui.ctx()),
+                                                ));
                                                 ui.label(&sf.path);
                                                 ui.label(&sf.pattern);
                                                 ui.label(sf.platforms.join(", "));
@@ -709,7 +707,7 @@ pub fn draw_appinfo_dialog(
                                             {
                                                 ui.label(
                                                     egui::RichText::new(&ro.original_root).color(
-                                                        egui::Color32::from_rgb(255, 180, 100),
+                                                        crate::ui::theme::warning_color(ui.ctx()),
                                                     ),
                                                 );
                                                 ui.label(&ro.os);
@@ -776,8 +774,10 @@ pub fn draw_appinfo_dialog(
                     ui.separator();
                     let injection_enabled = crate::config::get_config().steam.ufs_injection_enabled;
                     ui.horizontal(|ui| {
+                        // 删光规则以后，还要能把空的结果保存或清空
                         let has_changes = !dialog.editing_savefiles.is_empty()
-                            || !dialog.editing_overrides.is_empty();
+                            || !dialog.editing_overrides.is_empty()
+                            || dialog.game_config.is_some();
 
                         if ui
                             .add_enabled(has_changes, egui::Button::new(i18n.ufs_save_config()))
@@ -795,18 +795,18 @@ pub fn draw_appinfo_dialog(
                             action = AppInfoDialogAction::InjectFullConfig;
                         }
 
-                        // 清空按钮：当有内容时可以点击
-                        let can_clear = !dialog.editing_savefiles.is_empty()
-                            || !dialog.editing_overrides.is_empty();
                         if ui
                             .add_enabled(
-                                can_clear,
-                                egui::Button::new(format!(
-                                    "{} {}",
-                                    icons::TRASH,
-                                    i18n.ufs_clear_all()
-                                ))
-                                .fill(egui::Color32::from_rgb(120, 40, 40)),
+                                has_changes,
+                                egui::Button::new(
+                                    egui::RichText::new(format!(
+                                        "{} {}",
+                                        icons::TRASH,
+                                        i18n.ufs_clear_all()
+                                    ))
+                                    .color(egui::Color32::WHITE),
+                                )
+                                .fill(crate::ui::theme::error_color(ui.ctx())),
                             )
                             .on_hover_text(i18n.ufs_clear_all_tooltip())
                             .clicked()
@@ -845,9 +845,9 @@ pub fn draw_appinfo_dialog(
                     if let Some(status) = &dialog.inject_status {
                         ui.add_space(4.0);
                         let color = if dialog.inject_status_is_success {
-                            egui::Color32::GREEN
+                            crate::ui::theme::success_color(ui.ctx())
                         } else {
-                            egui::Color32::RED
+                            crate::ui::theme::error_color(ui.ctx())
                         };
                         ui.label(egui::RichText::new(status).color(color));
                     }
@@ -858,7 +858,7 @@ pub fn draw_appinfo_dialog(
                     let warning = i18n.appinfo_warning();
                     ui.label(
                         egui::RichText::new(warning)
-                            .color(egui::Color32::YELLOW)
+                            .color(crate::ui::theme::warning_color(ui.ctx()))
                             .small(),
                     );
                 }

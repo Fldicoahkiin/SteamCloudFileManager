@@ -207,6 +207,7 @@ impl Default for MiscState {
         let config = crate::config::get_config();
         let lang = Language::from_config(&config.appearance.language);
         let i18n = I18n::new(lang);
+        crate::i18n::set_error_language(lang);
         Self {
             status_message: i18n.status_enter_app_id().to_string(),
             quota_info: None,

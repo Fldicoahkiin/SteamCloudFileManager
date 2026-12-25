@@ -148,7 +148,7 @@ jobs:
                     "$DMG_NAME" \
                     "$APP_PATH" \
                     || hdiutil create -volname "Steam Cloud File Manager" -srcfolder "$APP_PATH" -ov -format UDZO "$DMG_NAME"
-            - name: Create macOS tar.gz for auto-update
+            - name: Create macOS tgz for auto-update
               if: matrix.use_bundle
               run: |
                   APP_PATH=$(find target/${{ matrix.target }}/release/bundle/osx -name "*.app" | head -n 1)
@@ -164,8 +164,8 @@ jobs:
                     PLATFORM_SUFFIX="macos-x86_64"
                   fi
 
-                  # 创建 tar.gz 供自动更新使用
-                  TAR_NAME="SteamCloudFileManager-${{ env.VERSION }}-${PLATFORM_SUFFIX}.tar.gz"
+                  # 自动更新用的包。1.3.9 及更早的版本只认 .tar.gz，而它们的安装脚本会删掉程序本身
+                  TAR_NAME="SteamCloudFileManager-${{ env.VERSION }}-${PLATFORM_SUFFIX}.tgz"
                   tar -czvf "$TAR_NAME" -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
                   echo "Created: $TAR_NAME"
             - name: Prepare Windows/Linux artifact
@@ -402,6 +402,7 @@ jobs:
                       SteamCloudFileManager-*.zip
                       SteamCloudFileManager-*-setup.exe
                       SteamCloudFileManager-*.tar.gz
+                      SteamCloudFileManager-*.tgz
                       SteamCloudFileManager-*.dmg
                       scfm-*
                       decky-*.zip
@@ -472,9 +473,9 @@ jobs:
                   echo "artifacts/SteamCloudFileManager-linux-x86_64/SteamCloudFileManager-${VERSION}-linux-x86_64.tar.gz" >> $GITHUB_OUTPUT
                   echo "artifacts/SteamCloudFileManager-macos-x86_64/SteamCloudFileManager-${VERSION}-macos-x86_64.dmg" >> $GITHUB_OUTPUT
                   echo "artifacts/SteamCloudFileManager-macos-aarch64/SteamCloudFileManager-${VERSION}-macos-aarch64.dmg" >> $GITHUB_OUTPUT
-                  # macOS tar.gz for auto-update
-                  echo "artifacts/SteamCloudFileManager-macos-x86_64/SteamCloudFileManager-${VERSION}-macos-x86_64.tar.gz" >> $GITHUB_OUTPUT
-                  echo "artifacts/SteamCloudFileManager-macos-aarch64/SteamCloudFileManager-${VERSION}-macos-aarch64.tar.gz" >> $GITHUB_OUTPUT
+                  # macOS tgz for auto-update
+                  echo "artifacts/SteamCloudFileManager-macos-x86_64/SteamCloudFileManager-${VERSION}-macos-x86_64.tgz" >> $GITHUB_OUTPUT
+                  echo "artifacts/SteamCloudFileManager-macos-aarch64/SteamCloudFileManager-${VERSION}-macos-aarch64.tgz" >> $GITHUB_OUTPUT
 
                   # 查找所有的 .deb 和 .rpm 包
                   find artifacts -path "*/debian/*.deb" -print | sort | while IFS= read -r deb; do

@@ -1,6 +1,6 @@
 [package]
 name = "steam-cloud-cli"
-version = "1.3.9"
+version = "1.3.10"
 edition = "2024"
 description = "Steam Cloud File Manager on the command line"
 license = "GPL-3.0"

@@ -3,10 +3,16 @@
 mod steam_api;
 
 use std::io::{BufRead, BufReader, stdin};
-use steam_cloud_engine::steam_worker::{WorkerCloudFile, WorkerRequest, WorkerResponse};
+use steam_cloud_engine::language::use_english;
+use steam_cloud_engine::steam_worker::{
+    LANGUAGE_VARIABLE, WorkerCloudFile, WorkerRequest, WorkerResponse,
+};
 
 // Worker 子进程主循环
 pub fn run() {
+    if std::env::var(LANGUAGE_VARIABLE).is_ok_and(|language| language == "en") {
+        use_english(true);
+    }
     // 自定义的 Steam 路径在配置里
     if let Err(e) = steam_cloud_engine::config::init_config() {
         eprintln!("配置初始化失败: {e:#}");
@@ -46,6 +52,11 @@ fn handle_worker_request(
 ) -> WorkerResponse {
     match request {
         WorkerRequest::Ping => WorkerResponse::Pong,
+
+        WorkerRequest::SetLanguage { english } => {
+            use_english(english);
+            WorkerResponse::Ok
+        }
 
         WorkerRequest::Exit => {
             manager.disconnect();

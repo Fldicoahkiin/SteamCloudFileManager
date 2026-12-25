@@ -84,6 +84,8 @@ impl UploadPreviewDialog {
                                 .clicked()
                         {
                             self.queue.tasks.clear();
+                            self.editing_index = None;
+                            self.editing_path.clear();
                         }
                     });
                 });
@@ -113,6 +115,14 @@ impl UploadPreviewDialog {
 
                 ui.add_space(8.0);
 
+                if !self.queue.too_large.is_empty() {
+                    ui.colored_label(
+                        crate::ui::theme::warning_color(ctx),
+                        i18n.upload_too_large(&self.queue.too_large.join(", ")),
+                    );
+                    ui.add_space(8.0);
+                }
+
                 // 警告信息
                 if self.has_warnings() {
                     ui.colored_label(crate::ui::theme::warning_color(ctx), i18n.warning());
@@ -132,6 +142,8 @@ impl UploadPreviewDialog {
                             .add_enabled(can_upload, egui::Button::new(i18n.confirm_upload()))
                             .clicked()
                         {
+                            // 正在编辑的路径也算数，不要求先点 ✓
+                            self.apply_edited_path();
                             action = UploadAction::Confirm;
                             self.show = false;
                         }
@@ -149,9 +161,18 @@ impl UploadPreviewDialog {
         action
     }
 
+    fn apply_edited_path(&mut self) {
+        if let Some(index) = self.editing_index.take()
+            && !self.editing_path.is_empty()
+            && let Some(task) = self.queue.tasks.get_mut(index)
+        {
+            task.cloud_path = self.editing_path.clone();
+        }
+    }
+
     fn draw_file_list(&mut self, ui: &mut egui::Ui, i18n: &I18n) {
         let mut to_remove: Option<usize> = None;
-        let mut path_to_update: Option<(usize, String)> = None;
+        let mut path_edited = false;
 
         // 表头
         ui.horizontal(|ui| {
@@ -169,7 +190,9 @@ impl UploadPreviewDialog {
             ui.horizontal(|ui| {
                 // 删除按钮
                 if ui
-                    .button(RichText::new("✕").color(crate::ui::theme::error_color(ui.ctx())))
+                    .button(
+                        RichText::new(icons::CLOSE).color(crate::ui::theme::error_color(ui.ctx())),
+                    )
                     .on_hover_text(i18n.remove_file())
                     .clicked()
                 {
@@ -188,18 +211,12 @@ impl UploadPreviewDialog {
 
                     // 按 Enter 确认编辑
                     if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        if !self.editing_path.is_empty() {
-                            path_to_update = Some((index, self.editing_path.clone()));
-                        }
-                        self.editing_index = None;
+                        path_edited = true;
                     }
 
                     // 确认按钮
                     if ui.button(icons::CHECK).clicked() {
-                        if !self.editing_path.is_empty() {
-                            path_to_update = Some((index, self.editing_path.clone()));
-                        }
-                        self.editing_index = None;
+                        path_edited = true;
                     }
 
                     // 取消按钮
@@ -224,13 +241,21 @@ impl UploadPreviewDialog {
                     };
 
                     // 路径标签
-                    let available_width = ui.available_width() - 100.0; // 留出大小和编辑按钮空间
-                    let path_response = ui.add_sized(
-                        [available_width, ui.spacing().interact_size.y],
-                        egui::Label::new(display_path)
-                            .wrap_mode(egui::TextWrapMode::Truncate)
-                            .sense(egui::Sense::click()),
-                    );
+                    let available_width = ui.available_width() - 125.0; // 留出大小和编辑按钮空间
+                    let path_response = ui
+                        .allocate_ui_with_layout(
+                            egui::vec2(available_width, ui.spacing().interact_size.y),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_min_width(available_width);
+                                ui.add(
+                                    egui::Label::new(display_path)
+                                        .wrap_mode(egui::TextWrapMode::Truncate)
+                                        .sense(egui::Sense::click()),
+                                )
+                            },
+                        )
+                        .inner;
 
                     if path_response.clicked() {
                         self.editing_index = Some(index);
@@ -247,7 +272,10 @@ impl UploadPreviewDialog {
 
                     // 编辑按钮
                     if ui
-                        .button(RichText::new("✎").color(crate::ui::theme::muted_color(ui.ctx())))
+                        .button(
+                            RichText::new(icons::EDIT)
+                                .color(crate::ui::theme::muted_color(ui.ctx())),
+                        )
                         .on_hover_text(i18n.edit_path())
                         .clicked()
                     {
@@ -268,6 +296,10 @@ impl UploadPreviewDialog {
             ui.add_space(2.0);
         }
 
+        if path_edited {
+            self.apply_edited_path();
+        }
+
         // 处理删除
         if let Some(index) = to_remove {
             self.queue.tasks.remove(index);
@@ -279,13 +311,6 @@ impl UploadPreviewDialog {
             {
                 self.editing_index = Some(editing - 1);
             }
-        }
-
-        // 处理路径更新
-        if let Some((index, new_path)) = path_to_update
-            && let Some(task) = self.queue.tasks.get_mut(index)
-        {
-            task.cloud_path = new_path;
         }
     }
 
@@ -300,11 +325,8 @@ pub struct UploadProgressDialog {
     pub show: bool,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub current_file: String,
-    pub current_index: usize,
     pub total_files: usize,
-    pub progress: f32,
-    pub speed: f64,
-    pub completed_files: Vec<String>,
+    pub finished_files: Vec<(String, bool)>, // 文件名和有没有传成功
 }
 
 impl UploadProgressDialog {
@@ -313,11 +335,8 @@ impl UploadProgressDialog {
             show: true,
             cancel,
             current_file: String::new(),
-            current_index: 0,
             total_files,
-            progress: 0.0,
-            speed: 0.0,
-            completed_files: Vec::new(),
+            finished_files: Vec::new(),
         }
     }
 
@@ -335,21 +354,19 @@ impl UploadProgressDialog {
                     // 进度条（蓝色主题）
                     let progress_color = crate::ui::theme::accent_color(ctx);
                     ui.add(
-                        egui::ProgressBar::new(self.progress)
-                            .fill(progress_color)
-                            .show_percentage()
-                            .animate(true),
+                        egui::ProgressBar::new(
+                            self.finished_files.len() as f32 / self.total_files.max(1) as f32,
+                        )
+                        .fill(progress_color)
+                        .show_percentage()
+                        .animate(true),
                     );
 
                     ui.add_space(10.0);
 
                     // 当前文件
                     ui.label(i18n.uploading_file(&self.current_file));
-                    ui.label(i18n.upload_progress(self.current_index, self.total_files));
-
-                    if self.speed > 0.0 {
-                        ui.label(i18n.speed(&format_size(self.speed as u64)));
-                    }
+                    ui.label(i18n.upload_progress(self.finished_files.len(), self.total_files));
 
                     ui.add_space(10.0);
 
@@ -357,8 +374,13 @@ impl UploadProgressDialog {
                     egui::ScrollArea::vertical()
                         .max_height(150.0)
                         .show(ui, |ui| {
-                            for file in &self.completed_files {
-                                ui.label(format!("{} {}", icons::CHECK, file));
+                            for (file, uploaded) in &self.finished_files {
+                                let icon = if *uploaded {
+                                    icons::CHECK
+                                } else {
+                                    icons::CLOSE
+                                };
+                                ui.label(format!("{} {}", icon, file));
                             }
                             if !self.current_file.is_empty() {
                                 ui.label(format!("{} {}", icons::HOURGLASS, self.current_file));
@@ -371,7 +393,10 @@ impl UploadProgressDialog {
                     ui.horizontal(|ui| {
                         if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
                             ui.add_enabled(false, egui::Button::new(i18n.upload_cancelling()));
-                        } else if ui.button(format!("✕ {}", i18n.cancel())).clicked() {
+                        } else if ui
+                            .button(format!("{} {}", icons::CLOSE, i18n.cancel()))
+                            .clicked()
+                        {
                             self.cancel
                                 .store(true, std::sync::atomic::Ordering::Relaxed);
                         }
@@ -419,13 +444,22 @@ impl UploadCompleteDialog {
             return should_close;
         }
 
-        egui::Window::new(i18n.upload_complete())
+        let title = if self.cancelled_count > 0 {
+            i18n.upload_cancelled_title().to_string()
+        } else if self.failed_count > 0 {
+            i18n.upload_incomplete_title().to_string()
+        } else {
+            i18n.upload_complete()
+        };
+        egui::Window::new(title)
             .resizable(false)
             .collapsible(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    if self.failed_count == 0 {
+                    if self.success_count == 0 && self.failed_count == 0 {
+                        ui.label(RichText::new(i18n.upload_cancelled_none()).size(16.0));
+                    } else if self.failed_count == 0 {
                         ui.label(
                             RichText::new(i18n.upload_success(self.success_count))
                                 .size(16.0)
@@ -447,10 +481,12 @@ impl UploadCompleteDialog {
 
                     ui.add_space(10.0);
 
-                    ui.label(i18n.total_size_label(&format_size(self.total_size)));
-                    ui.label(i18n.elapsed_time(self.elapsed_secs));
+                    if self.success_count > 0 {
+                        ui.label(i18n.total_size_label(&format_size(self.total_size)));
+                        ui.label(i18n.elapsed_time(self.elapsed_secs));
+                    }
 
-                    if self.elapsed_secs > 0 {
+                    if self.success_count > 0 && self.elapsed_secs > 0 {
                         let speed = self.total_size as f64 / self.elapsed_secs as f64;
                         ui.label(i18n.avg_speed(&format_size(speed as u64)));
                     }
@@ -470,7 +506,7 @@ impl UploadCompleteDialog {
                             .show(ui, |ui| {
                                 for (filename, error) in &self.failed_files {
                                     ui.horizontal(|ui| {
-                                        ui.label("✖");
+                                        ui.label(icons::CLOSE);
                                         ui.label(
                                             RichText::new(filename)
                                                 .color(crate::ui::theme::muted_color(ctx)),

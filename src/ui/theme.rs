@@ -18,6 +18,22 @@ impl ThemeMode {
         &[ThemeMode::Dark, ThemeMode::Light, ThemeMode::System]
     }
 
+    pub fn from_config(value: &str) -> Self {
+        match value {
+            "light" => ThemeMode::Light,
+            "dark" => ThemeMode::Dark,
+            _ => ThemeMode::System,
+        }
+    }
+
+    pub fn to_config(self) -> &'static str {
+        match self {
+            ThemeMode::Light => "light",
+            ThemeMode::Dark => "dark",
+            ThemeMode::System => "system",
+        }
+    }
+
     // 获取显示名称
     pub fn display_name(&self, i18n: &crate::i18n::I18n) -> &'static str {
         match self {
@@ -28,96 +44,18 @@ impl ThemeMode {
     }
 }
 
-// 检测系统是否为深色模式
-fn detect_system_dark_mode() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        // macOS: 使用 defaults read 命令检测系统主题
-        if let Ok(output) = std::process::Command::new("defaults")
-            .args(["read", "-g", "AppleInterfaceStyle"])
-            .output()
-        {
-            // 如果输出包含 "Dark"，说明是深色模式
-            // 如果命令失败或输出为空，说明是浅色模式
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            return stdout.trim().eq_ignore_ascii_case("dark");
-        }
-        // 默认深色
-        true
-    }
-    #[cfg(target_os = "windows")]
-    {
-        // Windows: 检查注册表
-        // HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize
-        // AppsUseLightTheme = 0 表示深色模式
-        use std::os::windows::process::CommandExt;
-        use std::process::Command;
-        if let Ok(output) = Command::new("reg")
-            .args([
-                "query",
-                "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                "/v",
-                "AppsUseLightTheme",
-            ])
-            .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
-            .output()
-        {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            // 如果包含 "0x0"，说明是深色模式
-            return stdout.contains("0x0");
-        }
-        true
-    }
-    #[cfg(target_os = "linux")]
-    {
-        // Linux: 尝试检测 GTK 主题或其他
-        // 检查 GTK_THEME 环境变量
-        if let Ok(theme) = std::env::var("GTK_THEME") {
-            return theme.to_lowercase().contains("dark");
-        }
-        // 默认深色
-        true
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        true
-    }
-}
-
-// 全局主题模式状态
-static CURRENT_MODE: std::sync::OnceLock<std::sync::RwLock<ThemeMode>> = std::sync::OnceLock::new();
-
 // 判断当前是否为深色模式
 pub fn is_dark_mode(ctx: &egui::Context) -> bool {
     ctx.global_style().visuals.dark_mode
 }
 
-// 应用主题到 egui Context
+// 应用主题到 egui Context。跟随系统时，系统切换深浅色会实时生效
 pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
-    // 更新全局状态
-    if let Some(lock) = CURRENT_MODE.get() {
-        if let Ok(mut current) = lock.write() {
-            *current = mode;
-        }
-    } else {
-        let _ = CURRENT_MODE.set(std::sync::RwLock::new(mode));
-    }
-
-    // 决定使用深色还是浅色
-    let use_dark = match mode {
-        ThemeMode::Dark => true,
-        ThemeMode::Light => false,
-        ThemeMode::System => detect_system_dark_mode(),
-    };
-
-    // 使用 egui 原生主题
-    let visuals = if use_dark {
-        egui::Visuals::dark()
-    } else {
-        egui::Visuals::light()
-    };
-
-    ctx.set_visuals(visuals);
+    ctx.set_theme(match mode {
+        ThemeMode::Light => egui::ThemePreference::Light,
+        ThemeMode::Dark => egui::ThemePreference::Dark,
+        ThemeMode::System => egui::ThemePreference::System,
+    });
 }
 
 // 获取适合当前主题的强调色（Steam Blue）
@@ -210,12 +148,19 @@ pub fn installed_color(ctx: &egui::Context) -> Color32 {
     }
 }
 
-// 获取主要按钮文字颜色（白色）
-pub fn primary_button_text_color(_ctx: &egui::Context) -> Color32 {
-    Color32::WHITE
-}
-
 // 获取透明颜色
 pub fn transparent_color() -> Color32 {
     Color32::TRANSPARENT
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ThemeMode;
+
+    #[test]
+    fn every_theme_mode_survives_a_restart() {
+        for mode in ThemeMode::all() {
+            assert_eq!(ThemeMode::from_config(mode.to_config()), *mode);
+        }
+    }
 }

@@ -47,7 +47,7 @@ pub fn disconnect_sync_hint() -> &'static str {
 }
 
 pub fn refresh_open_url_hint() -> &'static str {
-    "在 Steam 中打开云存储页面"
+    "重新读取文件列表，并在 Steam 中打开云存储页面"
 }
 
 pub fn show_appinfo_vdf() -> &'static str {
@@ -151,15 +151,15 @@ pub fn steam_path_valid(user_count: usize) -> String {
 }
 
 pub fn steam_path_not_exists() -> &'static str {
-    "✗ 路径不存在"
+    "路径不存在"
 }
 
 pub fn steam_path_no_userdata() -> &'static str {
-    "✗ 缺少 userdata 目录"
+    "缺少 userdata 目录"
 }
 
 pub fn steam_path_no_users() -> &'static str {
-    "✗ 未找到用户"
+    "未找到用户"
 }
 
 pub fn steam_path_hint() -> &'static str {
@@ -429,10 +429,6 @@ pub fn upload_progress(current: usize, total: usize) -> String {
     format!("进度: {} / {} 文件", current, total)
 }
 
-pub fn speed(speed: &str) -> String {
-    format!("速度: {}/s", speed)
-}
-
 pub fn upload_complete() -> String {
     format!("{} 上传完成", icons::CHECK)
 }
@@ -442,12 +438,7 @@ pub fn upload_success(count: usize) -> String {
 }
 
 pub fn upload_partial(success: usize, failed: usize) -> String {
-    format!(
-        "{} 上传完成：成功 {}，失败 {}",
-        icons::WARNING,
-        success,
-        failed
-    )
+    format!("{} 成功 {}，失败 {}", icons::WARNING, success, failed)
 }
 
 pub fn upload_cancelling() -> &'static str {
@@ -621,6 +612,42 @@ pub fn error_not_connected() -> &'static str {
     "未连接到 Steam"
 }
 
+pub fn error_transfer_running() -> &'static str {
+    "还有上传、下载或备份没结束，请等它完成或先取消"
+}
+
+pub fn upload_cancelled_title() -> &'static str {
+    "上传已取消"
+}
+
+pub fn upload_cancelled_none() -> &'static str {
+    "没有上传任何文件"
+}
+
+pub fn upload_too_large(names: &str) -> String {
+    format!("超过 100 MB，没有加入：{}", names)
+}
+
+pub fn cloud_status_unknown() -> &'static str {
+    "未知"
+}
+
+pub fn cloud_changes_after_disconnect() -> &'static str {
+    "点「断开」后，Steam 才会把改动同步到云端"
+}
+
+pub fn upload_incomplete_title() -> &'static str {
+    "有文件没有传上去"
+}
+
+pub fn error_system_app_read_only() -> &'static str {
+    "这是 Steam 客户端自己的文件，只能查看、下载和备份"
+}
+
+pub fn error_other_game_connected() -> &'static str {
+    "Steam 没有连着这个游戏，所以什么都没改。请重新连接后再试"
+}
+
 pub fn hint_you_can() -> &'static str {
     "您可以："
 }
@@ -669,7 +696,7 @@ pub fn connect_steam_failed(err: &str) -> String {
 }
 
 pub fn vdf_parser_not_initialized() -> &'static str {
-    "VDF 解析器未初始化"
+    "没有找到 Steam 的数据。请先安装并运行一次 Steam；如果 Steam 不在默认位置，在「设置 → 高级」里选择它的安装目录"
 }
 
 pub fn scanning_game_library() -> &'static str {
@@ -960,8 +987,12 @@ pub fn backup_total_size(size: &str) -> String {
     format!("总大小: {}", size)
 }
 
-pub fn backup_cdp_warning(count: usize) -> String {
-    format!("{} {} 个文件无下载链接，将跳过", icons::WARNING, count)
+pub fn backup_no_link_warning(count: usize) -> String {
+    format!(
+        "{} {} 个文件只在云端，又没有下载链接，可能备份不了",
+        icons::WARNING,
+        count
+    )
 }
 
 pub fn backup_file_list() -> &'static str {
@@ -1671,4 +1702,8 @@ pub fn failure_another_game() -> &'static str {
 
 pub fn failure_unresolved_path() -> &'static str {
     "无法解析本地路径"
+}
+
+pub fn failure_shared_name() -> &'static str {
+    "和默认目录里的一个文件同名，Steam 接口分不清，所以没有动"
 }

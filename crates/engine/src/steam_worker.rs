@@ -2,6 +2,7 @@
 //在独立子进程中运行 Steam API，断开时杀死子进程，
 //使 Steam 客户端立即识别游戏已退出。
 
+use crate::language::{is_english, say};
 use crate::remote_storage::RemoteStorage;
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,9 @@ pub enum WorkerRequest {
     },
     ForgetFile {
         filename: String,
+    },
+    SetLanguage {
+        english: bool,
     },
     IsCloudEnabledForAccount,
     IsCloudEnabledForApp,
@@ -100,12 +104,16 @@ pub struct WorkerCloudFile {
     pub root_description: String,
 }
 
+// 主程序用这个变量告诉 Worker 错误说明用哪种语言
+pub const LANGUAGE_VARIABLE: &str = "SCFM_LANGUAGE";
+
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 // 传文件时按大小放宽，按最慢每秒 1 MB 算；中途杀掉 Worker 会让 Steam 删掉写了一半的本地文件
 fn transfer_timeout(size: u64) -> std::time::Duration {
     REQUEST_TIMEOUT + std::time::Duration::from_secs(size / (1024 * 1024))
 }
+
 // 状态查询在 UI 线程上执行，用短超时
 const STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -116,6 +124,7 @@ pub struct SteamWorkerManager {
     stdin: Option<ChildStdin>,
     response_rx: Option<Receiver<WorkerResponse>>,
     app_id: u32,
+    english: bool, // Worker 的错误说明用的语言
 }
 
 impl SteamWorkerManager {
@@ -126,6 +135,7 @@ impl SteamWorkerManager {
             stdin: None,
             response_rx: None,
             app_id: 0,
+            english: is_english(),
         }
     }
 
@@ -135,15 +145,22 @@ impl SteamWorkerManager {
             return Ok(());
         }
 
+        self.english = is_english();
         tracing::info!("启动 Steam Worker 子进程: {:?}", self.program);
 
         let mut child = Command::new(&self.program)
             .arg("--steam-worker")
+            .env(LANGUAGE_VARIABLE, if self.english { "en" } else { "zh" })
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
-            .map_err(|e| anyhow!("无法启动 Worker 子进程: {}", e))?;
+            .map_err(|e| {
+                anyhow!(say!(
+                    "无法启动 Worker 子进程: {e}",
+                    "The helper process did not start: {e}"
+                ))
+            })?;
 
         let stdin = child
             .stdin
@@ -218,7 +235,7 @@ impl SteamWorkerManager {
         let stdin = self
             .stdin
             .as_mut()
-            .ok_or_else(|| anyhow!("Worker 未启动"))?;
+            .ok_or_else(|| anyhow!(say!("Worker 未启动", "Not connected to Steam")))?;
         let json = serde_json::to_string(request)?;
         writeln!(stdin, "{}", json)?;
         stdin.flush()?;
@@ -230,12 +247,18 @@ impl SteamWorkerManager {
         let rx = self
             .response_rx
             .as_ref()
-            .ok_or_else(|| anyhow!("Worker 未启动"))?;
+            .ok_or_else(|| anyhow!(say!("Worker 未启动", "Not connected to Steam")))?;
         rx.recv_timeout(timeout).map_err(|e| match e {
             std::sync::mpsc::RecvTimeoutError::Timeout => {
-                anyhow!("Worker 响应超时 ({}s)", timeout.as_secs())
+                anyhow!(say!(
+                    "Worker 响应超时 ({}s)",
+                    "Steam did not answer within {} seconds",
+                    timeout.as_secs()
+                ))
             }
-            std::sync::mpsc::RecvTimeoutError::Disconnected => anyhow!("Worker 进程已退出"),
+            std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                anyhow!(say!("Worker 进程已退出", "The connection to Steam ended"))
+            }
         })
     }
 
@@ -273,11 +296,12 @@ impl SteamWorkerManager {
         );
         if local_user_id != account_id.to_string() {
             self.disconnect();
-            return Err(anyhow!(
+            return Err(anyhow!(say!(
                 "Steam 当前登录的账号 ({}) 与软件读取的账号 ({}) 不一致。请在「账户」中切换到当前登录的账号，或在 Steam 中登录对应账号后重试",
+                "Steam is signed in as {}, but this program reads the files of {}. Choose the signed-in account under Accounts, or sign in to the other one in Steam, and try again",
                 account_id,
                 local_user_id
-            ));
+            )));
         }
         self.app_id = connected_id;
         Ok(())
@@ -360,6 +384,15 @@ impl SteamWorkerManager {
         self.request_with_timeout(req, REQUEST_TIMEOUT, extract)
     }
 
+    fn follow_language(&mut self, english: bool) -> Result<()> {
+        if self.english != english {
+            self.send_request(&WorkerRequest::SetLanguage { english })?;
+            self.receive_response_timeout(REQUEST_TIMEOUT)?;
+            self.english = english;
+        }
+        Ok(())
+    }
+
     // 协议没有请求 id：一旦收包失败，晚到的响应会被下一个请求读走。
     // 所以任何发送/接收失败都直接终止 Worker，由调用方重新连接。
     fn request_with_timeout<T, F>(
@@ -371,8 +404,10 @@ impl SteamWorkerManager {
     where
         F: FnOnce(WorkerResponse) -> Result<T>,
     {
+        // 界面换了语言，先告诉正在运行的 Worker
         let resp = match self
-            .send_request(req)
+            .follow_language(is_english())
+            .and_then(|_| self.send_request(req))
             .and_then(|_| self.receive_response_timeout(timeout))
         {
             Ok(resp) => resp,
@@ -395,13 +430,6 @@ impl SteamWorkerManager {
             WorkerResponse::Files { files } => Ok(files),
             other => Err(anyhow!("意外响应: {:?}", other)),
         })
-    }
-
-    // 计算当前已用空间
-    pub fn calculate_used_space(&mut self) -> Result<u64> {
-        let files = self.get_files()?;
-        let total_size: u64 = files.iter().map(|f| f.size).sum();
-        Ok(total_size)
     }
 
     pub fn read_file(&mut self, filename: &str) -> Result<Vec<u8>> {

@@ -13,14 +13,15 @@ pub fn is_english() -> bool {
     ENGLISH.load(Ordering::Relaxed)
 }
 
-/// `say!("中文 {x}", "English {x}")`：按当前语言选一句。
+/// `say!("中文 {x} {}", "English {x} {}", y)`：按当前语言选一句。
+#[macro_export]
 macro_rules! say {
-    ($zh:literal, $en:literal) => {
-        if crate::language::is_english() {
-            format!($en)
+    ($zh:literal, $en:literal $(, $arg:expr)* $(,)?) => {
+        if $crate::language::is_english() {
+            format!($en $(, $arg)*)
         } else {
-            format!($zh)
+            format!($zh $(, $arg)*)
         }
     };
 }
-pub(crate) use say;
+pub use say;

@@ -4,6 +4,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use steam_cloud_engine::cloud_file::CloudFile;
+use steam_cloud_engine::language::say;
 use steamworks::Client;
 
 #[derive(Default)]
@@ -90,7 +91,12 @@ impl SteamCloudManager {
             result
         };
 
-        let client = init_result.map_err(|e| anyhow!("无法初始化Steam API: {:?}", e))?;
+        let client = init_result.map_err(|e| {
+            anyhow!(say!(
+                "无法初始化Steam API: {e:?}",
+                "Steam did not accept the connection: {e:?}"
+            ))
+        })?;
 
         if let Ok(mut guard) = self.client.lock() {
             *guard = Some(client);
@@ -240,7 +246,11 @@ impl SteamCloudManager {
         let file_handle = remote_storage.file(filename);
 
         if !file_handle.exists() {
-            return Err(anyhow!("文件不存在: {}", filename));
+            return Err(anyhow!(say!(
+                "文件不存在: {}",
+                "No such file: {}",
+                filename
+            )));
         }
 
         let mut reader = file_handle.read();
@@ -300,22 +310,32 @@ impl SteamCloudManager {
 
             let mut hints = Vec::new();
             if !cloud_account {
-                hints.push("Steam 账户未启用云同步");
+                hints.push(say!(
+                    "Steam 账户未启用云同步",
+                    "cloud sync is off for the account"
+                ));
             }
             if !cloud_app {
-                hints.push("该应用未启用云同步");
+                hints.push(say!(
+                    "该应用未启用云同步",
+                    "cloud sync is off for this game"
+                ));
             }
             if hints.is_empty() {
-                hints.push("可能原因: 云存储配额已满或文件名不合法");
+                hints.push(say!(
+                    "可能原因: 云存储配额已满或文件名不合法",
+                    "the cloud space may be full or the file name not allowed"
+                ));
             }
 
-            anyhow!(
+            anyhow!(say!(
                 "写入文件 '{}' 失败 (大小: {}, {}): {}",
+                "'{}' was not written (size: {}, {}): {}",
                 filename,
                 size_str,
                 hints.join(", "),
                 e
-            )
+            ))
         })?;
 
         Ok(true)
@@ -431,7 +451,10 @@ fn write_cloud_file_atomically(filename: &str, data: &[u8]) -> Result<()> {
         let handle =
             steamworks_sys::SteamAPI_ISteamRemoteStorage_FileWriteStreamOpen(rs, name.as_ptr());
         if handle == steamworks_sys::k_UGCFileStreamHandleInvalid {
-            return Err(anyhow!("无法打开云文件写入流"));
+            return Err(anyhow!(say!(
+                "无法打开云文件写入流",
+                "Steam did not open the cloud file for writing"
+            )));
         }
 
         for chunk in data.chunks(CHUNK_SIZE) {
@@ -443,12 +466,18 @@ fn write_cloud_file_atomically(filename: &str, data: &[u8]) -> Result<()> {
             );
             if !ok {
                 steamworks_sys::SteamAPI_ISteamRemoteStorage_FileWriteStreamCancel(rs, handle);
-                return Err(anyhow!("写入数据块失败，已取消写入"));
+                return Err(anyhow!(say!(
+                    "写入数据块失败，已取消写入",
+                    "Steam refused part of the data; the write was cancelled"
+                )));
             }
         }
 
         if !steamworks_sys::SteamAPI_ISteamRemoteStorage_FileWriteStreamClose(rs, handle) {
-            return Err(anyhow!("提交云文件写入失败"));
+            return Err(anyhow!(say!(
+                "提交云文件写入失败",
+                "Steam did not accept the finished file"
+            )));
         }
     }
     Ok(())

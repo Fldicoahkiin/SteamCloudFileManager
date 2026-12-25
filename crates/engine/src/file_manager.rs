@@ -1,4 +1,5 @@
 use crate::cloud_file::CloudFile;
+use crate::language::say;
 use crate::path_resolver::{get_root_description, resolve_cloud_file_path};
 use crate::remote_storage::RemoteStorage;
 use crate::vdf_parser::{VdfFileEntry, VdfParser};
@@ -61,7 +62,10 @@ impl FileService {
             }
         }
 
-        Err(anyhow!("无法获取文件列表：所有策略均失败"))
+        Err(anyhow!(say!(
+            "无法获取文件列表：所有策略均失败",
+            "The file list could not be read in any way"
+        )))
     }
 
     // 从 VDF 获取文件列表
@@ -162,7 +166,10 @@ impl FileService {
                     let f = &mut files[idx];
                     let vdf_root_desc = f.root_description.clone();
 
-                    f.size = cdp_file.size;
+                    // 网页上的大小只有两位小数，对得上时保留原来的精确值
+                    if f.size.abs_diff(cdp_file.size) > f.size / 100 {
+                        f.size = cdp_file.size;
+                    }
                     f.timestamp = cdp_file.timestamp.or(f.timestamp);
                     f.is_persisted = true;
 
@@ -241,6 +248,44 @@ impl FileService {
         log_file_details(&files, app_id, self.vdf_parser.as_ref());
 
         Ok(files)
+    }
+
+    // remotecache.vdf 和网页都要过一会儿才反映刚做的改动，连着时以接口为准
+    pub fn apply_connected_state(&self, files: &mut Vec<CloudFile>, app_id: u32) {
+        if let Some(manager) = &self.steam_manager
+            && let Ok(mut manager) = manager.lock()
+            && manager.get_app_id() == app_id
+            && let Ok(current) = manager.get_files()
+        {
+            mark_files_in_cloud(files, &current);
+
+            // 刚上传的文件可能还没写进 remotecache.vdf。带 % 前缀的是其他 Root 的文件
+            let Some(parser) = &self.vdf_parser else {
+                return;
+            };
+            for now in current {
+                let listed = files.iter().any(|file| same_name(&file.name, &now.name));
+                let exists = resolve_cloud_file_path(
+                    0,
+                    &now.name,
+                    parser.get_steam_path(),
+                    parser.get_user_id(),
+                    app_id,
+                )
+                .is_ok_and(|path| path.is_file());
+                if !listed && exists && !now.name.starts_with('%') {
+                    files.push(CloudFile {
+                        name: now.name,
+                        size: now.size,
+                        timestamp: steam_time(now.timestamp),
+                        is_persisted: now.is_persisted,
+                        exists,
+                        root: 0,
+                        root_description: get_root_description(0),
+                    });
+                }
+            }
+        }
     }
 
     pub fn get_files_from_cdp_only(&self, app_id: u32) -> Result<Vec<CloudFile>> {
@@ -376,6 +421,28 @@ impl Default for FileService {
     }
 }
 
+// Steam 接口会把文件名转成小写，所以比较时不分大小写
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+// 接口只认文件名，指的是 root 0 的文件。其他 Root 的文件和它同名时，不能拿去调接口
+fn shares_name_with_root_0(name: &str, files: &[CloudFile]) -> bool {
+    files
+        .iter()
+        .any(|file| file.root == 0 && same_name(&file.name, name))
+}
+
+// 按接口的结果更新文件在不在云端和大小。只改 root 0：其他 Root 的文件名在接口里写法不同
+fn mark_files_in_cloud(files: &mut [CloudFile], current: &[crate::steam_worker::WorkerCloudFile]) {
+    for file in files.iter_mut().filter(|file| file.root == 0) {
+        if let Some(now) = current.iter().find(|now| same_name(&now.name, &file.name)) {
+            file.is_persisted = now.is_persisted;
+            file.size = now.size;
+        }
+    }
+}
+
 // Steam 用 0 表示没有时间
 fn steam_time(seconds: i64) -> Option<chrono::DateTime<Local>> {
     (seconds > 0)
@@ -412,18 +479,43 @@ fn build_cloud_file_from_vdf(
 
 // 准备下载任务（用于异步下载）
 pub fn prepare_download_tasks(
+    app_id: u32,
     files: &[CloudFile],
     selected_indices: &[usize],
     base_dir: &std::path::Path,
     local_save_paths: &[(String, PathBuf)],
 ) -> Vec<crate::downloader::DownloadTask> {
-    selected_indices
+    let steam = crate::vdf_parser::VdfParser::new().ok();
+    let selected: Vec<&CloudFile> = selected_indices
         .iter()
         .filter_map(|&index| files.get(index))
-        .map(|file| crate::downloader::DownloadTask {
-            file: file.clone(),
-            base_dir: base_dir.to_path_buf(),
-            local_save_paths: local_save_paths.to_vec(),
+        .collect();
+    // 不同 Root 下有同名文件时，全部按 Root 分文件夹放，不互相覆盖。
+    // macOS 和 Windows 上只有大小写不同的名字也是同一个文件
+    let same_name = selected.iter().any(|file| {
+        selected
+            .iter()
+            .any(|other| other.root != file.root && same_name(&other.name, &file.name))
+    });
+    selected
+        .iter()
+        .map(|&file| {
+            let base_dir = if same_name {
+                base_dir.join(crate::backup::get_root_folder_name(file.root))
+            } else {
+                base_dir.to_path_buf()
+            };
+            crate::downloader::DownloadTask {
+                app_id,
+                file: file.clone(),
+                base_dir,
+                local_copy: crate::conflict::local_copy(
+                    file,
+                    app_id,
+                    steam.as_ref(),
+                    local_save_paths,
+                ),
+            }
         })
         .collect()
 }
@@ -572,6 +664,7 @@ impl<S: RemoteStorage> FileOperations<S> {
         selected_files: &[usize],
     ) -> ForgetOutcome {
         // 分类文件
+        let mut all_failed = Vec::new();
         let mut api_cloud_files = Vec::new(); // root=0, 云端已同步
         let mut ufs_cloud_files = Vec::new(); // root!=0, 云端已同步
         let mut skipped_local_only = 0;
@@ -582,6 +675,8 @@ impl<S: RemoteStorage> FileOperations<S> {
                     // 本地独有文件，跳过（云端本来就没有）
                     tracing::debug!("跳过本地独有文件 (云端不存在): {}", file.name);
                     skipped_local_only += 1;
+                } else if file.root != 0 && shares_name_with_root_0(&file.name, files) {
+                    all_failed.push(FileFailure::new(&file.name, FailureReason::SharedName));
                 } else if file.root != 0 {
                     // 自动云同步文件，尝试 API 操作
                     ufs_cloud_files.push(file.name.clone());
@@ -592,7 +687,6 @@ impl<S: RemoteStorage> FileOperations<S> {
         }
 
         let mut total_forgotten = 0;
-        let mut all_failed = Vec::new();
         let mut ufs_api_failed = 0;
 
         // root=0 文件：使用 API 移出云端
@@ -691,6 +785,7 @@ impl<S: RemoteStorage> FileOperations<S> {
         let mut total_deleted = 0;
         let mut all_failed = Vec::new();
         let mut ufs_no_local: Vec<String> = Vec::new(); // 自动云同步文件但本地不存在
+        let mut ufs_local_deleted = 0;
 
         // API 域文件 (root=0)：使用 Steam API 删除
         if !api_cloud_files.is_empty() {
@@ -729,6 +824,7 @@ impl<S: RemoteStorage> FileOperations<S> {
                                     path.display()
                                 );
                                 total_deleted += 1;
+                                ufs_local_deleted += 1;
                             }
                             Err(e) => {
                                 tracing::error!(
@@ -764,6 +860,14 @@ impl<S: RemoteStorage> FileOperations<S> {
                 }
             }
         }
+
+        ufs_no_local.retain(|name| {
+            let ambiguous = shares_name_with_root_0(name, files);
+            if ambiguous {
+                all_failed.push(FileFailure::new(name, FailureReason::SharedName));
+            }
+            !ambiguous
+        });
 
         // 无本地副本的 UFS 文件：尝试 API 删除（FileDelete + FileForget）
         let mut ufs_api_success = 0;
@@ -841,12 +945,6 @@ impl<S: RemoteStorage> FileOperations<S> {
         }
 
         // 自动云同步文件删除后触发云同步
-        let ufs_local_deleted = ufs_files.len()
-            - ufs_no_local.len()
-            - all_failed
-                .iter()
-                .filter(|f| ufs_files.iter().any(|u| u.name == f.name))
-                .count();
         if ufs_local_deleted > 0 || ufs_api_success > 0 {
             tracing::info!(
                 "触发云同步 (本地删除={}, API删除={})...",
@@ -862,6 +960,7 @@ impl<S: RemoteStorage> FileOperations<S> {
 
         DeleteOutcome {
             deleted: total_deleted,
+            through_api: !api_cloud_files.is_empty() && total_deleted > 0,
             waiting_for_sync: ufs_local_deleted > 0,
             unreachable: ufs_failed.len(),
             game_installed: ufs_game_installed,
@@ -998,6 +1097,7 @@ pub enum FailureReason {
     LocalMissing,  // 本地文件不存在
     UnresolvedPath, // 无法解析本地路径
     AnotherGame,   // 列表和实际连上的不是同一个游戏
+    SharedName,    // 和默认目录里的文件同名，接口只认文件名，分不清
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1028,6 +1128,7 @@ pub struct ForgetOutcome {
 #[derive(Debug, Default)]
 pub struct DeleteOutcome {
     pub deleted: usize,
+    pub through_api: bool,      // 经接口删了云端的文件，断开后才上传到 Steam
     pub waiting_for_sync: bool, // 删的是本地副本，云端要等 Steam 同步
     pub unreachable: usize,     // 没有本地副本、API 也删不掉的自动云同步文件
     pub game_installed: bool,   // unreachable > 0 时有意义
@@ -1074,6 +1175,7 @@ pub enum TaskStatus {
 pub struct UploadQueue {
     pub tasks: Vec<UploadTask>,
     pub virtual_root: Option<String>,
+    pub too_large: Vec<String>, // 超过大小限制、没有加入的文件
 }
 
 impl UploadQueue {
@@ -1087,6 +1189,7 @@ impl UploadQueue {
 
         // 验证文件大小
         if size > MAX_FILE_SIZE {
+            self.too_large.push(file_label(&local_path));
             return Err(anyhow!(
                 "文件 {} 超过 100MB 限制 (实际: {})",
                 local_path.display(),
@@ -1137,6 +1240,7 @@ impl UploadQueue {
                         file_path.display(),
                         format_size(size)
                     );
+                    self.too_large.push(file_label(file_path));
                     continue;
                 }
 
@@ -1190,6 +1294,13 @@ impl UploadQueue {
     }
 }
 
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
 // 打开文件夹，返回 Err 说明路径不存在
 pub fn open_folder(path: &std::path::Path) -> Result<(), String> {
     if !path.exists() {
@@ -1227,19 +1338,31 @@ impl Default for UploadRetryConfig {
     }
 }
 
+// 上传进度
+#[derive(Debug, Clone)]
+pub enum UploadEvent {
+    Started { file: String },
+    Finished { file: String, uploaded: bool },
+}
+
 // 进度回调类型
-pub type ProgressCallback = Box<dyn Fn(usize, usize, &str) + Send>;
+pub type ProgressCallback = Box<dyn Fn(UploadEvent) + Send>;
 
 // 上传执行器
 pub struct UploadExecutor {
+    app_id: u32, // 队列是给这个游戏准备的
     steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
     retry_config: UploadRetryConfig,
     progress_callback: Option<ProgressCallback>,
 }
 
 impl UploadExecutor {
-    pub fn new(steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>) -> Self {
+    pub fn new(
+        app_id: u32,
+        steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
+    ) -> Self {
         Self {
+            app_id,
             steam_manager,
             retry_config: UploadRetryConfig::default(),
             progress_callback: None,
@@ -1248,7 +1371,7 @@ impl UploadExecutor {
 
     pub fn with_progress_callback<F>(mut self, callback: F) -> Self
     where
-        F: Fn(usize, usize, &str) + Send + 'static,
+        F: Fn(UploadEvent) + Send + 'static,
     {
         self.progress_callback = Some(Box::new(callback));
         self
@@ -1265,7 +1388,7 @@ impl UploadExecutor {
         let mut success_count = 0;
         let mut failed_files = Vec::new();
         let mut cancelled_count = 0;
-        let total_size: u64 = queue.tasks.iter().map(|t| t.size).sum();
+        let mut total_size = 0; // 只算传成功的
         let total_files = queue.tasks.len();
 
         for (index, task) in queue.tasks.iter_mut().enumerate() {
@@ -1276,13 +1399,23 @@ impl UploadExecutor {
 
             // 发送进度更新
             if let Some(ref callback) = self.progress_callback {
-                callback(index + 1, total_files, &task.cloud_path);
+                callback(UploadEvent::Started {
+                    file: task.cloud_path.clone(),
+                });
             }
 
-            match self.upload_task_with_retry(task) {
+            let result = self.upload_task_with_retry(task);
+            if let Some(ref callback) = self.progress_callback {
+                callback(UploadEvent::Finished {
+                    file: task.cloud_path.clone(),
+                    uploaded: result.is_ok(),
+                });
+            }
+            match result {
                 Ok(_) => {
                     task.status = TaskStatus::Success;
                     success_count += 1;
+                    total_size += task.size;
                 }
                 Err(e) => {
                     task.status = TaskStatus::Failed;
@@ -1367,6 +1500,13 @@ impl UploadExecutor {
             .lock()
             .map_err(|e| anyhow!("Steam 管理器锁错误: {}", e))?;
 
+        // 上传途中断开或换了游戏时，剩下的文件不能写进别的游戏
+        if manager.get_app_id() != self.app_id {
+            return Err(anyhow!(say!(
+                "上传途中断开了连接或换了游戏",
+                "Disconnected or switched to another game during the upload"
+            )));
+        }
         manager.write_file(cloud_path, data)?;
         Ok(())
     }
@@ -1439,7 +1579,7 @@ pub fn parse_size(s: &str) -> u64 {
 mod tests {
     use super::{
         FailureReason, FileFailure, FileOperations, TaskStatus, UploadExecutor, UploadQueue,
-        UploadTask,
+        UploadTask, mark_files_in_cloud, prepare_download_tasks,
     };
     use crate::cloud_file::CloudFile;
     use crate::remote_storage::RemoteStorage;
@@ -1597,12 +1737,97 @@ mod tests {
         queue.tasks = vec![task("a.sav"), task("b.sav")];
         let cancel = AtomicBool::new(true);
 
-        let result = UploadExecutor::new(manager)
+        let result = UploadExecutor::new(480, manager)
             .execute(&mut queue, &cancel)
             .unwrap();
 
         assert_eq!(result.success_count, 0);
         assert_eq!(result.failed_count, 0);
         assert_eq!(result.cancelled_count, 2);
+    }
+
+    #[test]
+    fn a_file_named_like_one_in_the_default_folder_is_not_removed_by_name() {
+        let files = [
+            cloud_only_file("save.dat", 0),
+            cloud_only_file("Save.dat", 12),
+        ];
+        let left_alone = [FileFailure::new("Save.dat", FailureReason::SharedName)];
+
+        let forgotten = refusing_operations().forget_by_indices(&files, &[1]);
+        assert_eq!(forgotten.failed, left_alone);
+
+        let deleted = refusing_operations().delete_by_indices(0, &files, &[1], &[]);
+        assert_eq!(deleted.failed, left_alone);
+    }
+
+    #[test]
+    fn files_with_one_name_in_two_roots_are_downloaded_to_two_places() {
+        let in_root = |name: &str, root| CloudFile {
+            name: name.to_string(),
+            size: 1,
+            timestamp: None,
+            is_persisted: true,
+            exists: false,
+            root,
+            root_description: String::new(),
+        };
+        let base = std::path::Path::new("downloads");
+
+        let files = [
+            in_root("save.dat", 0),
+            in_root("Save.dat", 1),
+            in_root("root0_Default(API)/save.dat", 2),
+        ];
+        let tasks = prepare_download_tasks(480, &files, &[0, 1, 2], base, &[]);
+        let places: std::collections::HashSet<_> = tasks
+            .iter()
+            .map(|task| {
+                task.base_dir
+                    .join(&task.file.name)
+                    .to_string_lossy()
+                    .to_lowercase()
+            })
+            .collect();
+        assert_eq!(places.len(), 3);
+
+        let alone = prepare_download_tasks(480, &[in_root("save.dat", 1)], &[0], base, &[]);
+        assert_eq!(alone[0].base_dir, base);
+    }
+
+    #[test]
+    fn a_file_synced_or_removed_a_moment_ago_shows_its_new_state() {
+        let file = |name: &str, root, is_persisted| CloudFile {
+            name: name.to_string(),
+            size: 1,
+            timestamp: None,
+            is_persisted,
+            exists: true,
+            root,
+            root_description: String::new(),
+        };
+        let now = |name: &str, is_persisted| crate::steam_worker::WorkerCloudFile {
+            name: name.to_string(),
+            size: 1,
+            timestamp: 0,
+            is_persisted,
+            exists: true,
+            root: 0,
+            root_description: String::new(),
+        };
+        let current = [now("synced.dat", true), now("removed.dat", false)];
+        let mut files = [
+            file("synced.dat", 0, false),
+            file("removed.dat", 0, true),
+            file("unknown.dat", 0, true),
+            file("synced.dat", 1, false),
+        ];
+
+        mark_files_in_cloud(&mut files, &current);
+
+        assert_eq!(
+            files.map(|file| file.is_persisted),
+            [true, false, true, false]
+        );
     }
 }

@@ -114,7 +114,9 @@ impl Default for SettingsWindowState {
         Self {
             tab: SettingsTab::Log,
             about_icon_texture: None,
-            theme_mode: crate::ui::theme::ThemeMode::default(),
+            theme_mode: crate::ui::theme::ThemeMode::from_config(
+                &crate::config::get_config().appearance.theme_mode,
+            ),
             steam_path_input: current_path,
             steam_path_changed: false,
             show_reset_confirm: false,
@@ -373,6 +375,11 @@ fn draw_appearance_settings(
                     {
                         *theme_mode = *mode;
                         crate::ui::theme::apply_theme(ctx, *mode);
+                        if let Err(e) = crate::config::update_config(|config| {
+                            config.appearance.theme_mode = mode.to_config().to_string();
+                        }) {
+                            tracing::error!("保存主题设置失败: {}", e);
+                        }
                     }
                 }
             });
@@ -578,6 +585,11 @@ fn draw_advanced_settings(ui: &mut egui::Ui, state: &mut SettingsWindowState, i1
                 }
                 state.show_reset_confirm = false;
                 // 更新状态
+                state.theme_mode = crate::ui::theme::ThemeMode::default();
+                crate::ui::theme::apply_theme(ui.ctx(), state.theme_mode);
+                state.language_selection = Some(crate::i18n::Language::from_config(
+                    &crate::config::get_config().appearance.language,
+                ));
                 state.steam_path_input.clear();
                 if let Ok(path) = crate::vdf_parser::VdfParser::find_steam_path() {
                     state.steam_path_input = path.display().to_string();
@@ -750,10 +762,10 @@ fn draw_about_content(
         };
 
         if ui
-            .add_enabled(!checking, egui::Button::new(button_text))
+            .add_enabled(update_manager.can_check(), egui::Button::new(button_text))
             .clicked()
         {
-            let _ = update_manager.check_update();
+            update_manager.check_update();
         }
 
         // 更新状态显示

@@ -19,10 +19,20 @@ pub enum LinkDirection {
 }
 
 impl LinkDirection {
-    pub fn description(&self) -> &'static str {
+    pub fn description(&self) -> String {
         match self {
-            LinkDirection::RemoteToLocal => "本地目录(源) → remote(链接)",
-            LinkDirection::LocalToRemote => "remote(源) → 本地目录(链接)",
+            LinkDirection::RemoteToLocal => {
+                say!(
+                    "本地目录(源) → remote(链接)",
+                    "Local folder (source) → remote (link)"
+                )
+            }
+            LinkDirection::LocalToRemote => {
+                say!(
+                    "remote(源) → 本地目录(链接)",
+                    "remote (source) → local folder (link)"
+                )
+            }
         }
     }
 }
@@ -41,12 +51,12 @@ pub enum LinkStatus {
 }
 
 impl LinkStatus {
-    pub fn description(&self) -> &'static str {
+    pub fn description(&self) -> String {
         match self {
-            LinkStatus::Valid => "链接有效",
-            LinkStatus::Broken => "链接断开",
-            LinkStatus::NotExists => "未创建",
-            LinkStatus::Conflict => "路径冲突",
+            LinkStatus::Valid => say!("链接有效", "Linked"),
+            LinkStatus::Broken => say!("链接断开", "Broken link"),
+            LinkStatus::NotExists => say!("未创建", "Not created"),
+            LinkStatus::Conflict => say!("路径冲突", "Path in use"),
         }
     }
 }
@@ -473,9 +483,9 @@ fn remove_symlink_platform(link: &Path) -> Result<()> {
 
 #[cfg(windows)]
 fn remove_symlink_platform(link: &Path) -> Result<()> {
-    // Windows 上需要判断链接是文件还是目录类型
-    let metadata = link.symlink_metadata()?;
-    if metadata.is_dir() {
+    // 指向目录的链接要用 remove_dir。链接本身的 is_dir() 总是 false
+    use std::os::windows::fs::FileTypeExt;
+    if link.symlink_metadata()?.file_type().is_symlink_dir() {
         fs::remove_dir(link)?;
     } else {
         fs::remove_file(link)?;

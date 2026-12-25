@@ -18,15 +18,27 @@ pub struct BackupPreviewDialog {
     pub app_id: u32,
     pub game_name: String,
     pub files: Vec<CloudFile>,
+    pub local_save_paths: Vec<(String, std::path::PathBuf)>, // 这个游戏的本地存档目录
+}
+
+// 有下载链接，或者这台电脑上就有
+fn has_source(file: &CloudFile) -> bool {
+    file.root_description.starts_with("CDP:") || file.exists
 }
 
 impl BackupPreviewDialog {
-    pub fn new(app_id: u32, game_name: String, files: Vec<CloudFile>) -> Self {
+    pub fn new(
+        app_id: u32,
+        game_name: String,
+        files: Vec<CloudFile>,
+        local_save_paths: Vec<(String, std::path::PathBuf)>,
+    ) -> Self {
         Self {
             show: true,
             app_id,
             game_name,
             files,
+            local_save_paths,
         }
     }
 
@@ -55,11 +67,7 @@ impl BackupPreviewDialog {
                 // 统计信息
                 let total_files = self.files.len();
                 let total_size: u64 = self.files.iter().map(|f| f.size).sum();
-                let cdp_files = self
-                    .files
-                    .iter()
-                    .filter(|f| f.root_description.starts_with("CDP:"))
-                    .count();
+                let cloud_only = self.files.iter().filter(|f| !has_source(f)).count();
 
                 ui.horizontal(|ui| {
                     ui.label(i18n.backup_file_count(total_files));
@@ -67,10 +75,10 @@ impl BackupPreviewDialog {
                     ui.label(i18n.backup_total_size(&format_size(total_size)));
                 });
 
-                if cdp_files < total_files {
+                if cloud_only > 0 {
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new(i18n.backup_cdp_warning(total_files - cdp_files))
+                        RichText::new(i18n.backup_no_link_warning(cloud_only))
                             .color(crate::ui::theme::warning_color(ctx))
                             .size(11.0),
                     );
@@ -90,13 +98,13 @@ impl BackupPreviewDialog {
                         for file in &self.files {
                             ui.horizontal(|ui| {
                                 // 状态图标
-                                let has_url = file.root_description.starts_with("CDP:");
-                                let icon = if has_url {
+                                let has_source = has_source(file);
+                                let icon = if has_source {
                                     icons::CHECK
                                 } else {
                                     icons::WARNING
                                 };
-                                let color = if has_url {
+                                let color = if has_source {
                                     crate::ui::theme::success_color(ctx)
                                 } else {
                                     crate::ui::theme::warning_color(ctx)
@@ -131,19 +139,10 @@ impl BackupPreviewDialog {
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let can_backup = cdp_files > 0;
+                        let can_backup = total_files > 0;
 
                         if ui
-                            .add_enabled(
-                                can_backup,
-                                egui::Button::new(RichText::new(i18n.backup_start()).color(
-                                    if can_backup {
-                                        crate::ui::theme::primary_button_text_color(ui.ctx())
-                                    } else {
-                                        crate::ui::theme::muted_color(ui.ctx())
-                                    },
-                                )),
-                            )
+                            .add_enabled(can_backup, egui::Button::new(i18n.backup_start()))
                             .clicked()
                         {
                             action = BackupAction::StartBackup;

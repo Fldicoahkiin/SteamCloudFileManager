@@ -876,13 +876,6 @@ impl I18n {
         }
     }
 
-    pub fn speed(&self, speed: &str) -> String {
-        match self.lang {
-            Language::English => en::speed(speed),
-            Language::Chinese => zh::speed(speed),
-        }
-    }
-
     pub fn upload_complete(&self) -> String {
         match self.lang {
             Language::English => en::upload_complete(),
@@ -1192,6 +1185,69 @@ impl I18n {
         match self.lang {
             Language::English => en::error_not_connected(),
             Language::Chinese => zh::error_not_connected(),
+        }
+    }
+
+    pub fn error_transfer_running(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::error_transfer_running(),
+            Language::Chinese => zh::error_transfer_running(),
+        }
+    }
+
+    pub fn upload_cancelled_title(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::upload_cancelled_title(),
+            Language::Chinese => zh::upload_cancelled_title(),
+        }
+    }
+
+    pub fn upload_cancelled_none(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::upload_cancelled_none(),
+            Language::Chinese => zh::upload_cancelled_none(),
+        }
+    }
+
+    pub fn upload_too_large(&self, names: &str) -> String {
+        match self.lang {
+            Language::English => en::upload_too_large(names),
+            Language::Chinese => zh::upload_too_large(names),
+        }
+    }
+
+    pub fn cloud_status_unknown(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::cloud_status_unknown(),
+            Language::Chinese => zh::cloud_status_unknown(),
+        }
+    }
+
+    pub fn cloud_changes_after_disconnect(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::cloud_changes_after_disconnect(),
+            Language::Chinese => zh::cloud_changes_after_disconnect(),
+        }
+    }
+
+    pub fn upload_incomplete_title(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::upload_incomplete_title(),
+            Language::Chinese => zh::upload_incomplete_title(),
+        }
+    }
+
+    pub fn error_system_app_read_only(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::error_system_app_read_only(),
+            Language::Chinese => zh::error_system_app_read_only(),
+        }
+    }
+
+    pub fn error_other_game_connected(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::error_other_game_connected(),
+            Language::Chinese => zh::error_other_game_connected(),
         }
     }
 
@@ -1797,10 +1853,10 @@ impl I18n {
         }
     }
 
-    pub fn backup_cdp_warning(&self, count: usize) -> String {
+    pub fn backup_no_link_warning(&self, count: usize) -> String {
         match self.lang {
-            Language::English => en::backup_cdp_warning(count),
-            Language::Chinese => zh::backup_cdp_warning(count),
+            Language::English => en::backup_no_link_warning(count),
+            Language::Chinese => zh::backup_no_link_warning(count),
         }
     }
 
@@ -3031,10 +3087,22 @@ impl I18n {
         }
     }
 
+    pub fn failure_shared_name(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::failure_shared_name(),
+            Language::Chinese => zh::failure_shared_name(),
+        }
+    }
+
     pub fn failure_unresolved_path(&self) -> &'static str {
         match self.lang {
             Language::English => en::failure_unresolved_path(),
             Language::Chinese => zh::failure_unresolved_path(),
         }
     }
+}
+
+// 引擎和 Worker 的错误说明跟着界面的语言
+pub fn set_error_language(lang: Language) {
+    steam_cloud_engine::language::use_english(lang == Language::English);
 }

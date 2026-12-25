@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use steam_cloud_engine::{
     diagnostics,
-    update::{InstallSource, UpdateManager, UpdateStatus},
+    update::{InstallSource, UpdateManager},
     vdf_parser::VdfParser,
 };
 
@@ -59,15 +59,12 @@ impl Support {
     /// The release newer than this copy; `null` when this is the latest.
     pub async fn newer_release() -> Result<Option<Release>, String> {
         off_ui(|| {
-            let mut updates = UpdateManager::new(VERSION);
-            updates.check_update()?;
-            Ok(match updates.status() {
-                UpdateStatus::Available(release) => Some(Release {
-                    version: release.tag_name.trim_start_matches('v').to_string(),
-                    url: release.html_url.clone(),
+            Ok(
+                UpdateManager::newer_release(VERSION)?.map(|release| Release {
+                    version: release.version().to_string(),
+                    url: release.html_url,
                 }),
-                _ => None,
-            })
+            )
         })
         .await
     }
