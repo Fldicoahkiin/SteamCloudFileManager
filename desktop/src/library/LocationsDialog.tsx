@@ -8,7 +8,7 @@ import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Button, ExperimentTag, Field, IconButton, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatSize } from "../ui/format";
+import { errorText, formatSize } from "../ui/format";
 
 /** Where Steam looks for a game's saves, and folders linked into its cloud folder. */
 export function LocationsDialog(props: { game: Game }) {
@@ -54,7 +54,7 @@ function Rules(props: { appId: number }) {
   return (
     <>
       {found.error() ? (
-        <Text class="select-text text-sm text-destructive">{String(found.error())}</Text>
+        <Text class="select-text text-sm text-destructive">{errorText(found.error())}</Text>
       ) : !found() ? (
         <Loading text={t("locations.loading")} />
       ) : (
@@ -118,7 +118,7 @@ function Links(props: { game: Game }) {
     try {
       await work();
     } catch (failure) {
-      error.set(String(failure));
+      error.set(errorText(failure));
     }
     await links.refetch();
   };

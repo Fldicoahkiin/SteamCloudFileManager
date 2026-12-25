@@ -45,3 +45,8 @@ export function baseName(path: string): string {
 export function folderOf(path: string): string {
   return path.slice(0, Math.max(0, lastSlash(path)));
 }
+
+/** What went wrong, in the words of the engine. */
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

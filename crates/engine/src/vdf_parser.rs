@@ -1,3 +1,4 @@
+use crate::language::say;
 use anyhow::{Result, anyhow};
 use byteorder::{LittleEndian, ReadBytesExt};
 use std::fs;
@@ -159,9 +160,10 @@ impl VdfParser {
             }
         }
 
-        Err(anyhow!(
-            "未找到 Steam 安装目录\n\n请确保：\n1. 已安装 Steam 客户端\n2. Steam 安装在标准位置\n3. 至少运行过一次 Steam\n\n如果 Steam 安装在非标准位置，请设置环境变量 STEAM_PATH"
-        ))
+        Err(anyhow!(say!(
+            "没有找到 Steam。请先安装 Steam 并登录一次；如果装在特别的位置，请选择它的文件夹",
+            "Steam was not found. Install it and sign in once, or choose its folder if it is in an unusual place"
+        )))
     }
 
     // 从 Windows 注册表读取 Steam 安装路径
@@ -244,7 +246,7 @@ impl VdfParser {
             .join("remotecache.vdf");
 
         if !vdf_path.exists() {
-            return Err(anyhow!(crate::language::say!(
+            return Err(anyhow!(say!(
                 "Steam 没有在这台电脑上同步过这个应用",
                 "Steam has not synced this app on this computer"
             )));
@@ -377,7 +379,7 @@ impl VdfParser {
         let ufs_idx = match string_table.iter().position(|s| s == "ufs") {
             Some(idx) => idx,
             None => {
-                config.raw_text = "未找到 ufs 配置 (字符串表中无 ufs)".to_string();
+                config.raw_text = no_ufs();
                 return Ok(config);
             }
         };
@@ -394,7 +396,7 @@ impl VdfParser {
         let ufs_start = match Self::find_pattern(data, &ufs_pattern) {
             Some(pos) => pos + 5,
             None => {
-                config.raw_text = format!("未找到 ufs 配置 (模式 {:02x?} 未匹配)", ufs_pattern);
+                config.raw_text = no_ufs();
                 return Ok(config);
             }
         };
@@ -857,6 +859,13 @@ impl VdfParser {
     fn find_pattern(data: &[u8], pattern: &[u8]) -> Option<usize> {
         data.windows(pattern.len()).position(|w| w == pattern)
     }
+}
+
+fn no_ufs() -> String {
+    say!(
+        "Steam 没有这个应用的云存档规则",
+        "Steam has no save rules for this app"
+    )
 }
 
 #[cfg(test)]

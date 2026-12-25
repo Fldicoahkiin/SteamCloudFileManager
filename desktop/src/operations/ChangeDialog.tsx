@@ -8,7 +8,7 @@ import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName } from "../ui/Icon";
 import { Button, Checkbox, ExperimentTag, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatExactTime, formatSize } from "../ui/format";
+import { errorText, formatExactTime, formatSize } from "../ui/format";
 import { FailedFiles, OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline } from "./OperationTimeline";
 import { cloudFolder, compare, planRestore, planSelection, planUpload, requestsOf, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
@@ -26,7 +26,7 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
         await Operations.change(props.request.kind, props.game.appId, gameTitle(props.game), files.map((file) => file.change)),
       );
     } catch (error) {
-      startError.set(String(error));
+      startError.set(errorText(error));
     }
   };
   const retry = async () => {

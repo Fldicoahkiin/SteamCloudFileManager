@@ -45,6 +45,7 @@ const snapshot: Snapshot = {
 
 interface Setup {
   steam?: Partial<SteamStatus>;
+  gamesError?: string;
   preferences?: Partial<Preferences>;
   files?: Partial<GameFiles>;
   places?: Place[];
@@ -77,7 +78,10 @@ async function openApp(setup: Setup = {}) {
     clock: {},
     modules: {
       "engine-bridge": {
-        "Library.games": async () => [game],
+        "Library.games": async () => {
+          if (setup.gamesError) throw new Error(setup.gamesError);
+          return [game];
+        },
         "Library.files": async () => ({
           appId: 480,
           live: true,
@@ -252,6 +256,16 @@ test("a listed link is made only after saying what becomes a link", async () => 
   expect(linked).toEqual([]);
   await app.press("Link");
   expect(linked).toEqual(["1"]);
+});
+
+test("without Steam the list says what to do instead of the engine's error", async () => {
+  const { app } = await openApp({
+    steam: { path: undefined, running: false, reachable: false, online: false },
+    gamesError: "no Steam folder",
+  });
+  expect(app.shows("Steam not found")).toBe(true);
+  expect(app.shows("Install Steam and sign in once. If it is in an unusual place, choose its folder.")).toBe(true);
+  expect(app.shows("no Steam folder")).toBe(false);
 });
 
 test("an open dialog has the keys to itself", async () => {

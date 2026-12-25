@@ -474,6 +474,22 @@ fn registry_vdf_path(_steam_path: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(home).join(".steam").join("registry.vdf"))
 }
 
+fn cannot_read(path: &Path, error: &std::io::Error) -> anyhow::Error {
+    let path = path.display();
+    anyhow!(say!(
+        "无法读取 {path}: {error}",
+        "Cannot read {path}: {error}"
+    ))
+}
+
+fn cannot_write(path: &Path, error: &std::io::Error) -> anyhow::Error {
+    let path = path.display();
+    anyhow!(say!(
+        "无法写入 {path}: {error}",
+        "Cannot write {path}: {error}"
+    ))
+}
+
 fn check_auto_login_writable(steam_path: &Path, account_name: &str) -> Result<()> {
     if !is_valid_account_name(account_name) {
         return Err(anyhow!(say!(
@@ -482,14 +498,12 @@ fn check_auto_login_writable(steam_path: &Path, account_name: &str) -> Result<()
         )));
     }
     let loginusers = steam_path.join("config").join("loginusers.vdf");
-    std::fs::read_to_string(&loginusers)
-        .map_err(|e| anyhow!("无法读取 {}: {}", loginusers.display(), e))?;
+    std::fs::read_to_string(&loginusers).map_err(|e| cannot_read(&loginusers, &e))?;
 
     #[cfg(not(target_os = "windows"))]
     {
         let path = registry_vdf_path(steam_path)?;
-        let content = std::fs::read_to_string(&path)
-            .map_err(|e| anyhow!("无法读取 {}: {}", path.display(), e))?;
+        let content = std::fs::read_to_string(&path).map_err(|e| cannot_read(&path, &e))?;
         if replace_vdf_value(&content, "AutoLoginUser", account_name).is_none() {
             let path = path.display();
             return Err(anyhow!(say!(
@@ -512,14 +526,13 @@ fn set_auto_login_user(steam_path: &Path, user_id: &str, account_name: &str) -> 
     set_registry_vdf_auto_login_user(&registry_vdf_path(steam_path)?, account_name)?;
 
     let loginusers = steam_path.join("config").join("loginusers.vdf");
-    let content = std::fs::read_to_string(&loginusers)
-        .map_err(|e| anyhow!("无法读取 {}: {}", loginusers.display(), e))?;
+    let content = std::fs::read_to_string(&loginusers).map_err(|e| cannot_read(&loginusers, &e))?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     std::fs::write(&loginusers, mark_login_user_current(&content, user_id, now))
-        .map_err(|e| anyhow!("无法写入 {}: {}", loginusers.display(), e))
+        .map_err(|e| cannot_write(&loginusers, &e))
 }
 
 // 把目标账号标记为当前账号：已有的 MostRecent 改为目标 1、其余 0，目标的 timestamp 改为 now。
@@ -579,15 +592,15 @@ fn mark_login_user_current(content: &str, user_id: &str, now: i64) -> String {
 
 #[cfg(not(target_os = "windows"))]
 fn set_registry_vdf_auto_login_user(path: &Path, account_name: &str) -> Result<()> {
-    let content =
-        std::fs::read_to_string(path).map_err(|e| anyhow!("无法读取 {}: {}", path.display(), e))?;
+    let content = std::fs::read_to_string(path).map_err(|e| cannot_read(path, &e))?;
     let updated = replace_vdf_value(&content, "AutoLoginUser", account_name).ok_or_else(|| {
-        anyhow!(
-            "{} 中没有 AutoLoginUser，请在 Steam 中手动切换账号",
-            path.display()
-        )
+        let path = path.display();
+        anyhow!(say!(
+            "{path} 中没有自动登录的账号，请在 Steam 中手动切换",
+            "{path} names no account to sign in automatically. Switch accounts in Steam instead"
+        ))
     })?;
-    std::fs::write(path, updated).map_err(|e| anyhow!("无法写入 {}: {}", path.display(), e))
+    std::fs::write(path, updated).map_err(|e| cannot_write(path, &e))
 }
 
 // 替换第一个匹配键的值，保留原缩进
@@ -628,10 +641,10 @@ fn set_windows_auto_login_user(account_name: &str) -> Result<()> {
             &mut hkey,
         );
         if result != 0 {
-            return Err(anyhow!(
-                "无法打开注册表 HKCU\\Software\\Valve\\Steam (错误码 {})",
-                result
-            ));
+            return Err(anyhow!(say!(
+                "打不开注册表里的 Steam 设置 (错误码 {result})",
+                "Cannot open Steam's settings in the registry (error {result})"
+            )));
         }
 
         let r1 = RegSetValueExA(
@@ -653,7 +666,10 @@ fn set_windows_auto_login_user(account_name: &str) -> Result<()> {
         RegCloseKey(hkey);
 
         if r1 != 0 || r2 != 0 {
-            return Err(anyhow!("写入注册表失败 (错误码 {} / {})", r1, r2));
+            return Err(anyhow!(say!(
+                "写不进注册表里的 Steam 设置 (错误码 {r1} / {r2})",
+                "Cannot change Steam's settings in the registry (errors {r1} / {r2})"
+            )));
         }
     }
     Ok(())

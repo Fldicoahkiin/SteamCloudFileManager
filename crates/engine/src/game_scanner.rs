@@ -1,3 +1,4 @@
+use crate::language::say;
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -159,7 +160,10 @@ pub fn get_game_config(steam_path: &Path, user_id: &str, app_id: u32) -> Result<
         .join("localconfig.vdf");
 
     if !localconfig_path.exists() {
-        return Err(anyhow!("localconfig.vdf 不存在"));
+        return Err(anyhow!(say!(
+            "找不到 Steam 的 localconfig.vdf",
+            "Steam's localconfig.vdf was not found"
+        )));
     }
 
     let content = fs::read_to_string(&localconfig_path)?;

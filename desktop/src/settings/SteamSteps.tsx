@@ -5,6 +5,7 @@ import { Dialogs, Settings, Steam } from "engine-bridge";
 import { loadGames, refreshSteam, running, steam } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button } from "../ui/controls";
+import { errorText } from "../ui/format";
 
 /** What stands between the app and live cloud data, checked while it shows, with the way past each. */
 export function SteamSteps() {
@@ -17,7 +18,7 @@ export function SteamSteps() {
       await Steam.restartInDebugMode();
       await refreshSteam();
     } catch (failure) {
-      error.set(String(failure));
+      error.set(errorText(failure));
     }
     busy.set(false);
   };

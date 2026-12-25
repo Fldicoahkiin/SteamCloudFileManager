@@ -1,5 +1,6 @@
 //! 读取 Steam 的应用信息缓存（appcache）：旧版的单个 `appinfo.vdf`，新版的 `appinfo/appinfo_XX.vdf` 分片。
 
+use crate::language::say;
 use anyhow::{Context, Result, anyhow, bail};
 use std::collections::HashMap;
 use std::fs;
@@ -59,7 +60,7 @@ pub fn shard_files(steam_path: &Path) -> Result<Vec<PathBuf>> {
                 .map(|entry| entry.map(|entry| entry.path()))
                 .collect::<std::io::Result<Vec<PathBuf>>>()
         })
-        .with_context(|| format!("无法读取 {:?}", dir))?;
+        .with_context(|| say!("无法读取 {dir:?}", "Cannot read {dir:?}"))?;
     files.retain(|path| path.extension().is_some_and(|ext| ext == "vdf"));
     files.sort();
     Ok(files)
@@ -92,7 +93,12 @@ pub fn find_app(steam_path: &Path, app_id: u32) -> Result<(Vec<u8>, Vec<String>)
             Err(e) => failure = Some(e),
         }
     }
-    Err(failure.unwrap_or_else(|| anyhow!("未找到 app_id {} 的配置", app_id)))
+    Err(failure.unwrap_or_else(|| {
+        anyhow!(say!(
+            "Steam 的数据里没有 App {app_id}",
+            "Steam's data does not have App {app_id}"
+        ))
+    }))
 }
 
 fn cache_files(steam_path: &Path) -> Result<Vec<PathBuf>> {
@@ -102,14 +108,17 @@ fn cache_files(steam_path: &Path) -> Result<Vec<PathBuf>> {
     }
     let single = steam_path.join("appcache").join("appinfo.vdf");
     if !single.exists() {
-        bail!("appinfo.vdf 不存在");
+        bail!(say!(
+            "找不到 Steam 的 appinfo.vdf",
+            "Steam's appinfo.vdf was not found"
+        ));
     }
     Ok(vec![single])
 }
 
 fn read_file(path: &Path) -> Result<AppInfoFile> {
-    let data = fs::read(path).with_context(|| format!("无法读取 {:?}", path))?;
-    parse(&data).with_context(|| format!("无法解析 {:?}", path))
+    let data = fs::read(path).with_context(|| say!("无法读取 {path:?}", "Cannot read {path:?}"))?;
+    parse(&data).with_context(|| say!("无法解析 {path:?}", "Cannot understand {path:?}"))
 }
 
 fn parse(data: &[u8]) -> Result<AppInfoFile> {
@@ -117,7 +126,10 @@ fn parse(data: &[u8]) -> Result<AppInfoFile> {
         MAGIC_V29 => parse_v29(data),
         MAGIC_V30 => parse_v30(data),
         MAGIC_V27 | MAGIC_V28 => Err(LegacyFormat.into()),
-        magic => bail!("不支持的 appinfo.vdf 版本: 0x{:X}", magic),
+        magic => bail!(say!(
+            "不认识这个版本的 appinfo.vdf: 0x{magic:X}",
+            "Unknown version of appinfo.vdf: 0x{magic:X}"
+        )),
     }
 }
 
@@ -219,11 +231,12 @@ fn slice(data: &[u8], start: usize, len: usize) -> Result<&[u8]> {
     start
         .checked_add(len)
         .and_then(|end| data.get(start..end))
-        .ok_or_else(|| anyhow!("数据不完整"))
+        .ok_or_else(|| anyhow!(say!("数据不完整", "The data is incomplete")))
 }
 
 fn slice_from(data: &[u8], start: usize) -> Result<&[u8]> {
-    data.get(start..).ok_or_else(|| anyhow!("数据不完整"))
+    data.get(start..)
+        .ok_or_else(|| anyhow!(say!("数据不完整", "The data is incomplete")))
 }
 
 fn u32_at(data: &[u8], pos: usize) -> Result<u32> {

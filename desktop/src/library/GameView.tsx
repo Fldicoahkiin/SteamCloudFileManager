@@ -10,7 +10,7 @@ import { backUp, dialog, gameTitle, operations, pickAndUpload, preferences, revi
 import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading, SearchField, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatSize } from "../ui/format";
+import { errorText, formatSize } from "../ui/format";
 import { FileTable } from "./FileTable";
 import { Inspector } from "./Inspector";
 
@@ -156,7 +156,7 @@ function Files(props: { game: Game }) {
         <IconButton icon="refresh-cw" label={t("files.refresh")} spin={loaded.loading()} onPress={() => void loaded.refetch()} />
       </View>
       {loaded.error() ? (
-        <Empty icon="circle-alert" title={t("files.failed")} text={String(loaded.error())}>
+        <Empty icon="circle-alert" title={t("files.failed")} text={errorText(loaded.error())}>
           <Button label={t("action.retry")} onPress={() => void loaded.refetch()} />
         </Empty>
       ) : !current() ? (

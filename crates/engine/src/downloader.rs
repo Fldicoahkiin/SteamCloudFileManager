@@ -321,7 +321,10 @@ pub fn download_file_full(
     if let Some(e) = network_error {
         return Err(e.context(say!("从 Steam 下载失败", "The download from Steam failed")));
     }
-    Err(anyhow!("文件既不在云端也无法从本地找到"))
+    Err(anyhow!(say!(
+        "云端和本地都找不到这个文件",
+        "The file is neither in the cloud nor on this computer"
+    )))
 }
 
 // 仅 CDP 下载（用于备份）

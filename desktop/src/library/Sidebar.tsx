@@ -34,7 +34,11 @@ export function Sidebar() {
       <View class="px-3 pb-2">
         <SearchField value={query()} onChange={(value) => query.set(value)} placeholder={t("search.placeholder")} />
       </View>
-      {gamesError() ? (
+      {steam() && steam()!.path == null ? (
+        <Empty icon="circle-alert" title={t("steam.notFound")} text={t("setup.foundHelp")}>
+          <ActionButton label={t("setup.title")} onPress={() => dialog.set({ kind: "setup" })} />
+        </Empty>
+      ) : gamesError() ? (
         <Empty icon="circle-alert" title={t("games.failed")} text={gamesError()!}>
           <ActionButton label={t("setup.title")} onPress={() => dialog.set({ kind: "setup" })} />
         </Empty>

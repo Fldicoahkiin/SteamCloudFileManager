@@ -7,6 +7,7 @@ import { Backups, Dialogs, Settings, Support, type LudusaviReport, type SteamFol
 import { checkForRelease, copyBackups, dialog, loadGames, preferences, refreshSteam, release, savePreferences, saveReport, steam, type SettingsSection } from "../state";
 import { Button, IconButton, Segments, Switch } from "../ui/controls";
 import { Accounts } from "./Accounts";
+import { errorText } from "../ui/format";
 
 const REPOSITORY = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
 
@@ -120,7 +121,7 @@ function BackupSettings() {
       await Settings.setBackupFolder(path);
       await folders.refetch();
     } catch (failure) {
-      error.set(t("settings.backupFolderFailed", { error: String(failure) }));
+      error.set(t("settings.backupFolderFailed", { error: errorText(failure) }));
     }
   };
   return (
@@ -169,7 +170,7 @@ function Remote() {
       await savePreferences({ remote: value().trim() || null });
     } catch (failure) {
       preferences.set({ ...preferences(), remote: before });
-      error.set(String(failure));
+      error.set(errorText(failure));
     }
   };
   const copy = async (fetch: boolean) => {
@@ -210,7 +211,7 @@ function Ludusavi() {
     try {
       report.set(await work(folder));
     } catch (failure) {
-      error.set(String(failure));
+      error.set(errorText(failure));
     }
     busy.set(false);
   };
@@ -272,7 +273,7 @@ function About() {
       await checkForRelease();
       checked.set(true);
     } catch (error) {
-      failure.set(String(error));
+      failure.set(errorText(error));
     }
     checking.set(false);
   };

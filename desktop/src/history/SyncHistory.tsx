@@ -6,7 +6,7 @@ import { Disclosure, DisclosureRow } from "../ui/Disclosure";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Button, Empty, Loading, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatClock, formatDuration, formatTime } from "../ui/format";
+import { errorText, formatClock, formatDuration, formatTime } from "../ui/format";
 
 const actions: SyncAction[] = ["uploaded", "downloaded", "deletedInCloud", "deletedLocally", "forgotten"];
 
@@ -55,7 +55,7 @@ export function SyncHistory(props: { appId: number }) {
       </View>
       {last() ? <Health session={last()!} /> : null}
       {sessions.error() ? (
-        <Empty icon="circle-alert" title={t("sync.unreadable")} text={String(sessions.error())} />
+        <Empty icon="circle-alert" title={t("sync.unreadable")} text={errorText(sessions.error())} />
       ) : !sessions() ? (
         <Loading text={t("sync.loading")} />
       ) : visible().length === 0 ? (

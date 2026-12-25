@@ -8,7 +8,7 @@ import { DisclosureRow } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatExactTime, formatSize } from "../ui/format";
+import { errorText, formatExactTime, formatSize } from "../ui/format";
 
 export function SnapshotList(props: { game: Game }) {
   const source = computed(() => {
@@ -19,7 +19,7 @@ export function SnapshotList(props: { game: Game }) {
   return (
     <View class="mt-3 flex-1 border-t border-border">
       {snapshots.error() ? (
-        <Empty icon="circle-alert" title={t("backups.failed")} text={String(snapshots.error())} />
+        <Empty icon="circle-alert" title={t("backups.failed")} text={errorText(snapshots.error())} />
       ) : !snapshots() ? (
         <Loading text={t("backups.loading")} />
       ) : snapshots()!.length === 0 ? (

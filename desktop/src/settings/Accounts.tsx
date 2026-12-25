@@ -4,6 +4,7 @@ import { Steam, type SteamAccount } from "engine-bridge";
 import { refreshSteam, running, steam } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button } from "../ui/controls";
+import { errorText } from "../ui/format";
 
 /** The accounts of this computer's Steam, when there is one to switch to. */
 export function Accounts() {
@@ -19,7 +20,7 @@ export function Accounts() {
       await Steam.switchAccount(account.userId);
       chosen.set(null);
     } catch (failure) {
-      error.set(String(failure));
+      error.set(errorText(failure));
     }
     await refreshSteam();
     busy.set(false);

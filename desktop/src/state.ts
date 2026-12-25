@@ -19,6 +19,7 @@ import {
 } from "engine-bridge";
 import { outcomeText } from "./operations/OperationResult";
 import type { SelectionKind } from "./operations/plan";
+import { errorText } from "./ui/format";
 
 /** A change the user asked for, before they saw what it does. */
 export type ChangeRequest =
@@ -75,7 +76,7 @@ export async function loadGames() {
     // A later request, perhaps for another account, has the answer that counts.
     if (asked === gamesAsked) games.set(found);
   } catch (error) {
-    if (asked === gamesAsked) gamesError.set(String(error));
+    if (asked === gamesAsked) gamesError.set(errorText(error));
   }
   if (asked === gamesAsked) gamesLoading.set(false);
 }
@@ -129,15 +130,15 @@ export async function saveReport() {
 
 export async function savePreferences(change: Partial<Preferences>) {
   const next = { ...preferences(), ...change };
-  applyPreferences(next);
+  await applyPreferences(next);
   await Settings.write(next);
 }
 
-function applyPreferences(next: Preferences) {
+function applyPreferences(next: Preferences): Promise<void> {
   preferences.set(next);
   setColorScheme(next.theme === "light" || next.theme === "dark" ? next.theme : "system");
   setLocale(next.language === "auto" ? null : next.language);
-  void Settings.useEnglish(!locale().startsWith("zh"));
+  return Settings.useEnglish(!locale().startsWith("zh"));
 }
 
 export async function refreshSteam() {
@@ -226,14 +227,14 @@ let started = false;
 export function start() {
   if (started) return;
   started = true;
-  void loadGames();
-  Settings.read().then(
-    (saved) => {
-      applyPreferences(saved);
+  // The language comes first: the engine words its errors in it.
+  void Settings.read()
+    .then(async (saved) => {
       if (!saved.welcomed) dialog.set({ kind: "welcome" });
-    },
-    (error) => console.warn("Settings:", error),
-  );
+      await applyPreferences(saved);
+    })
+    .catch((error) => console.warn("Settings:", error))
+    .then(loadGames);
   void followSteam();
   void followOperations();
   void followReleases();
