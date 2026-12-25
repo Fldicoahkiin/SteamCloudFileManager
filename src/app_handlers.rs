@@ -140,6 +140,7 @@ impl AppHandlers {
         }
 
         file_list.is_refreshing = true;
+        async_handlers.local_scan_rx = None;
         file_list.load_error = None;
         file_list.files.clear();
         file_list.hash_checked_app_id = None;

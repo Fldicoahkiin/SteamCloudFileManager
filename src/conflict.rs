@@ -394,6 +394,7 @@ fn get_local_file_info(path: &PathBuf) -> Option<LocalFileInfo> {
 // Hash 检测任务
 #[derive(Debug, Clone)]
 pub struct HashCheckTask {
+    pub cloud_size: u64,
     pub filename: String,
     pub local_path: Option<PathBuf>,
     pub download_url: Option<String>,
@@ -467,6 +468,7 @@ impl AsyncHashChecker {
                     && c.local_path.is_some()
             })
             .map(|c| HashCheckTask {
+                cloud_size: c.cloud.as_ref().map_or(0, |cloud| cloud.size),
                 filename: c.filename.clone(),
                 local_path: c.local_path.clone(),
                 download_url: c.cloud.as_ref().and_then(|c| c.download_url.clone()),
@@ -585,7 +587,7 @@ fn check_file_hash(task: &HashCheckTask) -> HashCheckResult {
 
     // 下载云端文件并计算 hash
     if let Some(ref url) = task.download_url {
-        match download_and_hash(url) {
+        match download_and_hash(url, task.cloud_size) {
             Ok(hash) => result.cloud_hash = Some(hash),
             Err(e) => {
                 result.error = Some(format!("Cloud file hash error: {}", e));
@@ -606,8 +608,9 @@ fn calculate_file_hash(path: &PathBuf) -> Result<String, String> {
 }
 
 // 下载文件并计算 hash
-fn download_and_hash(url: &str) -> Result<String, String> {
-    let data = crate::downloader::fetch(url).map_err(|e| format!("Download failed: {}", e))?;
+fn download_and_hash(url: &str, size: u64) -> Result<String, String> {
+    let data =
+        crate::downloader::fetch(url, size).map_err(|e| format!("Download failed: {}", e))?;
     let mut hasher = Sha1::new();
     hasher.update(&data);
     let hash = hasher.finalize();
