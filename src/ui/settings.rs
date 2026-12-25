@@ -753,7 +753,7 @@ fn draw_about_content(
             .add_enabled(!checking, egui::Button::new(button_text))
             .clicked()
         {
-            let _ = update_manager.check_update(i18n);
+            update_manager.check_update();
         }
 
         // 更新状态显示

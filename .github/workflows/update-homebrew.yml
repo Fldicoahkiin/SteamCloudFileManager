@@ -53,10 +53,10 @@ jobs:
                   BASE_URL="https://github.com/${{ github.repository }}/releases/download"
                   VERSION="${{ env.VERSION }}"
 
-                  # 下载 tar.gz (Formula用)
-                  echo "Downloading tar.gz for Formula..."
-                  curl -sL "${BASE_URL}/v${VERSION}/SteamCloudFileManager-${VERSION}-macos-x86_64.tar.gz" -o macos-x86_64.tar.gz
-                  curl -sL "${BASE_URL}/v${VERSION}/SteamCloudFileManager-${VERSION}-macos-aarch64.tar.gz" -o macos-aarch64.tar.gz
+                  # 下载 tgz (Formula用)
+                  echo "Downloading tgz for Formula..."
+                  curl -sL "${BASE_URL}/v${VERSION}/SteamCloudFileManager-${VERSION}-macos-x86_64.tgz" -o macos-x86_64.tgz
+                  curl -sL "${BASE_URL}/v${VERSION}/SteamCloudFileManager-${VERSION}-macos-aarch64.tgz" -o macos-aarch64.tgz
 
                   # 下载 dmg (Cask用)
                   echo "Downloading dmg for Cask..."
@@ -65,9 +65,9 @@ jobs:
 
             - name: 计算 SHA256
               run: |
-                  # Formula (tar.gz) Hashes
-                  SHA256_X64=$(sha256sum macos-x86_64.tar.gz | cut -d' ' -f1)
-                  SHA256_ARM64=$(sha256sum macos-aarch64.tar.gz | cut -d' ' -f1)
+                  # Formula (tgz) Hashes
+                  SHA256_X64=$(sha256sum macos-x86_64.tgz | cut -d' ' -f1)
+                  SHA256_ARM64=$(sha256sum macos-aarch64.tgz | cut -d' ' -f1)
                   echo "SHA256_X64=$SHA256_X64" >> $GITHUB_ENV
                   echo "SHA256_ARM64=$SHA256_ARM64" >> $GITHUB_ENV
 
@@ -77,7 +77,7 @@ jobs:
                   echo "SHA256_X64_DMG=$SHA256_X64_DMG" >> $GITHUB_ENV
                   echo "SHA256_ARM64_DMG=$SHA256_ARM64_DMG" >> $GITHUB_ENV
 
-                  echo "Formula SHA256 (tar.gz):"
+                  echo "Formula SHA256 (tgz):"
                   echo "  x64: $SHA256_X64"
                   echo "  arm: $SHA256_ARM64"
                   echo "Cask SHA256 (dmg):"

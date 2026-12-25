@@ -548,7 +548,7 @@ impl SteamCloudApp {
             .poll_hash_results(&mut self.file_list, &mut self.dialogs);
 
         // 更新下载进度
-        self.update_manager.poll_progress();
+        self.update_manager.poll_progress(&self.misc.i18n);
 
         // 更新下载结果
         if let Some(result) = self
