@@ -109,7 +109,14 @@ impl BatchDownloader {
             .first()
             .map(|t| {
                 if total_files > 1 {
-                    return t.base_dir.clone();
+                    // 同名文件按 Root 分了文件夹时，所选目录是它们的上一级
+                    let split = self.tasks.iter().any(|other| other.base_dir != t.base_dir);
+                    return t
+                        .base_dir
+                        .parent()
+                        .filter(|_| split)
+                        .unwrap_or(&t.base_dir)
+                        .to_path_buf();
                 }
                 path_within(&t.base_dir, &t.file.name)
                     .ok()
@@ -185,11 +192,12 @@ pub fn path_within(base_dir: &Path, cloud_name: &str) -> Result<PathBuf> {
     Ok(base_dir.join(cloud_name))
 }
 
-// 连不上 15 秒放弃；传输按文件大小没法预估，给足 5 分钟
-pub fn fetch(url: &str) -> Result<Vec<u8>> {
+// 连不上 15 秒放弃；传输时间按最慢每秒 50 KB 算
+pub fn fetch(url: &str, size: u64) -> Result<Vec<u8>> {
+    let transfer = std::time::Duration::from_secs(60 + size / (50 * 1024));
     let agent = ureq::Agent::config_builder()
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
-        .timeout_global(Some(std::time::Duration::from_secs(300)))
+        .timeout_global(Some(transfer))
         .build()
         .new_agent();
     let mut response = agent.get(url).call()?;
@@ -223,7 +231,7 @@ pub fn download_file_full(
     if let Some(url) = url {
         tracing::debug!("CDP 下载: {} -> {}", file.name, target_path.display());
 
-        match fetch(url) {
+        match fetch(url, file.size) {
             Ok(data) => {
                 std::fs::write(target_path, &data)?;
                 return Ok(());
@@ -236,7 +244,9 @@ pub fn download_file_full(
     }
 
     // Steam API 下载
+    // 接口按文件名读 root 0，其他 Root 的同名文件会读错
     if file.is_persisted
+        && file.root == 0
         && let Some(manager) = steam_manager
     {
         tracing::debug!("使用 Steam API 下载: {}", file.name);

@@ -103,6 +103,10 @@ impl SteamCloudApp {
 
     // Steam 正在运行时，重启会关掉它和正在运行的游戏，先确认
     fn request_restart_steam(&mut self, ctx: &egui::Context) {
+        // 写到一半时关掉 Steam，它可能会删掉本地的那份
+        if self.transfer_running() {
+            return;
+        }
         if crate::steam_process::is_steam_running() {
             self.dialogs.confirm_restart_steam = true;
         } else {
@@ -123,6 +127,9 @@ impl SteamCloudApp {
     }
 
     fn switch_steam_account(&mut self, ctx: &egui::Context, user_id: String) {
+        if self.transfer_running() {
+            return;
+        }
         let steam_path = match VdfParser::new() {
             Ok(parser) => parser.get_steam_path().clone(),
             Err(e) => {
@@ -195,7 +202,11 @@ impl SteamCloudApp {
             &mut self.async_handlers,
         ) {
             self.show_error(&e.to_string());
+            return;
         }
+        // 读完之前显示「加载中」，也不能对着空列表操作
+        self.connection.remote_ready = false;
+        self.connection.since_connected = Some(std::time::Instant::now());
     }
 
     fn open_cloud_url(&mut self) {

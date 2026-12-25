@@ -263,7 +263,7 @@ impl FileService {
                 return;
             };
             for now in current {
-                let listed = files.iter().any(|file| file.name == now.name);
+                let listed = files.iter().any(|file| same_name(&file.name, &now.name));
                 let exists = resolve_cloud_file_path(
                     0,
                     &now.name,
@@ -420,10 +420,32 @@ impl Default for FileService {
     }
 }
 
+// Steam 接口会把文件名转成小写，所以比较时不分大小写
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+// 接口只认文件名，指的是 root 0 的文件。其他 Root 的文件和它同名时，不能拿去调接口
+fn shares_name_with_root_0(name: &str, files: &[CloudFile]) -> bool {
+    files
+        .iter()
+        .any(|file| file.root == 0 && same_name(&file.name, name))
+}
+
+fn ambiguous_name(name: &str) -> FailedFile {
+    FailedFile::new(
+        name,
+        say!(
+            "和默认目录里的一个文件同名，Steam 接口分不清，所以没有动",
+            "It has the same name as a file in the default folder, which Steam cannot tell apart, so it was left alone"
+        ),
+    )
+}
+
 // 按接口的结果更新文件在不在云端和大小。只改 root 0：其他 Root 的文件名在接口里写法不同
 fn mark_files_in_cloud(files: &mut [CloudFile], current: &[crate::steam_worker::WorkerCloudFile]) {
     for file in files.iter_mut().filter(|file| file.root == 0) {
-        if let Some(now) = current.iter().find(|now| now.name == file.name) {
+        if let Some(now) = current.iter().find(|now| same_name(&now.name, &file.name)) {
             file.is_persisted = now.is_persisted;
             file.size = now.size;
         }
@@ -612,9 +634,9 @@ impl FileOperations {
         // 不同 Root 下有同名文件时，全部按 Root 分文件夹放，不互相覆盖。
         // macOS 和 Windows 上只有大小写不同的名字也是同一个文件
         let same_name = selected.iter().any(|file| {
-            selected.iter().any(|other| {
-                other.root != file.root && other.name.to_lowercase() == file.name.to_lowercase()
-            })
+            selected
+                .iter()
+                .any(|other| other.root != file.root && same_name(&other.name, &file.name))
         });
         selected
             .iter()
@@ -708,6 +730,7 @@ impl FileOperations {
         }
 
         // 分类文件
+        let mut all_failed = Vec::new();
         let mut api_cloud_files = Vec::new(); // root=0, 云端已同步
         let mut ufs_cloud_files = Vec::new(); // root!=0, 云端已同步
         let mut skipped_local_only = 0;
@@ -718,6 +741,8 @@ impl FileOperations {
                     // 本地独有文件，跳过（云端本来就没有）
                     tracing::debug!("跳过本地独有文件 (云端不存在): {}", file.name);
                     skipped_local_only += 1;
+                } else if file.root != 0 && shares_name_with_root_0(&file.name, files) {
+                    all_failed.push(ambiguous_name(&file.name));
                 } else if file.root != 0 {
                     // 自动云同步文件，尝试 API 操作
                     ufs_cloud_files.push(file.name.clone());
@@ -727,7 +752,8 @@ impl FileOperations {
             }
         }
 
-        let has_any_cloud = !api_cloud_files.is_empty() || !ufs_cloud_files.is_empty();
+        let has_any_cloud =
+            !api_cloud_files.is_empty() || !ufs_cloud_files.is_empty() || !all_failed.is_empty();
         if !has_any_cloud {
             if skipped_local_only > 0 {
                 return FileOperationResult::Error(
@@ -738,7 +764,6 @@ impl FileOperations {
         }
 
         let mut total_forgotten = 0;
-        let mut all_failed = Vec::new();
         let mut ufs_api_failed = 0;
 
         // root=0 文件：使用 API 移出云端
@@ -908,6 +933,14 @@ impl FileOperations {
                 }
             }
         }
+
+        ufs_no_local.retain(|name| {
+            let ambiguous = shares_name_with_root_0(name, files);
+            if ambiguous {
+                all_failed.push(ambiguous_name(name));
+            }
+            !ambiguous
+        });
 
         // 无本地副本的 UFS 文件：尝试 API 删除（FileDelete + FileForget）
         let mut ufs_api_success = 0;
@@ -1592,8 +1625,8 @@ pub fn parse_size(s: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        FailedFile, FileOperations, TaskStatus, UploadExecutor, UploadQueue, UploadTask,
-        failed_in_both, mark_files_in_cloud,
+        FailedFile, FileOperationResult, FileOperations, TaskStatus, UploadExecutor, UploadQueue,
+        UploadTask, failed_in_both, mark_files_in_cloud,
     };
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
@@ -1623,6 +1656,33 @@ mod tests {
         assert_eq!(result.success_count, 0);
         assert_eq!(result.failed_count, 0);
         assert_eq!(result.cancelled_count, 2);
+    }
+
+    #[test]
+    fn a_file_named_like_one_in_the_default_folder_is_not_removed_by_name() {
+        let manager = Arc::new(Mutex::new(crate::steam_worker::SteamWorkerManager::new()));
+        let in_root = |root| crate::steam_api::CloudFile {
+            name: "save.dat".to_string(),
+            size: 1,
+            timestamp: None,
+            is_persisted: true,
+            exists: false,
+            root,
+            root_description: String::new(),
+        };
+        let files = [in_root(0), in_root(12)];
+        let i18n = crate::i18n::I18n::new(crate::i18n::Language::Chinese);
+        let operations = FileOperations::new(manager);
+
+        for result in [
+            operations.forget_by_indices(&files, &[1], &i18n),
+            operations.delete_by_indices(u32::MAX, &files, &[1], &[], &i18n),
+        ] {
+            let FileOperationResult::Error(message) = result else {
+                panic!("the file must be left alone");
+            };
+            assert!(message.contains("同名"), "{message}");
+        }
     }
 
     #[test]
