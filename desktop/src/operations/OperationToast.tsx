@@ -3,6 +3,7 @@ import { Progress } from "nsh/base";
 import { t } from "nsh/i18n";
 import { followedOperation, operations, page } from "../state";
 import { Icon } from "../ui/Icon";
+import { trashName } from "../ui/platform";
 import { Button, IconButton } from "../ui/controls";
 import { outcomeText } from "./OperationResult";
 import { operationIcons } from "./OperationTimeline";
@@ -50,7 +51,7 @@ export function OperationToast() {
           {progress() ? (
             <Progress
               value={(progress()!.done / progress()!.total) * 100}
-              accessibilityLabel={t(`step.${progress()!.kind}`)}
+              accessibilityLabel={t(`step.${progress()!.kind}`, { bin: trashName() })}
               trackClass="h-1 overflow-hidden rounded-full bg-muted"
               indicatorClass="h-1 rounded-full bg-primary transition-all"
             />

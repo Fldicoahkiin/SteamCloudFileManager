@@ -550,11 +550,11 @@ change.cloudDelete.local:
     en: "Not touched now. At its next sync Steam may delete the same files on this and your other computers."
     zh: "现在不改动。下次同步时，Steam 可能会把这台和其他电脑上的同名文件也删掉。"
 change.cloudDelete.trash:
-    en: "Moves the files on this computer to the recycle bin."
-    zh: "把这台电脑上的同名文件移到回收站。"
+    en: "Moves the files on this computer to the %{bin}."
+    zh: "把这台电脑上的同名文件移到%{bin}。"
 change.cloudDelete.alsoTrash:
-    en: "Also move the files on this computer to the recycle bin"
-    zh: "同时把这台电脑上的文件移到回收站"
+    en: "Also move the files on this computer to the %{bin}"
+    zh: "同时把这台电脑上的文件移到%{bin}"
 change.cloudDelete.confirm:
     en: "Back Up and Delete"
     zh: "备份并删除"
@@ -694,8 +694,8 @@ step.writeLocal:
     en: "Write to this computer"
     zh: "写到这台电脑"
 step.trashLocal:
-    en: "Move local files to the recycle bin"
-    zh: "把本地文件移到回收站"
+    en: "Move local files to the %{bin}"
+    zh: "把本地文件移到%{bin}"
 backupReason.beforeRestore:
     en: "Before restoring"
     zh: "恢复前自动备份"
@@ -724,11 +724,11 @@ backups.same:
     en: "same as the backup before"
     zh: "和上一次一样"
 backups.trash:
-    en: "Move to Recycle Bin"
-    zh: "移到回收站"
+    en: "Move to %{bin}"
+    zh: "移到%{bin}"
 backups.trashTitle:
-    en: "Move this backup to the recycle bin?"
-    zh: "把这个备份移到回收站？"
+    en: "Move this backup to the %{bin}?"
+    zh: "把这个备份移到%{bin}？"
 backups.trashText:
     en: "Other backups keep their own files."
     zh: "其他备份不受影响。"
@@ -1392,12 +1392,6 @@ app.name:
 home.title:
     en: "Overview"
     zh: "总览"
-home.summary:
-    en: "%{games} games with cloud saves, %{files} files"
-    zh: "%{games} 个游戏有云存档，共 %{files} 个文件"
-home.state:
-    en: "Your saves"
-    zh: "存档状态"
 home.unsaved:
     en: "%{count} games have no backup yet"
     zh: "%{count} 个游戏还没有备份过"
@@ -1410,18 +1404,9 @@ home.allSaved:
 home.backupText:
     en: "Backups are kept on this computer. Making one changes nothing in the cloud."
     zh: "备份存在这台电脑上，不会改动云端。"
-home.offlineText:
-    en: "Shown is what Steam recorded at its last sync."
-    zh: "现在显示的是 Steam 上次同步时的记录。"
 home.problem:
     en: "%{name}: %{what}"
     zh: "%{name}：%{what}"
-home.moreProblems:
-    en: "%{count} more games with sync problems"
-    zh: "还有 %{count} 个游戏同步有问题"
-home.noProblem:
-    en: "No failed or conflicting sync in Steam's recent log"
-    zh: "Steam 最近的日志里没有同步失败或冲突"
 home.tasks:
     en: "What do you want to do?"
     zh: "想做什么"
@@ -1642,8 +1627,8 @@ manual.title:
     en: "Start debug mode by hand"
     zh: "手动进入调试模式"
 manual.quit:
-    en: "1. Quit Steam completely from its menu or the tray."
-    zh: "1. 从菜单或托盘里完全退出 Steam。"
+  en: "1. Quit Steam completely from its icon in the tray."
+  zh: "1. 从系统托盘的 Steam 图标完全退出。"
 manual.run:
     en: "2. Run this in a terminal:"
     zh: "2. 在终端里运行："
@@ -1707,6 +1692,207 @@ connection.usualProxy:
 outage.proxyShort:
     en: "Closed on the way through the proxy %{proxy}"
     zh: "经过代理 %{proxy} 的连接被断开"
-task.noSync:
-    en: "No sync in the log"
-    zh: "日志里没有同步"
+home.steam:
+  en: "Steam"
+  zh: "Steam 状态"
+home.connection:
+  en: "Connection…"
+  zh: "连接详情"
+home.signedInAt:
+  en: "signed in at %{time}"
+  zh: "%{time} 登录"
+home.lostToday:
+  en: "lost the servers %{count} times today"
+  zh: "今天断线 %{count} 次"
+home.lostToday.one:
+  en: "lost the servers once today"
+  zh: "今天断线 1 次"
+home.sync:
+  en: "Cloud sync"
+  zh: "云同步"
+home.cloudOff:
+  en: "Steam Cloud is off for this account"
+  zh: "这个账号的 Steam 云同步关着"
+home.cloudOffText:
+  en: "No game uploads its saves. Turn it on in Steam under Settings, Cloud."
+  zh: "所有游戏都不会上传存档。请在 Steam 的“设置 → 云”里打开。"
+home.syncing:
+  en: "Syncing %{name}"
+  zh: "正在同步 %{name}"
+home.urgent:
+  en: "%{count} games need a look"
+  zh: "%{count} 个游戏的同步要处理"
+home.urgent.one:
+  en: "1 game needs a look"
+  zh: "1 个游戏的同步要处理"
+home.calm:
+  en: "Nothing to do"
+  zh: "没有要处理的同步"
+home.lastSync:
+  en: "Last: %{name}, %{time}, %{what}"
+  zh: "最近一次：%{name}，%{time}，%{what}"
+home.compare:
+  en: "Compare"
+  zh: "对比两边"
+home.showOnly:
+  en: "Lists only these games"
+  zh: "只列出这些游戏"
+games.only:
+  en: "Only: %{state}"
+  zh: "只看：%{state}"
+games.showAll:
+  en: "Show all games"
+  zh: "显示全部游戏"
+stageShort.installed:
+  en: "Installed"
+  zh: "安装"
+stageShort.running:
+  en: "Running"
+  zh: "运行"
+stageShort.debugPort:
+  en: "CDP port"
+  zh: "CDP 调试端口"
+stageShort.interface:
+  en: "Interface"
+  zh: "客户端界面"
+stageShort.servers:
+  en: "Servers"
+  zh: "服务器"
+stageShort.ready:
+  en: "OK"
+  zh: "正常"
+stageShort.blocked:
+  en: "blocked"
+  zh: "有问题"
+stageShort.pending:
+  en: "waiting"
+  zh: "等前一步"
+syncState.synchronized:
+  en: "Synced"
+  zh: "已同步"
+syncState.inProgress:
+  en: "Syncing"
+  zh: "正在同步"
+syncState.changesInCloud:
+  en: "Newer in the cloud"
+  zh: "云端较新"
+syncState.changesLocally:
+  en: "Not uploaded"
+  zh: "本地没上传"
+syncState.changesOnBoth:
+  en: "Changed on both sides"
+  zh: "两边都有改动"
+syncState.conflict:
+  en: "Conflict"
+  zh: "冲突"
+syncState.failed:
+  en: "Sync failed"
+  zh: "同步失败"
+syncState.disabled:
+  en: "Cloud off"
+  zh: "云同步已关"
+syncState.unknown:
+  en: "No record"
+  zh: "没有记录"
+syncMeaning.changesLocally:
+  en: "This computer has changes that are not in the cloud yet. Steam uploads them after the game was started and quit."
+  zh: "这台电脑上有还没上传的改动。Steam 会在启动并退出游戏后上传。"
+syncMeaning.changesOnBoth:
+  en: "Each side has changes the other lacks. Back up first, then pick the version to keep."
+  zh: "两边都有对方没有的改动。先备份，再选保留哪个版本。"
+syncMeaning.conflict:
+  en: "The two sides do not match, so Steam did not sync. Pick the version to keep."
+  zh: "两边的改动对不上，Steam 没有同步。请选保留哪个版本。"
+syncMeaning.failed:
+  en: "The last sync did not finish. Steam tries again at the next start of the game."
+  zh: "上次同步没有完成。下次启动游戏时 Steam 会再试。"
+home.moreProblems:
+  en: "%{count} more"
+  zh: "还有 %{count} 个"
+home.moreProblems.one:
+  en: "1 more"
+  zh: "还有 1 个"
+manual.quitMac:
+  en: "1. Quit Steam from its menu in the menu bar."
+  zh: "1. 从菜单栏的 Steam 菜单退出。"
+manual.runWindows:
+  en: "2. Press Win+R, paste this and press Enter:"
+  zh: "2. 按 Win+R，粘贴下面这行再回车："
+trash.macos:
+  en: "Trash"
+  zh: "废纸篓"
+trash.windows:
+  en: "Recycle Bin"
+  zh: "回收站"
+trash.linux:
+  en: "Trash"
+  zh: "回收站"
+quit.title:
+  en: "An operation is still running"
+  zh: "还有操作没有完成"
+quit.text:
+  en: "Quitting now stops it where it is. The backup made before it stays."
+  zh: "现在退出会停在半路。操作前做的备份会保留。"
+quit.now:
+  en: "Quit Now"
+  zh: "现在退出"
+quit.later:
+  en: "Quit When Done"
+  zh: "完成后退出"
+menu.open:
+  en: "Menu"
+  zh: "菜单"
+menu.checkUpdates:
+  en: "Check for Updates…"
+  zh: "检查更新…"
+menu.restore:
+  en: "Restore a Backup…"
+  zh: "从备份恢复…"
+menu.backupFolder:
+  en: "Open Backup Folder"
+  zh: "打开备份文件夹"
+menu.quit:
+  en: "Quit"
+  zh: "退出"
+menu.about:
+  en: "About Steam Cloud File Manager"
+  zh: "关于 Steam 云存档管理器"
+menu.showGames:
+  en: "Show Games"
+  zh: "显示游戏"
+menu.allGames:
+  en: "All"
+  zh: "全部"
+menu.cloudPage:
+  en: "Open Steam Cloud Website"
+  zh: "打开 Steam 云网页"
+menu.steamFolder:
+  en: "Open Steam Folder"
+  zh: "打开 Steam 文件夹"
+menu.steamLogs:
+  en: "Open Steam Logs"
+  zh: "打开 Steam 日志文件夹"
+menu.backupGame:
+  en: "Back Up This Game"
+  zh: "备份当前游戏"
+syncMeaning.synchronized:
+  en: "Both sides were the same when Steam last compared them."
+  zh: "Steam 上次比较时，两边完全一样。"
+syncMeaning.inProgress:
+  en: "Steam is comparing or moving files right now."
+  zh: "Steam 正在比较或传输文件。"
+syncMeaning.changesInCloud:
+  en: "The cloud has something this computer has not downloaded. That is normal for games not installed here: Steam downloads it before the game starts."
+  zh: "云端有这台电脑还没下载的内容。没装在这台电脑上的游戏大多是这样，Steam 会在启动游戏前下载。"
+syncMeaning.disabled:
+  en: "Steam Cloud is switched off for these games, so their saves stay on this computer."
+  zh: "这些游戏在 Steam 里关掉了云同步，存档只留在这台电脑上。"
+syncMeaning.unknown:
+  en: "Steam has no record of a sync on this computer."
+  zh: "Steam 没有记录它们在这台电脑上的同步。"
+home.games:
+  en: "%{count} games with cloud saves"
+  zh: "%{count} 个游戏有云存档"
+home.games.one:
+  en: "1 game with cloud saves"
+  zh: "1 个游戏有云存档"

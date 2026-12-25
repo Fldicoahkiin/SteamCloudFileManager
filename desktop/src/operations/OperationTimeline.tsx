@@ -2,6 +2,7 @@ import { Text, View, signal } from "nsh";
 import { Collapsible, Progress } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Call, Operation, OperationState, Step, StepState } from "engine-bridge";
+import { trashName } from "../ui/platform";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Disclosure } from "../ui/Disclosure";
 import { counted } from "../ui/counted";
@@ -68,7 +69,7 @@ function StepRow(props: { step: Step; skippedText: string; last: boolean }) {
         >
           <View class="min-h-6 flex-row items-center gap-2">
             <Text class={`flex-1 text-sm ${props.step.state === "pending" || props.step.state === "skipped" ? "text-muted-foreground" : "text-foreground"}`}>
-              {t(`step.${props.step.kind}`)}
+              {t(`step.${props.step.kind}`, { bin: trashName() })}
             </Text>
             {props.step.total > 0 ? (
               <Text class="text-xs text-muted-foreground">{`${props.step.done} / ${props.step.total}`}</Text>
@@ -78,7 +79,7 @@ function StepRow(props: { step: Step; skippedText: string; last: boolean }) {
           {props.step.state === "running" && props.step.total > 0 ? (
             <Progress
               value={(props.step.done / props.step.total) * 100}
-              accessibilityLabel={t(`step.${props.step.kind}`)}
+              accessibilityLabel={t(`step.${props.step.kind}`, { bin: trashName() })}
               class="mt-1"
               trackClass="h-1 overflow-hidden rounded-full bg-muted"
               indicatorClass="h-1 rounded-full bg-primary transition-all"

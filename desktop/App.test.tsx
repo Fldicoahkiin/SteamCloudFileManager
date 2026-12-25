@@ -59,6 +59,8 @@ function stages(blocked?: Pick<StageStatus, "stage" | "state">): StageStatus[] {
 }
 
 interface Setup {
+  platform?: "macos" | "windows" | "linux";
+  running?: boolean;
   blocked?: Pick<StageStatus, "stage" | "state">;
   link?: LinkHistory;
   steam?: Partial<SteamStatus>;
@@ -88,7 +90,10 @@ async function openApp(setup: Setup = {}) {
   const imported: string[] = [];
   const linked: string[] = [];
   let userId = "1";
-  let list: OperationList = { revision: 0, operations: [] };
+  let list: OperationList = {
+    revision: 0,
+    operations: setup.running ? [{ id: 9, kind: "backup", appId: 480, appName: "Spacewar", state: "running", steps: [], files: [] }] : [],
+  };
   const steamStatus = (): SteamStatus => ({
     path: "/steam",
     userId,
@@ -99,10 +104,12 @@ async function openApp(setup: Setup = {}) {
     waitsForSignIn: false,
     port: 8080,
     stages: stages(setup.blocked),
+    cloudEnabled: true,
+    syncedAt: TIME,
     ...setup.steam,
   });
   const app = await open("./App.tsx", {
-    platform: "macos",
+    platform: setup.platform ?? "macos",
     width: 1200,
     height: 800,
     clock: {},
@@ -166,7 +173,7 @@ async function openApp(setup: Setup = {}) {
         },
         "Dialogs.pickFiles": async () => setup.picked ?? [],
         "History.syncs": async () => [],
-        "History.overview": async (ids: number[]) => ids.map((appId) => ({ appId, lastBackup: TIME, ...setup.state })),
+        "History.overview": async (ids: number[]) => ids.map((appId) => ({ appId, sync: "synchronized" as const, lastBackup: TIME, ...setup.state })),
         "History.snapshots": async () => [snapshot],
         "Operations.watch": async (revision: number | null) => {
           // A test waits for every answer, so this one cannot stay open until something changes: the app asks again later.
@@ -227,11 +234,11 @@ test("only the confirmed file is deleted, and the result says so", async () => {
   await app.waitFor("text:Deleted 1 file from Steam Cloud. The cloud was checked again.");
 });
 
-test("the local copy goes to the recycle bin only when asked", async () => {
+test("the local copy goes to the trash only when asked", async () => {
   const { app, asked } = await openGame();
   await app.press("label:Select b.sav");
   await app.press("Delete from Cloud…");
-  await app.press("label:Also move the files on this computer to the recycle bin");
+  await app.press("label:Also move the files on this computer to the Trash");
   await app.press("Back Up and Delete");
   expect(asked[0].changes[0].local).toBe("trash");
   expect(asked[0].changes[0].localSeen).toEqual({ size: 25, time: TIME });
@@ -403,12 +410,26 @@ test("uploaded files go to the folder most files are in and say what they replac
 
 test("the overview says which games have no backup and which sync failed, and opens that sync", async () => {
   const { app } = await openApp({
-    state: { lastBackup: undefined, lastSync: { time: TIME, outcome: "failed", conflict: true, offline: false, events: [] } },
+    state: { sync: "failed", lastBackup: undefined, lastSync: { time: TIME, outcome: "failed", conflict: false, offline: false, events: [] } },
   });
   expect(app.shows("1 game has no backup yet")).toBe(true);
-  expect(app.shows("Spacewar: Sync stopped by a conflict")).toBe(true);
-  await app.press("Details");
+  expect(app.shows("Spacewar: Sync failed")).toBe(true);
+  await app.press("Why?");
   expect(app.shows("What Steam did, read from cloud_log.txt")).toBe(true);
+});
+
+test("a sync state on the overview lists only the games in it", async () => {
+  const { app } = await openApp({ state: { sync: "changesInCloud" } });
+  await app.press("Newer in the cloud");
+  expect(app.shows("Only: Newer in the cloud")).toBe(true);
+  expect(app.shows("Spacewar")).toBe(true);
+  await app.press("label:Show all games");
+  expect(app.shows("Only: Newer in the cloud")).toBe(false);
+});
+
+test("Steam Cloud switched off for the account is said before anything about the games", async () => {
+  const { app } = await openApp({ steam: { cloudEnabled: false } });
+  expect(app.shows("Steam Cloud is off for this account")).toBe(true);
 });
 
 test("deleting a save from the overview asks for the switch and the game, then says what to do next", async () => {
@@ -509,4 +530,34 @@ test("the files of a linked folder are uploaded under its name in the cloud, aft
   expect(asked).toEqual([]);
   await app.press("Upload");
   expect(asked[0].changes).toMatchObject([{ cloudName: "mods/a/1.sav", cloudSeen: null, cloud: "upload", source: "/Users/ada/mods/a/1.sav" }]);
+});
+
+test("Windows has the menus behind a button, with its own words", async () => {
+  const { app } = await openApp({ platform: "windows" });
+  await app.press("label:Menu");
+  const labels = app.menu()!.map((entry) => entry.label);
+  expect(labels).toContain("File > Back Up All Games");
+  expect(labels).toContain("Help > About Steam Cloud File Manager");
+  await app.chooseMenuItem("Steam > Connection…");
+  expect(app.shows("From start to servers")).toBe(true);
+});
+
+test("quitting in the middle of an operation asks first", async () => {
+  const { app } = await openApp({ running: true });
+  const asked: string[] = [];
+  app.onDialog((alert) => {
+    asked.push(alert.title ?? "");
+    return asked.length === 1 ? "Cancel" : "Quit Now";
+  });
+  await app.quitRequest();
+  expect(asked).toEqual(["An operation is still running"]);
+  expect(app.quit()).toBe(false);
+  await app.quitRequest();
+  expect(app.quit()).toBe(true);
+});
+
+test("quitting while nothing runs just quits", async () => {
+  const { app } = await openApp();
+  await app.quitRequest();
+  expect(app.quit()).toBe(true);
 });

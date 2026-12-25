@@ -9,6 +9,7 @@ import { GameView } from "./library/GameView";
 import { LocationsDialog } from "./library/LocationsDialog";
 import { Sidebar } from "./library/Sidebar";
 import { followMenu } from "./menu";
+import { followLifetime } from "./quit";
 import { ActivityPage } from "./operations/ActivityPage";
 import { ChangeDialog } from "./operations/ChangeDialog";
 import { OperationToast } from "./operations/OperationToast";
@@ -31,6 +32,7 @@ export function Shell() {
   };
   setTimeout(start, 0);
   followMenu();
+  followLifetime();
   keymap.bind({
     "mod+k": () => dialog.set({ kind: "commands" }),
     "mod+,": () => dialog.set({ kind: "settings" }),

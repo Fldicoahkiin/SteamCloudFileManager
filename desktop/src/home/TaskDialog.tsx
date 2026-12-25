@@ -1,10 +1,10 @@
-import { List, Text, View, computed, resource, signal } from "nsh";
+import { List, Text, View, computed, signal } from "nsh";
 import { Button as BaseButton, Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import { History, type Game } from "engine-bridge";
-import { syncText, troubled } from "../history/SyncHistory";
+import type { Game } from "engine-bridge";
+import { needsUser } from "../library/syncState";
 import { CloudChangesSwitch, Row } from "../settings/SettingsDialog";
-import { backUpAccount, dialog, gameTitle, games, openGame, preferences, task as openTask, type Task } from "../state";
+import { backUpAccount, dialog, gameStates, gameTitle, games, openGame, preferences, task as openTask, type Task } from "../state";
 import { Button, Empty, IconButton, Loading, SearchField } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatTime } from "../ui/format";
@@ -15,22 +15,19 @@ export function TaskDialog(props: { task: Task }) {
   const close = () => dialog.set(null);
   const task = () => taskOf(props.task);
   const query = signal("");
-  const states = resource(() => History.overview((games() ?? []).map((game) => game.appId)));
-  const byId = computed(() => new Map((states() ?? []).map((state) => [state.appId, state])));
   const suited = computed(() => {
     const all = games() ?? [];
-    if (props.task === "restore") return all.filter((game) => byId().get(game.appId)?.lastBackup != null);
+    if (props.task === "restore") return all.filter((game) => gameStates()?.get(game.appId)?.lastBackup != null);
     if (props.task !== "sync") return all;
-    const ailing = (game: Game) => troubled(byId().get(game.appId)?.lastSync);
+    const ailing = (game: Game) => needsUser(gameStates()?.get(game.appId)?.sync ?? "unknown");
     return [...all.filter(ailing), ...all.filter((game) => !ailing(game))];
   });
   /** What helps to pick the game for this task. */
   const note = (game: Game) => {
-    const state = byId().get(game.appId);
+    const state = gameStates()?.get(game.appId);
     if (props.task === "restore") return formatTime(state?.lastBackup);
     if (props.task !== "sync") return counted("game.count", game.fileCount);
-    if (!state?.lastSync) return t("task.noSync");
-    return troubled(state.lastSync) ? syncText(state.lastSync) : formatTime(state.lastSync.time);
+    return t(`syncState.${state?.sync ?? "unknown"}`);
   };
   const visible = computed(() => {
     const words = query().trim().toLowerCase();
@@ -66,7 +63,7 @@ export function TaskDialog(props: { task: Task }) {
             <CloudChangesSwitch />
           </Row>
         </View>
-      ) : !states() && props.task === "restore" ? (
+      ) : !gameStates() && props.task === "restore" ? (
         <Loading text={t("backups.loading")} />
       ) : suited().length === 0 ? (
         <View class="h-56">

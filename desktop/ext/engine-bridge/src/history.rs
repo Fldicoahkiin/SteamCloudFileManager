@@ -2,11 +2,13 @@ use crate::off_ui;
 use crate::operations::snapshots;
 use nsh_core::prelude::*;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 use steam_cloud_engine::{
     cloud_log::{self, SyncAction as Action, SyncOutcome as Outcome},
     game_scanner, ludusavi,
     operations::App,
     snapshot::{Side, SnapshotReason as Reason},
+    sync_state::{self, Recorded},
     vdf_parser::VdfParser,
 };
 
@@ -101,10 +103,29 @@ pub struct Snapshot {
     pub files: Vec<SnapshotFile>,
 }
 
+/// Where a game's saves stand between this computer and the cloud, as Steam sees it.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SyncState {
+    Synchronized,
+    InProgress,
+    /// The cloud has something this computer has not downloaded.
+    ChangesInCloud,
+    /// This computer has something that is not uploaded.
+    ChangesLocally,
+    ChangesOnBoth,
+    /// The user has to pick a side.
+    Conflict,
+    Failed,
+    /// Steam Cloud is off for this game.
+    Disabled,
+    Unknown,
+}
+
 /// How a game is doing, without its files.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct GameState {
     pub app_id: u32,
+    pub sync: SyncState,
     /// When its latest backup was made, in Unix milliseconds.
     pub last_backup: Option<f64>,
     /// Its latest finished sync in Steam's log.
@@ -146,6 +167,10 @@ impl History {
             let steam = VdfParser::new()?;
             let mut syncs = cloud_log::all_sync_sessions(steam.get_steam_path());
             let snapshots = snapshots()?;
+            let recorded = Recorded::read(steam.get_steam_path(), steam.get_user_id());
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |time| time.as_millis() as i64);
             Ok(app_ids
                 .into_iter()
                 .map(|app_id| {
@@ -158,6 +183,7 @@ impl History {
                     };
                     GameState {
                         app_id,
+                        sync: recorded.state(app_id, &sessions, now).into(),
                         last_backup: snapshots
                             .list(app_id)
                             .first()
@@ -304,6 +330,23 @@ fn read_snapshots(app_id: u32) -> anyhow::Result<Vec<Snapshot>> {
                 .collect(),
         })
         .collect())
+}
+
+impl From<sync_state::SyncState> for SyncState {
+    fn from(state: sync_state::SyncState) -> Self {
+        use sync_state::SyncState as State;
+        match state {
+            State::Synchronized => Self::Synchronized,
+            State::InProgress => Self::InProgress,
+            State::ChangesInCloud => Self::ChangesInCloud,
+            State::ChangesLocally => Self::ChangesLocally,
+            State::ChangesOnBoth => Self::ChangesOnBoth,
+            State::Conflict => Self::Conflict,
+            State::Failed => Self::Failed,
+            State::Disabled => Self::Disabled,
+            State::Unknown => Self::Unknown,
+        }
+    }
 }
 
 impl From<Outcome> for SyncOutcome {

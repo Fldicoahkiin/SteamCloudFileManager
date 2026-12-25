@@ -7,7 +7,7 @@ import { SnapshotList } from "../history/SnapshotList";
 import { SyncHistory } from "../history/SyncHistory";
 import { taskOf } from "../home/tasks";
 import { applies, wording, type SelectionKind } from "../operations/plan";
-import { backUp, dialog, gameSection, gameTitle, operations, pickAndUpload, preferences, page, review, saveCopies, steam, task, type GameSection, type Task } from "../state";
+import { backUp, dialog, gameSection, gameStates, gameTitle, operations, pickAndUpload, preferences, page, review, saveCopies, steam, task, type GameSection, type Task } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading, SearchField, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
@@ -22,7 +22,7 @@ export function GameView(props: { game: Game }) {
         <View class="flex-1 flex-row items-center gap-3 px-4">
           <Text role="header" class="truncate text-base font-semibold text-foreground">{gameTitle(props.game)}</Text>
           <Text class="flex-1 truncate text-xs text-muted-foreground">
-            {`App ${props.game.appId} · ${t(props.game.installed ? "game.installed" : "game.notInstalled")}`}
+            {[`App ${props.game.appId}`, t(props.game.installed ? "game.installed" : "game.notInstalled"), t(`syncState.${gameStates()?.get(props.game.appId)?.sync ?? "unknown"}`)].join(" · ")}
           </Text>
           <IconButton icon="search" label={t("commands.open", { key: keymap.label("mod+k") })} onPress={() => dialog.set({ kind: "commands" })} />
           <IconButton icon="folder-open" label={t("locations.title")} onPress={() => dialog.set({ kind: "locations", game: props.game })} />

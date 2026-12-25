@@ -9,6 +9,7 @@ import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { errorText, formatExactTime, formatSize } from "../ui/format";
+import { trashName } from "../ui/platform";
 
 export function SnapshotList(props: { game: Game }) {
   const source = computed(() => {
@@ -74,11 +75,11 @@ function differenceText(snapshot: Snapshot, earlier: Snapshot | null): string | 
 function SnapshotRow(props: { game: Game; snapshot: Snapshot; earlier: Snapshot | null; onTrashed: () => void }) {
   const trash = async () => {
     const answer = await AlertDialog.show({
-      title: t("backups.trashTitle"),
+      title: t("backups.trashTitle", { bin: trashName() }),
       description: t("backups.trashText"),
       actions: [
         { id: "cancel", label: t("action.cancel"), role: "cancel" },
-        { id: "trash", label: t("backups.trash"), role: "destructive" },
+        { id: "trash", label: t("backups.trash", { bin: trashName() }), role: "destructive" },
       ],
     });
     if (answer.action !== "trash") return;
@@ -121,7 +122,7 @@ function SnapshotRow(props: { game: Game; snapshot: Snapshot; earlier: Snapshot 
           </View>
           <Button icon="rotate-ccw" label={t("action.restore")} onPress={() => review(props.game, { kind: "restore", snapshot: props.snapshot })} />
           <IconButton icon="folder-open" label={t("action.reveal")} onPress={() => void revealPath(props.snapshot.path)} />
-          <IconButton icon="trash-2" label={t("backups.trash")} onPress={() => void trash()} />
+          <IconButton icon="trash-2" label={t("backups.trash", { bin: trashName() })} onPress={() => void trash()} />
         </DisclosureRow>
       </Collapsible>
     </View>

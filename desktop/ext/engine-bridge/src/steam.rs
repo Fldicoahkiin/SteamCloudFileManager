@@ -32,6 +32,10 @@ pub struct SteamStatus {
     pub port: u32,
     /// What it takes to see the cloud live, in the order it has to come true.
     pub stages: Vec<StageStatus>,
+    /// Steam Cloud is on in the account's settings; `null` when Steam cannot be asked.
+    pub cloud_enabled: Option<bool>,
+    /// When Steam last wrote about a sync, in Unix milliseconds.
+    pub synced_at: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -267,6 +271,8 @@ impl From<Connection> for SteamStatus {
             online: connection.is_ready(Stage::Servers),
             waits_for_sign_in: connection.problem() == Some(Problem::SignInNeeded),
             port: connection.port.into(),
+            cloud_enabled: connection.cloud_enabled,
+            synced_at: connection.synced_at as f64,
             stages: connection
                 .stages
                 .into_iter()

@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { Button, Checkbox, ExperimentTag, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { errorText, formatExactTime, formatSize } from "../ui/format";
+import { trashName } from "../ui/platform";
 import { FailedFiles, OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline } from "./OperationTimeline";
 import { cloudFolder, compare, planRestore, planSelection, planUpload, requestsOf, wording, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
@@ -104,7 +105,7 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
     added > 0 && added < props.files.length
       ? t("change.upload.adds", { added, replaced: props.files.length - added, size: totalSize(plan()) })
       : counted(`change.${words}.cloud`, plan().length, { size: totalSize(plan()) });
-  const localText = () => (props.kind === "cloudDelete" && trashLocal() ? t("change.cloudDelete.trash") : t(`change.${words}.local`));
+  const localText = () => (props.kind === "cloudDelete" && trashLocal() ? t("change.cloudDelete.trash", { bin: trashName() }) : t(`change.${words}.local`));
   return (
     <Preview
       {...props}
@@ -117,7 +118,7 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
       list={<FileNames files={plan()} />}
     >
       {hasLocal() ? (
-        <LabeledCheckbox label={t("change.cloudDelete.alsoTrash")} checked={trashLocal()} onChange={(on) => trashLocal.set(on)} />
+        <LabeledCheckbox label={t("change.cloudDelete.alsoTrash", { bin: trashName() })} checked={trashLocal()} onChange={(on) => trashLocal.set(on)} />
       ) : null}
     </Preview>
   );

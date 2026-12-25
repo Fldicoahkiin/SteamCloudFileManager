@@ -3,6 +3,7 @@ import { windowState } from "nsh/desktop";
 import { setLocale, t } from "nsh/i18n";
 import {
   Dialogs,
+  History,
   Library,
   Operations,
   Settings,
@@ -10,12 +11,14 @@ import {
   Support,
   type CloudFile,
   type Game,
+  type GameState,
   type LocalFile,
   type Operation,
   type Preferences,
   type Release,
   type Snapshot,
   type SteamStatus,
+  type SyncState,
 } from "engine-bridge";
 import { outcomeText } from "./operations/OperationResult";
 import type { SelectionKind } from "./operations/plan";
@@ -49,6 +52,10 @@ export type Dialog =
 export const games = signal<Game[] | null>(null);
 export const gamesError = signal<string | null>(null);
 export const gamesLoading = signal(false);
+/** How each game is doing, by App ID; `null` until it was read once. */
+export const gameStates = signal<ReadonlyMap<number, GameState> | null>(null);
+/** The list shows only games in this state. */
+export const shownSync = signal<SyncState | null>(null);
 export const steam = signal<SteamStatus | null>(null);
 export const preferences = signal<Preferences>({
   theme: "system",
@@ -88,11 +95,30 @@ export async function loadGames() {
   try {
     const found = await Library.games();
     // A later request, perhaps for another account, has the answer that counts.
-    if (asked === gamesAsked) games.set(found);
+    if (asked === gamesAsked) {
+      games.set(found);
+      void loadGameStates();
+    }
   } catch (error) {
     if (asked === gamesAsked) gamesError.set(errorText(error));
   }
   if (asked === gamesAsked) gamesLoading.set(false);
+}
+
+const SYNC_CHECK = 5000;
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Reads how every game is doing; again after a while when one is syncing. */
+async function loadGameStates() {
+  const ids = (games() ?? []).map((game) => game.appId);
+  try {
+    const states = await History.overview(ids);
+    gameStates.set(new Map(states.map((state) => [state.appId, state])));
+    clearTimeout(syncTimer);
+    if (states.some((state) => state.sync === "inProgress")) syncTimer = setTimeout(() => void loadGameStates(), SYNC_CHECK);
+  } catch (error) {
+    console.warn("Game states:", error);
+  }
 }
 
 export function openGame(game: Game, section?: GameSection) {
@@ -175,7 +201,9 @@ export async function refreshSteam() {
 
 function showSteam(status: SteamStatus) {
   const before = steam()?.userId;
+  const synced = steam()?.syncedAt;
   steam.set(status);
+  if (synced !== undefined && synced !== status.syncedAt && games()) void loadGameStates();
   if (before && status.userId && before !== status.userId) leaveAccount();
 }
 
@@ -183,6 +211,8 @@ function showSteam(status: SteamStatus) {
 function leaveAccount() {
   goHome();
   games.set(null);
+  gameStates.set(null);
+  shownSync.set(null);
   const open = dialog();
   if (open?.kind === "change" || open?.kind === "locations" || open?.kind === "task" || (open?.kind === "setup" && open.then)) dialog.set(null);
   void loadGames();

@@ -24,6 +24,7 @@ import folderOpen from "./icons/folder-open.svg";
 import hardDrive from "./icons/hard-drive.svg";
 import house from "./icons/house.svg";
 import loaderCircle from "./icons/loader-circle.svg";
+import menu from "./icons/menu.svg";
 import minus from "./icons/minus.svg";
 import refreshCw from "./icons/refresh-cw.svg";
 import rotateCcw from "./icons/rotate-ccw.svg";
@@ -61,6 +62,7 @@ const icons = {
   "hard-drive": hardDrive,
   house: house,
   "loader-circle": loaderCircle,
+  menu: menu,
   minus: minus,
   "refresh-cw": refreshCw,
   "rotate-ccw": rotateCcw,

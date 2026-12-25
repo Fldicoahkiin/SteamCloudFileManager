@@ -15,11 +15,6 @@ function isRoutine(session: SyncSession): boolean {
   return session.events.length === 0 && (session.outcome === "synced" || session.outcome === "checked");
 }
 
-/** Whether the user has to look at this sync. */
-export function troubled(sync: SyncGlance | null | undefined): boolean {
-  return sync != null && (sync.conflict || sync.outcome === "failed");
-}
-
 /** A sync in a few words: what went wrong, or what it moved. */
 export function syncText(session: SyncGlance | SyncSession): string {
   if (session.conflict) return t("sync.conflict");

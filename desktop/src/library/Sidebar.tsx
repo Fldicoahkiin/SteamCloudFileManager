@@ -1,13 +1,15 @@
 import { Image, List, Text, View, computed, platform, signal } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Game } from "engine-bridge";
-import { dialog, gameTitle, games, gamesError, gamesLoading, goHome, loadGames, openGame, release, running, selectedGame, page, steam } from "../state";
+import type { Game, SyncState } from "engine-bridge";
+import { dialog, gameStates, gameTitle, games, gamesError, gamesLoading, goHome, loadGames, openGame, release, running, selectedGame, page, shownSync, steam } from "../state";
+import { popUpMenus } from "../menu";
 import { Icon } from "../ui/Icon";
 import app from "../ui/icons/app.png";
 import { Button as ActionButton, Empty, IconButton, Loading, SearchField } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatSize } from "../ui/format";
+import { needsUser, syncLooks } from "./syncState";
 
 function gameSummary(game: Game): string {
   // Steam records no size for files it never synced on this computer.
@@ -16,17 +18,23 @@ function gameSummary(game: Game): string {
     : counted("game.count", game.fileCount);
 }
 
+function syncOf(game: Game): SyncState {
+  return gameStates()?.get(game.appId)?.sync ?? "unknown";
+}
+
 export function Sidebar() {
   const query = signal("");
   const visible = computed(() => {
     const words = query().trim().toLowerCase();
-    return (games() ?? []).filter((game) => gameTitle(game).toLowerCase().includes(words) || String(game.appId).includes(words));
+    const shown = (game: Game) => !shownSync() || syncOf(game) === shownSync();
+    return (games() ?? []).filter(shown).filter((game) => gameTitle(game).toLowerCase().includes(words) || String(game.appId).includes(words));
   });
   return (
     <View class={`flex-1 ${platform.os === "linux" ? "bg-sidebar" : "bg-sidebar/70"}`}>
       <TitleBar class="h-12 flex-row items-center justify-end pr-2">
         {platform.os === "macos" ? null : (
-          <View class="flex-1 flex-row items-center gap-2 pl-4">
+          <View class="flex-1 flex-row items-center gap-2 pl-2">
+            <IconButton icon="menu" label={t("menu.open")} onPress={() => popUpMenus({ x: 8, y: 44 })} />
             <Image src={app} style={{ width: 16, height: 16 }} />
             <Text class="flex-1 truncate text-xs text-sidebar-foreground">{t("app.name")}</Text>
           </View>
@@ -44,6 +52,13 @@ export function Sidebar() {
       <View class="px-3 pb-2">
         <SearchField value={query()} onChange={(value) => query.set(value)} placeholder={t("search.placeholder")} />
       </View>
+      {shownSync() ? (
+        <View class="mx-3 mb-2 h-7 flex-row items-center gap-2 rounded-md bg-accent pl-2">
+          <Icon name={syncLooks[shownSync()!].icon} tone={syncLooks[shownSync()!].tone} size={14} />
+          <Text class="flex-1 truncate text-xs text-sidebar-foreground">{t("games.only", { state: t(`syncState.${shownSync()!}`) })}</Text>
+          <IconButton icon="x" label={t("games.showAll")} onPress={() => shownSync.set(null)} />
+        </View>
+      ) : null}
       {steam() && steam()!.path == null ? (
         <Empty icon="circle-alert" title={t("steam.notFound")} text={t("stageHelp.notFound")}>
           <ActionButton label={t("setup.title")} onPress={() => dialog.set({ kind: "setup" })} />
@@ -109,15 +124,22 @@ function HomeRow() {
 
 function GameRow(props: { game: Game }) {
   const selected = () => page() === "games" && selectedGame()?.appId === props.game.appId;
+  const sync = () => syncOf(props.game);
+  // Games in order carry no mark, so that the others stand out.
+  const marked = () => sync() !== "synchronized" && sync() !== "unknown";
+  const summary = () => (needsUser(sync()) || sync() === "inProgress" ? `${t(`syncState.${sync()}`)} · ${gameSummary(props.game)}` : gameSummary(props.game));
   return (
     <View class="px-2">
       <Button
         onPress={() => openGame(props.game)}
         accessibilityState={{ selected: selected() }}
-        class={`gap-0.5 rounded-(--radius) px-2 py-1.5 transition-colors ${selected() ? "bg-accent" : "hover:bg-accent/60"}`}
+        class={`flex-row items-center gap-2 rounded-(--radius) px-2 py-1.5 transition-colors ${selected() ? "bg-accent" : "hover:bg-accent/60"}`}
       >
-        <Text class="truncate text-sm text-sidebar-foreground">{gameTitle(props.game)}</Text>
-        <Text class="text-xs text-muted-foreground">{gameSummary(props.game)}</Text>
+        <View class="flex-1 gap-0.5">
+          <Text class="truncate text-sm text-sidebar-foreground">{gameTitle(props.game)}</Text>
+          <Text class="truncate text-xs text-muted-foreground">{summary()}</Text>
+        </View>
+        {marked() ? <Icon name={syncLooks[sync()].icon} tone={syncLooks[sync()].tone} size={14} spin={sync() === "inProgress"} /> : null}
       </Button>
     </View>
   );

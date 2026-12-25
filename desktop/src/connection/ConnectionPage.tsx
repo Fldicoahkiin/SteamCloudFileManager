@@ -1,4 +1,4 @@
-import { Clipboard, Scroll, Text, View, computed, effect, resource, signal } from "nsh";
+import { Clipboard, Scroll, Text, View, computed, effect, platform, resource, signal } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Collapsible, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
@@ -240,8 +240,8 @@ function Manual() {
       reveal
       content={
         <View class="gap-2 pt-3">
-          <Text class="text-sm text-foreground">{t("manual.quit")}</Text>
-          <Text class="text-sm text-foreground">{t("manual.run")}</Text>
+          <Text class="text-sm text-foreground">{t(platform.os === "macos" ? "manual.quitMac" : "manual.quit")}</Text>
+          <Text class="text-sm text-foreground">{t(platform.os === "windows" ? "manual.runWindows" : "manual.run")}</Text>
           <View class="flex-row items-center gap-2 rounded-(--radius) bg-muted py-1 pl-3 pr-1">
             <Text class="flex-1 select-text font-mono text-xs text-foreground">{command() ?? ""}</Text>
             <IconButton

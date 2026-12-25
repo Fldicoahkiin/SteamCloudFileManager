@@ -1,5 +1,4 @@
 import { Text, View, signal } from "nsh";
-import type { JSX } from "nsh/jsx-runtime";
 import { t } from "nsh/i18n";
 import { Dialogs, Settings, Steam, type StageState, type StageStatus } from "engine-bridge";
 import { dialog, loadGames, refreshSteam, running, steam } from "../state";
@@ -7,7 +6,7 @@ import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Button } from "../ui/controls";
 import { errorText, formatClock } from "../ui/format";
 
-function look(state: StageState): { name: IconName; tone: Tone; spin?: boolean } {
+export function stageLook(state: StageState): { name: IconName; tone: Tone; spin?: boolean } {
   switch (state) {
     case "ready":
       return { name: "circle-check", tone: "synced" };
@@ -40,7 +39,22 @@ export function useRestart() {
 
 /** What stands between the app and live cloud data: every stage, since when it is so, and the way past the one that blocks. */
 export function Lifecycle(props: { detailed?: boolean }) {
+  const stages = () => steam()?.stages ?? [];
+  return (
+    <View>
+      {stages().map((status, index) => (
+        <Stage status={status} last={index === stages().length - 1} detailed={props.detailed ?? false} />
+      ))}
+    </View>
+  );
+}
+
+type Blocked = Exclude<StageState, "ready" | "pending">;
+
+/** What a blocked stage means and the button that gets past it. */
+export function Remedy(props: { status: StageStatus }) {
   const { busy, error, restart } = useRestart();
+  const state = () => props.status.state as Blocked;
   const choose = async () => {
     error.set(null);
     const folder = await Dialogs.pickFolder(t("settings.steamFolder"));
@@ -49,31 +63,29 @@ export function Lifecycle(props: { detailed?: boolean }) {
     if (problem) error.set(t(`steamFolder.${problem}`));
     else await Promise.all([refreshSteam(), loadGames()]);
   };
-  const restartButton = (label: string) => (
-    <Button variant="primary" busy={busy()} disabled={running().length > 0} label={label} onPress={() => void restart()} />
-  );
-  const wayPast = (state: StageState): JSX.Element | null => {
-    if (state === "notFound") return <Button icon="folder-open" label={t("setup.choose")} onPress={() => void choose()} />;
-    if (state === "notRunning") return restartButton(t("setup.start"));
-    if (state === "noDebugMode") return restartButton(t("setup.restart"));
-    if (state === "portTaken") return <Button label={t("connection.changePort")} onPress={() => dialog.set({ kind: "settings", section: "steam" })} />;
-    return null;
-  };
-  const stages = () => steam()?.stages ?? [];
   return (
-    <View>
-      {stages().map((status, index) => (
-        <Stage status={status} last={index === stages().length - 1} detailed={props.detailed ?? false}>
-          {wayPast(status.state)}
-        </Stage>
-      ))}
-      {error() ? <Text class="select-text pt-2 text-sm text-destructive">{error()!}</Text> : null}
+    <View class="gap-2">
+      <View class="flex-row items-center gap-3">
+        <Text class="flex-1 select-text text-sm text-muted-foreground">{t(`stageHelp.${state()}`, { port: String(steam()?.port ?? "") })}</Text>
+        {state() === "notFound" ? <Button icon="folder-open" label={t("setup.choose")} onPress={() => void choose()} /> : null}
+        {state() === "notRunning" || state() === "noDebugMode" ? (
+          <Button
+            variant="primary"
+            busy={busy()}
+            disabled={running().length > 0}
+            label={t(state() === "notRunning" ? "setup.start" : "setup.restart")}
+            onPress={() => void restart()}
+          />
+        ) : null}
+        {state() === "portTaken" ? <Button label={t("connection.changePort")} onPress={() => dialog.set({ kind: "settings", section: "steam" })} /> : null}
+      </View>
+      {error() ? <Text class="select-text text-sm text-destructive">{error()!}</Text> : null}
     </View>
   );
 }
 
-function Stage(props: { status: StageStatus; last: boolean; detailed: boolean; children?: JSX.Element | null }) {
-  const icon = () => look(props.status.state);
+function Stage(props: { status: StageStatus; last: boolean; detailed: boolean }) {
+  const icon = () => stageLook(props.status.state);
   const facts = () =>
     [
       props.status.detail,
@@ -82,7 +94,7 @@ function Stage(props: { status: StageStatus; last: boolean; detailed: boolean; c
     ]
       .filter(Boolean)
       .join(" · ");
-  const problem = () => props.status.state as Exclude<StageState, "ready" | "pending">;
+  const problem = () => props.status.state as Blocked;
   const port = () => String(steam()?.port ?? "");
   const blocked = () => props.status.state !== "ready" && props.status.state !== "pending";
   return (
@@ -98,14 +110,9 @@ function Stage(props: { status: StageStatus; last: boolean; detailed: boolean; c
           <Text class={`text-sm ${props.status.state === "pending" ? "text-muted-foreground" : "font-medium text-foreground"}`}>
             {blocked() ? t(`stageProblem.${problem()}`, { port: port() }) : t(`stage.${props.status.stage}`)}
           </Text>
-          {blocked() ? (
-            <Text class="select-text text-sm text-muted-foreground">
-              {t(`stageHelp.${problem()}`, { port: port() })}
-            </Text>
-          ) : null}
+          {blocked() ? <Remedy status={props.status} /> : null}
           {facts() ? <Text class="select-text font-mono text-xs text-muted-foreground">{facts()}</Text> : null}
         </View>
-        {props.children}
       </View>
     </View>
   );
