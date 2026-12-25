@@ -32,6 +32,8 @@ AppIcon.iconset/
 Thumbs.db
 desktop.ini
 
-/docs
+/docs/*
+!/docs/steam-cloud/
+!/docs/steamworks_autocloud_ui.png
 /build.sh
 /archlinux*

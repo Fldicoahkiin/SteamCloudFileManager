@@ -1,7 +1,7 @@
 # Steam Cloud Root 路径映射表
 
 > **重要说明**\
-> Steam 官方文档只公开了根路径的字符串名称。数字 Root ID (0-12) 在任何官方文档中都未公开，仅在 `remotecache.vdf` 文件中使用。
+> Steam 官方文档只公开了根路径的字符串名称。数字 Root ID (0-18) 在任何官方文档中都未公开，仅在 `remotecache.vdf` 文件中使用。
 
 ---
 
@@ -73,7 +73,7 @@
 |  **2**  | `k_ERemoteStorageFileRootWinMyDocuments`          | `WinMyDocuments`          | Win: `%USERPROFILE%\Documents\`                     |
 |  **3**  | `k_ERemoteStorageFileRootWinAppDataLocal`         | `WinAppDataLocal`         | Win: `%LOCALAPPDATA%\`                              |
 |  **4**  | `k_ERemoteStorageFileRootWinAppDataRoaming`       | `WinAppDataRoaming`       | Win: `%APPDATA%\`                                   |
-|  **5**  | `k_ERemoteStorageFileRootSteamUserBaseStorage`    | `SteamUserBaseStorage`    | _(用途待验证)_                                      |
+|  **5**  | `k_ERemoteStorageFileRootSteamUserBaseStorage`    | `SteamUserBaseStorage`    | 待测：[W13](docs/steam-cloud/to-verify.md#w13)      |
 |  **6**  | `k_ERemoteStorageFileRootMacHome`                 | `MacHome`                 | Mac: `~/`                                           |
 |  **7**  | `k_ERemoteStorageFileRootMacAppSupport`           | `MacAppSupport`           | Mac: `~/Library/Application Support/`               |
 |  **8**  | `k_ERemoteStorageFileRootMacDocuments`            | `MacDocuments`            | Mac: `~/Documents/`                                 |
@@ -85,7 +85,7 @@
 | **14**  | `k_ERemoteStorageFileRootLinuxHome`               | `LinuxHome`               | Linux: `~/`                                         |
 | **15**  | `k_ERemoteStorageFileRootLinuxXdgDataHome`        | `LinuxXdgDataHome`        | Linux: `$XDG_DATA_HOME/`                            |
 | **16**  | `k_ERemoteStorageFileRootLinuxXdgConfigHome`      | `LinuxXdgConfigHome`      | Linux: `$XDG_CONFIG_HOME/`                          |
-| **17**  | `k_ERemoteStorageFileRootAndroidSteamPackageRoot` | `AndroidSteamPackageRoot` | Android: _(待验证)_                                 |
+| **17**  | `k_ERemoteStorageFileRootAndroidSteamPackageRoot` | `AndroidSteamPackageRoot` | Android：没有查到                                   |
 | **18**  | _(枚举中未定义，可能为后续新增)_                  | `WindowsHome`             | Win: `%USERPROFILE%\`                               |
 
 ### 跨平台映射说明
@@ -95,6 +95,13 @@
 - **Root ID 代表逻辑位置**：例如 Root 2 始终代表 "Windows 我的文档"。
 - **平台特异性**：某些 Root ID 仅在特定平台有效（如 `Win...` 在 Windows，`Mac...` 在 macOS）。
 - **跨平台同步**：如果游戏在 Windows 上使用了 Root 2 (`WinMyDocuments`) 存储存档，而在 macOS 上希望同步到 `~/Documents` (Root 8)，开发者需要在 Steamworks 的 **Root Overrides** 中配置映射规则（例如：将 Windows 下的 Root 2 映射为 macOS 下的 Root 8）。若未配置 Override，Steam 在不支持该 Root 的平台上可能会忽略这些文件或尝试使用默认回退路径。
+
+### Proton 和 Flatpak
+
+在 Linux 和 SteamOS 上，本工具按下面的规则找文件，待测：[S2](docs/steam-cloud/to-verify.md#s2)。
+
+- **用 Proton 运行的 Windows 游戏**有自己的 C 盘，在游戏所在 Steam 库的 `steamapps/compatdata/{AppID}/pfx/drive_c/`。`Win...` 开头的 Root 和 `WindowsHome` 都在里面，用户目录是 `users/steamuser/`。例如 Root 9 是 `drive_c/users/steamuser/Saved Games/`。这时不使用 `rootoverrides`：游戏以为自己在 Windows 上，Linux 的规则对它无效。
+- **Flatpak 版 Steam** 里，游戏的用户目录是 `~/.var/app/com.valvesoftware.Steam/`，`Linux...` 开头的 Root 都从这里算起。
 
 ### Windows 环境变量
 
@@ -131,15 +138,16 @@
 ### 使用本工具
 
 1. 连接游戏
-2. 查看日志：`[文件名] | VDF root=X | appinfo.vdf root=YYY`
+2. 把日志级别设为 debug，找到这个文件的一行：`VDF root=X | CDP folder=YYY`
 3. 确认：数字 X 对应字符串 YYY
 
 ### 手动验证
 
 1. **查看 remotecache.vdf**：
    ```bash
-   cat ~/Library/Application\ Support/Steam/userdata/*/12345/remotecache.vdf
+   cat ~/.steam/steam/userdata/*/12345/remotecache.vdf
    ```
+   Windows 上是 `C:\Program Files (x86)\Steam\userdata\{UID}\12345\remotecache.vdf`。
    找到 `"root" "X"`
 
 2. **查看 appinfo.vdf ufs 配置**：
@@ -159,11 +167,11 @@
 {
     "{文件相对路径}"
     {
-        "root"          "{0-12}"
+        "root"          "{0-18}"
         "size"          "{字节}"
         "localtime"     "{时间戳}"
         "sha"           "{SHA-1}"
-        "syncstate"     "{0-2}"
+        "syncstate"     "{1-3}"
     }
 }
 ```
@@ -216,12 +224,12 @@
             "os"            "目标平台"      // Windows, MacOS, Linux (大小写敏感)
             "oscompare"     "="             // 比较符，目前观察到的值均为 "="
             "useinstead"    "新根目录"      // 新的根目录名称，如 MacAppSupport, LinuxXdgDataHome
-            "addpath"       "附加路径"      // 可选，附加到路径末尾 (与 pathtransforms 互斥)
+            "addpath"       "附加路径"      // 可选，插入到新根和子目录之间 (与 pathtransforms 互斥)
             "pathtransforms"                // 可选，路径转换 (与 addpath 互斥)
             {
                 "0"
                 {
-                    "find"      ""          // 匹配模式，空字符串表示匹配所有
+                    "find"      "Saves"          // 匹配模式，通常是 savefiles 的 path
                     "replace"   "SaveData"  // 替换内容
                 }
             }
@@ -255,7 +263,7 @@
 - `find`: 要查找替换的原始路径（通常是 savefile 的 path 值）
 - `replace`: 替换后的新路径
 
-**重要说明**：根据对 Steam `appinfo.vdf` 的实际分析，`pathtransforms` 的 `find` 字段应包含原始 savefile 的 `path` 值（要被替换的路径），`replace` 字段是新的路径。当 `find` 为空字符串时，`replace` 值会被**插入到路径开头**而非完全替换。
+**重要说明**：根据对 Steam `appinfo.vdf` 的实际分析，`pathtransforms` 的 `find` 字段应包含原始 savefile 的 `path` 值（要被替换的路径），`replace` 字段是新的路径。`find` 为空字符串时，Steam 是把 `replace` 插到路径开头，还是不做替换，待测：[W12](docs/steam-cloud/to-verify.md#w12)。本工具不做替换。
 
 ### oscompare 字段分析
 
@@ -287,6 +295,8 @@
 - 或者默认值均为 0/false，VDF 序列化时省略默认值
 - 需要进一步验证：在 Steamworks 后台启用这些选项后，观察 appinfo.vdf 是否会出现对应字段
 
-# 查看指定游戏的 UFS 配置
+## 查看一个游戏的 ufs 配置
 
+```bash
 cargo run -- --ufs <app_id>
+```

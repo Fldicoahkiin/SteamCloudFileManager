@@ -43,7 +43,7 @@ A cloud save management utility built with Rust and the Steamworks SDK. By direc
 - **VDF File Tree Visualization**: Fully parses `remotecache.vdf` to reconstruct the cloud directory structure.
 - **Batch Transfer**: Supports multi-file selection and drag-and-drop for uploads/downloads.
 - **Deep Control**: Directly delete cloud files and force sync status updates.
-- **Root Path Mapping**: Parses numeric Root IDs (0-12) from `remotecache.vdf` and automatically resolves them to absolute local disk paths (this mapping is undocumented in official sources).
+- **Root Path Mapping**: Parses numeric Root IDs (0-18) from `remotecache.vdf` and automatically resolves them to absolute local disk paths (this mapping is undocumented in official sources).
 - **Search & Filter**: Supports regex search for filenames, paths, and sync status.
 - **Game Library Scanning**: Automatically discovers local games by parsing `libraryfolders.vdf`.
 - **Symlink Sync**: Supports mounting locally unsupported files to Steam Cloud via symlinks (Experimental).
@@ -558,7 +558,7 @@ The tool parses `remotecache.vdf` in real-time for file lists, and parses **`app
 
 **What is Root ID?**
 
-Steam uses numeric Root IDs (0-12) in `remotecache.vdf` to identify file storage locations. **This numeric ID to path mapping is not documented in any official sources** - it has been verified through VDF file parsing and actual game testing.
+Steam uses numeric Root IDs (0-18) in `remotecache.vdf` to identify file storage locations. **This numeric ID to path mapping is not documented in any official sources** - it has been verified through VDF file parsing and actual game testing.
 
 | Root ID | Steamworks Root Name    | Windows Path Example              |
 | ------- | ----------------------- | --------------------------------- |
@@ -577,6 +577,7 @@ Steam uses numeric Root IDs (0-12) in `remotecache.vdf` to identify file storage
 - Official docs only publish string names; **numeric IDs are obtained by parsing remotecache.vdf**
 
 - **[Root Path Mapping Table](ROOT_PATH_MAPPING.md)** - Complete validation data and cross-platform mappings
+- **[Steam Cloud technical notes](docs/steam-cloud/README.md)** (in Chinese) - Sync, deletion, file formats and the debugging interface
 
 > **Note**: The Root path mapping table is verified through actual game testing. Contributions of new validation data are welcome!
 

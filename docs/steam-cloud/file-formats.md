@@ -1,0 +1,117 @@
+# 本地文件格式
+
+## remotecache.vdf
+
+位置：`{Steam}/userdata/{uid}/{appid}/remotecache.vdf`。它是 Steam 对这个游戏云文件的本地记录，文本格式。
+
+```vdf
+"{appid}"
+{
+    "ChangeNumber"  "12"
+    "CompanyName/Saves/slot1.sav"
+    {
+        "root"              "9"
+        "size"              "2048"
+        "localtime"         "1733580330"
+        "time"              "1733580330"
+        "remotetime"        "1733580330"
+        "sha"               "…"
+        "syncstate"         "1"
+        "persiststate"      "0"
+        "platformstosync2"  "-1"
+    }
+}
+```
+
+| 字段                      | 含义                                                                                                                                    |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `ChangeNumber`            | 本地已经同步到的变更号，云端每改动一次就增加                                                                                            |
+| `root`                    | 文件放在哪个基础目录，见 [Root 路径映射表](../../ROOT_PATH_MAPPING.md)                                                                  |
+| `size`、`sha`             | 字节数和 SHA-1                                                                                                                          |
+| `localtime`、`remotetime` | 本地和云端版本的时间，Unix 秒；从没上传过时 `remotetime` 是 0                                                                           |
+| `time`                    | 另一个 Unix 秒时间，含义不明                                                                                                            |
+| `persiststate`            | 0 在云端，1 已移出，2 已删除（[`ECloudStoragePersistState`](https://github.com/SteamDatabase/Protobufs/blob/master/steam/enums.proto)） |
+| `platformstosync2`        | 同步到哪些平台的位掩码，`-1` 是全部                                                                                                     |
+
+`syncstate` 没有公开定义。观察到的规律如下，待测：[W1](to-verify.md#w1)。
+
+| 值 | 条目的样子                                    |
+| -- | --------------------------------------------- |
+| 1  | 有大小、SHA-1 和云端时间，本地与云端一致      |
+| 2  | 大小为 0、SHA-1 全是 0 的占位条目             |
+| 3  | 本地改过、还没上传；大小和 SHA-1 是本地文件的 |
+
+不要手动编辑这个文件。记录和实际文件对不上时，Steam 可能重新下载或提示冲突。
+
+<a id="localconfigvdf"></a>
+
+## localconfig.vdf
+
+位置：`{Steam}/userdata/{uid}/config/localconfig.vdf`。它保存这台电脑上的账号设置，文本格式。每个游戏的云同步状态在 `apps/{appid}/cloud/last_sync_state`：
+
+| 值                         | 含义                     |
+| -------------------------- | ------------------------ |
+| `synchronized`             | 已同步                   |
+| `inprogress`               | 正在同步                 |
+| `changesincloud`           | 云端有本地还没下载的改动 |
+| `changeslocally`           | 本地有还没上传的改动     |
+| `changesincloudandlocally` | 两边都有改动             |
+| `conflictingchanges`       | 有冲突，要选择保留哪一边 |
+| `disabled`                 | 这个游戏关闭了云同步     |
+
+Steam 隔一段时间才写入这个文件，刚结束的同步以 [`cloud_log.txt`](sync.md) 为准。
+
+单个游戏的云同步开关在 `{Steam}/userdata/{uid}/7/remote/sharedconfig.vdf` 的 `apps/{appid}/cloudenabled`，`0` 是关闭。
+
+这两处都没有公开文档，待测：[W11](to-verify.md#w11)。
+
+## appinfo.vdf
+
+位置：`{Steam}/appcache/appinfo.vdf`。它缓存所有应用的配置，包括自动云规则，二进制格式，没有加密。完整的格式说明见 [SteamDatabase/SteamAppInfo](https://github.com/SteamDatabase/SteamAppInfo)。
+
+| 文件头       | 版本 | 变化                                                                         |
+| ------------ | ---- | ---------------------------------------------------------------------------- |
+| `0x07564427` | 39   |                                                                              |
+| `0x07564428` | 40   | 每个条目增加二进制数据的 SHA-1                                               |
+| `0x07564429` | 41   | 键名移到文件末尾的字符串表                                                   |
+| `0x0756442A` | 42   | 拆成 256 个分片 `appcache/appinfo/appinfo_XX.vdf`，旧文件由 Steam 转换后删除 |
+
+版本号是文件头最低一个字节的十进制值。哪些 Steam 版本在用第 42 版，待测：[W9](to-verify.md#w9)。本工具能读取第 41 和第 42 版的规则，不能修改第 42 版。
+
+第 41 版每个应用条目的结构：
+
+| 字段               | 字节 |
+| ------------------ | ---- |
+| App ID，0 表示结束 | 4    |
+| 之后的长度         | 4    |
+| 状态               | 4    |
+| 更新时间           | 4    |
+| 访问令牌           | 8    |
+| 文本格式的 SHA-1   | 20   |
+| 变更号             | 4    |
+| 二进制数据的 SHA-1 | 20   |
+| 二进制 VDF         | 其余 |
+
+## ufs：自动云规则
+
+```vdf
+"ufs"
+{
+    "quota"        "104857600"
+    "maxnumfiles"  "500"
+    "savefiles"
+    {
+        "0"
+        {
+            "root"       "WinSavedGames"
+            "path"       "CompanyName/Saves"
+            "pattern"    "*.sav"
+            "recursive"  "1"
+        }
+    }
+}
+```
+
+`quota` 是每个用户的空间（字节），`maxnumfiles` 是文件数上限。这里的 `root` 是名称，`remotecache.vdf` 里的是数字。跨平台的 `rootoverrides` 和全部字段见 [Root 路径映射表](../../ROOT_PATH_MAPPING.md)。
+
+**修改本地规则。** Steam 启动时读入这个文件，收到服务器的新数据后会覆盖它，所以改动不会长期有效。待测：[W10](to-verify.md#w10)。游戏没有开通云存储时，改本地规则换不来云端空间：维护者用自己的一个没有开通云存储的应用试过，开始上传时服务器返回 15（拒绝访问）。规则写错会让 Steam 同步错误的文件夹。
