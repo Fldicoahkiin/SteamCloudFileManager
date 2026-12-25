@@ -12,6 +12,7 @@ pub mod config;
 pub mod conflict;
 pub mod connection;
 pub mod connection_log;
+pub mod custom_rules;
 pub mod diagnostics;
 pub mod downloader;
 pub mod file_manager;

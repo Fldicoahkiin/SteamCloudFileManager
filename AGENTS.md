@@ -47,6 +47,7 @@
 | `crates/engine/src/vdf_parser.rs`        | `docs/steam-cloud/file-formats.md` `docs/steam-cloud/README.md` `ROOT_PATH_MAPPING.md` |
 | `crates/engine/src/game_scanner.rs`      | `docs/steam-cloud/file-formats.md`                                                     |
 | `crates/engine/src/appinfo.rs`           | `docs/steam-cloud/file-formats.md`                                                     |
+| `crates/engine/src/custom_rules.rs`      | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                              |
 | `crates/engine/src/appinfo_writer.rs`    | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                              |
 | `crates/engine/src/ufs_text.rs`          | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                              |
 | `crates/engine/src/path_resolver.rs`     | `ROOT_PATH_MAPPING.md`                                                                 |

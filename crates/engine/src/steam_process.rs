@@ -201,7 +201,7 @@ pub fn restart_steam_with_status<F>(tx: Sender<RestartStatus>, on_update: F)
 where
     F: Fn() + Send + 'static,
 {
-    restart_steam_inner(tx, on_update, || Ok(()));
+    restart_steam_inner(tx, on_update, crate::custom_rules::apply_before_start);
 }
 
 // 切换 Steam 账号：关闭 Steam，设置自动登录账号，再带调试参数启动。
@@ -223,7 +223,8 @@ pub fn switch_account_with_status<F>(
         return;
     }
     restart_steam_inner(tx, on_update, move || {
-        set_auto_login_user(&steam_path, &user_id, &account_name)
+        set_auto_login_user(&steam_path, &user_id, &account_name)?;
+        crate::custom_rules::apply_before_start()
     });
 }
 

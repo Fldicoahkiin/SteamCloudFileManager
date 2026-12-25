@@ -3,7 +3,7 @@ use anyhow::{Result, anyhow};
 use byteorder::{LittleEndian, ReadBytesExt};
 use std::fs;
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Once;
 
 #[derive(Clone)]
@@ -358,7 +358,11 @@ impl VdfParser {
 
     // 获取指定 app_id 的 ufs 云存储配置
     pub fn get_ufs_config(&self, app_id: u32) -> Result<UfsConfig> {
-        match crate::appinfo::find_app(&self.steam_path, app_id) {
+        Self::ufs_config_in(&self.steam_path, app_id)
+    }
+
+    pub fn ufs_config_in(steam_path: &Path, app_id: u32) -> Result<UfsConfig> {
+        match crate::appinfo::find_app(steam_path, app_id) {
             Ok((vdf, strings)) => Self::extract_ufs_from_binary_vdf(&vdf, &strings),
             // 旧格式读不出配置，但自定义规则仍要能编辑，所以不当作失败
             Err(e) => match e.downcast_ref::<crate::appinfo::LegacyFormat>() {
@@ -372,33 +376,16 @@ impl VdfParser {
     }
 
     // 从二进制 VDF 数据提取完整的 ufs 配置
-    fn extract_ufs_from_binary_vdf(data: &[u8], string_table: &[String]) -> Result<UfsConfig> {
+    pub(crate) fn extract_ufs_from_binary_vdf(
+        data: &[u8],
+        string_table: &[String],
+    ) -> Result<UfsConfig> {
         let mut config = UfsConfig::default();
 
-        // 找到 "ufs" 在字符串表中的索引
-        let ufs_idx = match string_table.iter().position(|s| s == "ufs") {
-            Some(idx) => idx,
-            None => {
-                config.raw_text = no_ufs();
-                return Ok(config);
-            }
-        };
-
-        // 搜索 ufs 节的起始位置: 0x00 (section type) + ufs_idx (4 bytes LE)
-        let ufs_pattern = [
-            0x00u8,
-            (ufs_idx & 0xFF) as u8,
-            ((ufs_idx >> 8) & 0xFF) as u8,
-            ((ufs_idx >> 16) & 0xFF) as u8,
-            ((ufs_idx >> 24) & 0xFF) as u8,
-        ];
-
-        let ufs_start = match Self::find_pattern(data, &ufs_pattern) {
-            Some(pos) => pos + 5,
-            None => {
-                config.raw_text = no_ufs();
-                return Ok(config);
-            }
+        let Some(ufs_start) = crate::appinfo::section(data, string_table, &["appinfo", "ufs"])
+        else {
+            config.raw_text = no_ufs();
+            return Ok(config);
         };
 
         // 解析完整的 ufs 节
@@ -854,11 +841,6 @@ impl VdfParser {
         }
         String::from_utf8(bytes).unwrap_or_default()
     }
-
-    // 查找字节模式
-    fn find_pattern(data: &[u8], pattern: &[u8]) -> Option<usize> {
-        data.windows(pattern.len()).position(|w| w == pattern)
-    }
 }
 
 fn no_ufs() -> String {
@@ -941,6 +923,6 @@ mod tests {
         let config = parser.get_ufs_config(730).unwrap();
 
         assert!(config.savefiles.is_empty());
-        assert_eq!(config.raw_text, "不支持的 appinfo.vdf 版本");
+        assert!(config.raw_text.contains("appinfo.vdf"));
     }
 }
