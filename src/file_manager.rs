@@ -786,7 +786,7 @@ impl FileOperations {
             return FileOperationResult::Error(i18n.no_files_forgotten().to_string());
         }
 
-        let msg = messages.join("，");
+        let msg = messages.join(&say!("，", ". "));
 
         if total_forgotten > 0 {
             FileOperationResult::SuccessWithRefresh(msg)
@@ -1046,7 +1046,7 @@ impl FileOperations {
             return FileOperationResult::Error(i18n.no_files_deleted().to_string());
         }
 
-        let msg = messages.join("，");
+        let msg = messages.join(&say!("，", ". "));
 
         if total_deleted > 0 {
             FileOperationResult::SuccessWithRefresh(msg)

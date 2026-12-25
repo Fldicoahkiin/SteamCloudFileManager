@@ -135,16 +135,7 @@ impl BackupPreviewDialog {
                         let can_backup = total_files > 0;
 
                         if ui
-                            .add_enabled(
-                                can_backup,
-                                egui::Button::new(RichText::new(i18n.backup_start()).color(
-                                    if can_backup {
-                                        crate::ui::theme::primary_button_text_color(ui.ctx())
-                                    } else {
-                                        crate::ui::theme::muted_color(ui.ctx())
-                                    },
-                                )),
-                            )
+                            .add_enabled(can_backup, egui::Button::new(i18n.backup_start()))
                             .clicked()
                         {
                             action = BackupAction::StartBackup;

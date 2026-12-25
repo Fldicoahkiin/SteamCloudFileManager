@@ -148,11 +148,6 @@ pub fn installed_color(ctx: &egui::Context) -> Color32 {
     }
 }
 
-// 获取主要按钮文字颜色（白色）
-pub fn primary_button_text_color(_ctx: &egui::Context) -> Color32 {
-    Color32::WHITE
-}
-
 // 获取透明颜色
 pub fn transparent_color() -> Color32 {
     Color32::TRANSPARENT
