@@ -206,13 +206,16 @@ fn list_targets() -> Result<Vec<Target>> {
 }
 
 // Steam 客户端界面的后台页面。网页能随意改标题，所以还要核对来源
+/// 能执行脚本的客户端界面：页面的标题和地址。
+pub const CLIENT_UI: [&str; 2] = ["SharedJSContext", "https://steamloopback.host/"];
+
 fn is_client_ui(target: &Target) -> bool {
     target.target_type == "page"
-        && target.title.as_deref() == Some("SharedJSContext")
+        && target.title.as_deref() == Some(CLIENT_UI[0])
         && target
             .url
             .as_deref()
-            .is_some_and(|url| url.starts_with("https://steamloopback.host/"))
+            .is_some_and(|url| url.starts_with(CLIENT_UI[1]))
 }
 
 fn open_socket(target: Target) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {

@@ -90,6 +90,8 @@ pub struct LinkHistory {
     pub online_since: Option<i64>,
     /// 现在连着的服务器。
     pub server: Option<String>,
+    /// 这条连接用的协议，例如 `WebSocket`。
+    pub transport: Option<String>,
     /// 最近的在前。
     pub outages: Vec<Outage>,
 }
@@ -126,7 +128,9 @@ fn parse(text: &str) -> LinkHistory {
         let step = step(message);
         match &step {
             Some(LinkStep::NetworkLost) => device_lost = Some(time),
-            Some(LinkStep::Connecting { server }) => connecting = Some(server.clone()),
+            Some(LinkStep::Connecting { server }) => {
+                connecting = Some((server.clone(), transport(message)));
+            }
             _ => {}
         }
         if let (
@@ -150,12 +154,12 @@ fn parse(text: &str) -> LinkHistory {
             });
             history.online_since = None;
             history.server = None;
+            history.transport = None;
         }
         let Some(outage) = &mut current else {
             // 日志从中间读起时，第一次登录之前的断线没有开头
             if step == Some(LinkStep::LoggedOn) {
-                history.online_since = Some(time);
-                history.server = connecting.take();
+                history.sign_in(time, connecting.take());
             }
             continue;
         };
@@ -172,8 +176,7 @@ fn parse(text: &str) -> LinkHistory {
         outage.add(time, step);
         if restored {
             outage.ended_at = Some(time);
-            history.online_since = Some(time);
-            history.server = connecting.take();
+            history.sign_in(time, connecting.take());
             history.outages.extend(current.take());
         }
     }
@@ -181,6 +184,15 @@ fn parse(text: &str) -> LinkHistory {
     history.outages.reverse();
     history.outages.truncate(KEPT);
     history
+}
+
+impl LinkHistory {
+    fn sign_in(&mut self, time: i64, connection: Option<(String, Option<String>)>) {
+        let (server, transport) = connection.unzip();
+        self.online_since = Some(time);
+        self.server = server;
+        self.transport = transport.flatten();
+    }
 }
 
 impl Outage {
@@ -210,6 +222,12 @@ fn cause(step: &LinkStep, device_lost: bool) -> OutageCause {
         _ if device_lost => OutageCause::Network,
         _ => OutageCause::Closed,
     }
+}
+
+// "Connect() starting connection (eNetQOSLevelLow, cmp1-lax1.steamserver.net:443, WebSocket)"
+fn transport(message: &str) -> Option<String> {
+    let last = message.strip_suffix(')')?.rsplit(", ").next()?;
+    Some(last.to_string())
 }
 
 // "[2026-12-25 07:04:25] [Logged Off, 4, 0] [U:1:1] 内容"，状态和账号不一定有
@@ -379,6 +397,7 @@ mod tests {
             history.server.as_deref(),
             Some("cmp2-dfw2.steamserver.net:27018")
         );
+        assert_eq!(history.transport.as_deref(), Some("WebSocket"));
         assert_eq!(outage.cause, OutageCause::Closed);
         assert_eq!(outage.proxy.as_deref(), Some("127.0.0.1:7979"));
     }

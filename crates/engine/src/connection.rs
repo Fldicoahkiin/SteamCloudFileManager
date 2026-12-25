@@ -163,12 +163,12 @@ pub fn check() -> Connection {
         timed(|| match stage {
             Stage::Installed => steam_path.clone().map(Some).ok_or(Problem::NotFound),
             Stage::Running => steam_process::is_steam_running()
-                .then_some(None)
+                .then(|| Some(steam_process::PROCESS.to_string()))
                 .ok_or(Problem::NotRunning),
             Stage::DebugPort => match cdp_client::find_debug_port() {
-                DebugPort::Steam { port, browser } => {
-                    Ok(Some(format!("127.0.0.1:{port} · {browser}")))
-                }
+                DebugPort::Steam { port, browser } => Ok(Some(format!(
+                    "http://127.0.0.1:{port}/json/version · {browser}"
+                ))),
                 DebugPort::Taken => Err(Problem::PortTaken),
                 DebugPort::Closed => Err(Problem::NoDebugMode),
             },
@@ -176,7 +176,7 @@ pub fn check() -> Connection {
                 client = CdpClient::connect_to_client_ui().ok();
                 client
                     .is_some()
-                    .then_some(None)
+                    .then(|| Some(cdp_client::CLIENT_UI.join(" · ")))
                     .ok_or(Problem::InterfaceStarting)
             }
             Stage::Servers => match &mut client {

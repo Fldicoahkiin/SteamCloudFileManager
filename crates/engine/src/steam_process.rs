@@ -69,6 +69,15 @@ fn start_timed_out() -> String {
     )
 }
 
+/// Steam 主进程的名字。
+pub const PROCESS: &str = if cfg!(target_os = "windows") {
+    "steam.exe"
+} else if cfg!(target_os = "macos") {
+    "steam_osx"
+} else {
+    "steam"
+};
+
 // 检测 Steam 是否正在运行
 pub fn is_steam_running() -> bool {
     #[cfg(target_os = "windows")]

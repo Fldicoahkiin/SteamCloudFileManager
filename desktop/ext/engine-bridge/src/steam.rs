@@ -147,6 +147,8 @@ pub struct LinkHistory {
     /// When Steam signed in; `null` while it is offline.
     pub online_since: Option<f64>,
     pub server: Option<String>,
+    /// The protocol of that connection, such as `WebSocket`.
+    pub transport: Option<String>,
     /// The latest first.
     pub outages: Vec<Outage>,
 }
@@ -320,6 +322,7 @@ impl From<connection_log::LinkHistory> for LinkHistory {
         Self {
             online_since: history.online_since.map(|time| time as f64),
             server: history.server,
+            transport: history.transport,
             outages: history.outages.into_iter().map(Outage::from).collect(),
         }
     }
