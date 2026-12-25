@@ -5,6 +5,7 @@ use crate::vdf_parser::VdfParser;
 use anyhow::{Result as AnyhowResult, anyhow};
 use chrono::TimeZone;
 use eframe::egui;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Instant;
 
@@ -23,6 +24,8 @@ pub fn is_system_app_id(app_id: u32) -> bool {
 pub struct AppHandlers {
     pub steam_manager: Arc<Mutex<SteamWorkerManager>>,
     vdf_parser: Option<VdfParser>,
+    // 第几次连接。推迟执行的断开只对它当时的那次连接有效
+    connection_number: Arc<AtomicU64>,
 }
 
 impl AppHandlers {
@@ -33,6 +36,7 @@ impl AppHandlers {
         Self {
             steam_manager,
             vdf_parser,
+            connection_number: Arc::default(),
         }
     }
 
@@ -81,6 +85,7 @@ impl AppHandlers {
             return;
         }
 
+        self.connection_number.fetch_add(1, Ordering::SeqCst);
         let rx = SteamWorkerManager::connect_async(self.steam_manager.clone(), app_id);
         async_handlers.connect_rx = Some(rx);
     }
@@ -92,8 +97,12 @@ impl AppHandlers {
             return;
         }
         let steam_manager = self.steam_manager.clone();
+        let connection_number = self.connection_number.clone();
+        let current = connection_number.load(Ordering::SeqCst);
         std::thread::spawn(move || {
-            if let Ok(mut manager) = steam_manager.lock() {
+            if let Ok(mut manager) = steam_manager.lock()
+                && connection_number.load(Ordering::SeqCst) == current
+            {
                 manager.disconnect();
             }
         });

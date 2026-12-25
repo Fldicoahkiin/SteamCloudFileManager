@@ -18,6 +18,7 @@ pub struct BackupPreviewDialog {
     pub app_id: u32,
     pub game_name: String,
     pub files: Vec<CloudFile>,
+    pub local_save_paths: Vec<(String, std::path::PathBuf)>, // 这个游戏的本地存档目录
 }
 
 // 有下载链接，或者这台电脑上就有
@@ -26,12 +27,18 @@ fn has_source(file: &CloudFile) -> bool {
 }
 
 impl BackupPreviewDialog {
-    pub fn new(app_id: u32, game_name: String, files: Vec<CloudFile>) -> Self {
+    pub fn new(
+        app_id: u32,
+        game_name: String,
+        files: Vec<CloudFile>,
+        local_save_paths: Vec<(String, std::path::PathBuf)>,
+    ) -> Self {
         Self {
             show: true,
             app_id,
             game_name,
             files,
+            local_save_paths,
         }
     }
 

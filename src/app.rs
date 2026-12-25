@@ -1173,6 +1173,7 @@ impl eframe::App for SteamCloudApp {
                 app_id,
                 game_name,
                 self.file_list.files.clone(),
+                self.file_list.local_save_paths.clone(),
             ));
             self.dialogs.show_backup = false;
         }
@@ -1186,6 +1187,7 @@ impl eframe::App for SteamCloudApp {
                     let app_id = preview.app_id;
                     let game_name = preview.game_name.clone();
                     let files = preview.files.clone();
+                    let local_save_paths = preview.local_save_paths.clone();
                     self.dialogs.backup_preview = None;
 
                     // 启动备份任务
@@ -1193,7 +1195,7 @@ impl eframe::App for SteamCloudApp {
                         app_id,
                         game_name,
                         files,
-                        self.file_list.local_save_paths.clone(),
+                        local_save_paths,
                         &mut self.dialogs,
                         &mut self.async_handlers,
                     );

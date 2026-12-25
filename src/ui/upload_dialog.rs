@@ -84,6 +84,8 @@ impl UploadPreviewDialog {
                                 .clicked()
                         {
                             self.queue.tasks.clear();
+                            self.editing_index = None;
+                            self.editing_path.clear();
                         }
                     });
                 });

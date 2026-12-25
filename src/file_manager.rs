@@ -420,11 +420,12 @@ impl Default for FileService {
     }
 }
 
-// 按接口的结果标出文件在不在云端。只改 root 0：其他 Root 的文件名在接口里写法不同
+// 按接口的结果更新文件在不在云端和大小。只改 root 0：其他 Root 的文件名在接口里写法不同
 fn mark_files_in_cloud(files: &mut [CloudFile], current: &[crate::steam_worker::WorkerCloudFile]) {
     for file in files.iter_mut().filter(|file| file.root == 0) {
         if let Some(now) = current.iter().find(|now| now.name == file.name) {
             file.is_persisted = now.is_persisted;
+            file.size = now.size;
         }
     }
 }
@@ -608,13 +609,16 @@ impl FileOperations {
             .iter()
             .filter_map(|&index| files.get(index))
             .collect();
+        // 不同 Root 下有同名文件时，全部按 Root 分文件夹放，不互相覆盖。
+        // macOS 和 Windows 上只有大小写不同的名字也是同一个文件
+        let same_name = selected.iter().any(|file| {
+            selected.iter().any(|other| {
+                other.root != file.root && other.name.to_lowercase() == file.name.to_lowercase()
+            })
+        });
         selected
             .iter()
             .map(|&file| {
-                // 不同 Root 下的同名文件各放各的文件夹，不互相覆盖
-                let same_name = selected
-                    .iter()
-                    .any(|other| other.name == file.name && other.root != file.root);
                 let base_dir = if same_name {
                     base_dir.join(crate::backup::get_root_folder_name(file.root))
                 } else {
@@ -833,6 +837,7 @@ impl FileOperations {
         let mut total_deleted = 0;
         let mut all_failed = Vec::new();
         let mut ufs_no_local: Vec<String> = Vec::new(); // 自动云同步文件但本地不存在
+        let mut ufs_local_deleted = 0;
 
         // API 域文件 (root=0)：使用 Steam API 删除
         if !api_cloud_files.is_empty() {
@@ -867,6 +872,7 @@ impl FileOperations {
                                     path.display()
                                 );
                                 total_deleted += 1;
+                                ufs_local_deleted += 1;
                             }
                             Err(e) => {
                                 tracing::error!(
@@ -999,12 +1005,6 @@ impl FileOperations {
         }
 
         // 自动云同步文件删除后触发云同步
-        let ufs_local_deleted = ufs_files.len()
-            - ufs_no_local.len()
-            - all_failed
-                .iter()
-                .filter(|f| ufs_files.iter().any(|u| u.name == f.name))
-                .count();
         if ufs_local_deleted > 0 || ufs_api_success > 0 {
             tracing::info!(
                 "触发云同步 (本地删除={}, API删除={})...",
@@ -1627,8 +1627,8 @@ mod tests {
 
     #[test]
     fn files_with_one_name_in_two_roots_are_downloaded_to_two_places() {
-        let in_root = |root| crate::steam_api::CloudFile {
-            name: "save.dat".to_string(),
+        let in_root = |name: &str, root| crate::steam_api::CloudFile {
+            name: name.to_string(),
             size: 1,
             timestamp: None,
             is_persisted: true,
@@ -1638,16 +1638,25 @@ mod tests {
         };
         let base = std::path::Path::new("downloads");
 
-        let tasks = FileOperations::prepare_download_tasks(
-            480,
-            &[in_root(0), in_root(1)],
-            &[0, 1],
-            base,
-            &[],
-        );
-        assert_ne!(tasks[0].base_dir, tasks[1].base_dir);
+        let files = [
+            in_root("save.dat", 0),
+            in_root("Save.dat", 1),
+            in_root("root0_Default(API)/save.dat", 2),
+        ];
+        let tasks = FileOperations::prepare_download_tasks(480, &files, &[0, 1, 2], base, &[]);
+        let places: std::collections::HashSet<_> = tasks
+            .iter()
+            .map(|task| {
+                task.base_dir
+                    .join(&task.file.name)
+                    .to_string_lossy()
+                    .to_lowercase()
+            })
+            .collect();
+        assert_eq!(places.len(), 3);
 
-        let alone = FileOperations::prepare_download_tasks(480, &[in_root(1)], &[0], base, &[]);
+        let alone =
+            FileOperations::prepare_download_tasks(480, &[in_root("save.dat", 1)], &[0], base, &[]);
         assert_eq!(alone[0].base_dir, base);
     }
 
