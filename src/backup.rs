@@ -220,7 +220,8 @@ impl BackupManager {
                 file,
                 &target_path,
                 local_copy.as_deref(),
-                Some(steam_manager),
+                // 接口按文件名读 root 0，其他 Root 的同名文件会读错
+                (file.root == 0).then_some(steam_manager),
             ) {
                 Ok(_) => {
                     tracing::debug!("备份成功: {}", file.name);

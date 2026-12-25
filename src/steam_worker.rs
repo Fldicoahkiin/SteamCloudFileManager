@@ -33,6 +33,9 @@ pub enum WorkerRequest {
     ForgetFile {
         filename: String,
     },
+    SetLanguage {
+        english: bool,
+    },
     IsCloudEnabledForAccount,
     IsCloudEnabledForApp,
     SetCloudEnabledForApp {
@@ -118,6 +121,7 @@ pub struct SteamWorkerManager {
     stdin: Option<ChildStdin>,
     response_rx: Option<Receiver<WorkerResponse>>,
     app_id: u32,
+    language: crate::i18n::Language, // Worker 的错误说明用的语言
 }
 
 impl Default for SteamWorkerManager {
@@ -133,6 +137,7 @@ impl SteamWorkerManager {
             stdin: None,
             response_rx: None,
             app_id: 0,
+            language: crate::i18n::error_language(),
         }
     }
 
@@ -142,12 +147,13 @@ impl SteamWorkerManager {
             return Ok(());
         }
 
+        self.language = crate::i18n::error_language();
         let exe_path = std::env::current_exe()?;
         tracing::info!("启动 Steam Worker 子进程: {:?}", exe_path);
 
         let mut child = Command::new(&exe_path)
             .arg("--steam-worker")
-            .env(LANGUAGE_VARIABLE, crate::i18n::error_language().to_config())
+            .env(LANGUAGE_VARIABLE, self.language.to_config())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -381,6 +387,17 @@ impl SteamWorkerManager {
         self.request_with_timeout(req, REQUEST_TIMEOUT, extract)
     }
 
+    fn follow_language(&mut self, language: crate::i18n::Language) -> Result<()> {
+        if self.language != language {
+            self.send_request(&WorkerRequest::SetLanguage {
+                english: language == crate::i18n::Language::English,
+            })?;
+            self.receive_response_timeout(REQUEST_TIMEOUT)?;
+            self.language = language;
+        }
+        Ok(())
+    }
+
     // 协议没有请求 id：一旦收包失败，晚到的响应会被下一个请求读走。
     // 所以任何发送/接收失败都直接终止 Worker，由调用方重新连接。
     fn request_with_timeout<T, F>(
@@ -392,8 +409,11 @@ impl SteamWorkerManager {
     where
         F: FnOnce(WorkerResponse) -> Result<T>,
     {
+        // 界面换了语言，先告诉正在运行的 Worker
+        let language = crate::i18n::error_language();
         let resp = match self
-            .send_request(req)
+            .follow_language(language)
+            .and_then(|_| self.send_request(req))
             .and_then(|_| self.receive_response_timeout(timeout))
         {
             Ok(resp) => resp,
@@ -564,6 +584,15 @@ fn handle_worker_request(
 ) -> WorkerResponse {
     match request {
         WorkerRequest::Ping => WorkerResponse::Pong,
+
+        WorkerRequest::SetLanguage { english } => {
+            crate::i18n::set_error_language(if english {
+                crate::i18n::Language::English
+            } else {
+                crate::i18n::Language::Chinese
+            });
+            WorkerResponse::Ok
+        }
 
         WorkerRequest::Exit => {
             manager.disconnect();
