@@ -36,5 +36,5 @@ Closes #
 - [ ] 代码遵循项目规范 / Code follows project conventions
 - [ ] 已运行 `cargo clippy` 无警告 / Ran `cargo clippy` with no warnings
 - [ ] 已运行 `cargo fmt` / Ran `cargo fmt`
-- [ ] 已更新相关文档（如需要）/ Updated documentation (if needed)
+- [ ] 已运行 `just docs master` 并更新列出的文档（如需要）/ Ran `just docs master` and updated the listed documents (if needed)
 - [ ] 提交信息清晰 / Commit messages are clear

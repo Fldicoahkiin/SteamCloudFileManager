@@ -39,7 +39,7 @@
 
 1. Fork 本仓库
 2. 创建你的分支：`git checkout -b feature/your-feature`
-3. 开发前请阅读代码结构（见 README 中的项目结构）
+3. 开发前请阅读 [AGENTS.md](AGENTS.md)：代码结构、命令和文档同步的规则
 4. 确保代码通过检查：
    ```bash
    cargo fmt
@@ -107,7 +107,7 @@ We maintain a [Root Path Mapping Table](ROOT_PATH_MAPPING.md). Contributions wel
 
 1. Fork this repository
 2. Create your branch: `git checkout -b feature/your-feature`
-3. Read the project structure in README before coding
+3. Read [AGENTS.md](AGENTS.md) (in Chinese) before coding: code layout, commands, and which documents to update
 4. Ensure your code passes checks:
    ```bash
    cargo fmt

@@ -16,3 +16,7 @@ check: fmt-check
 # Build release version
 build:
 	cargo build --release
+
+# List the documents a change may affect; `just docs master` compares with a branch
+docs base="HEAD":
+	scripts/docs-affected.sh {{base}}
