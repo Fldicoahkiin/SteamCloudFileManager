@@ -7,6 +7,7 @@ import { dialog, gameTitle, preferences, review } from "../state";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Button, ExperimentTag, Field, IconButton, Loading, Segments } from "../ui/controls";
+import { counted } from "../ui/counted";
 import { formatSize } from "../ui/format";
 
 /** Where Steam looks for a game's saves, and folders linked into its cloud folder. */
@@ -110,8 +111,10 @@ function Links(props: { game: Game }) {
   const links = resource(() => Locations.links(props.game.appId));
   const adding = signal(false);
   const error = signal<string | null>(null);
+  const note = signal<string | null>(null);
   const run = async (work: () => Promise<unknown>) => {
     error.set(null);
+    note.set(null);
     try {
       await work();
     } catch (failure) {
@@ -123,6 +126,18 @@ function Links(props: { game: Game }) {
     const files = await Dialogs.filesIn(link.localFolder);
     if (files.length === 0) error.set(t("links.nothing"));
     else review(props.game, { kind: "upload", picked: files, folder: link.cloudFolder });
+  };
+  const importRules = async () => {
+    const [file] = await Dialogs.pickFiles(t("links.import"));
+    if (!file) return;
+    const count = await Locations.importRules(props.game.appId, file.path);
+    note.set(count === 0 ? t("links.nothingNew") : counted("links.imported", count));
+  };
+  const exportRules = async () => {
+    const path = await Dialogs.saveFile(t("links.export"), `links-${props.game.appId}.json`);
+    if (!path) return;
+    await Locations.exportRules(props.game.appId, path);
+    note.set(t("links.exported"));
   };
   return (
     <View class="gap-3 border-t border-border pt-4">
@@ -141,7 +156,7 @@ function Links(props: { game: Game }) {
             </Text>
           </View>
           {link.state === "missing" ? (
-            <Button label={t("links.again")} onPress={() => void run(() => Locations.relink(props.game.appId, link.id))} />
+            <Button label={t("links.confirm")} onPress={() => void run(() => Locations.relink(props.game.appId, link.id))} />
           ) : null}
           {link.state === "linked" && preferences().cloudChanges ? (
             <Button icon="upload" label={t("links.upload")} onPress={() => void run(() => upload(link))} />
@@ -159,10 +174,15 @@ function Links(props: { game: Game }) {
           }}
         />
       ) : (
-        <View class="flex-row">
+        <View class="flex-row gap-2">
           <Button label={t("links.add")} onPress={() => adding.set(true)} />
+          <Button variant="ghost" label={t("links.import")} onPress={() => void run(importRules)} />
+          {(links() ?? []).length > 0 ? (
+            <Button variant="ghost" label={t("links.export")} onPress={() => void run(exportRules)} />
+          ) : null}
         </View>
       )}
+      {note() ? <Text class="text-sm text-muted-foreground">{note()!}</Text> : null}
       {error() ? <Text class="select-text text-sm text-destructive">{error()!}</Text> : null}
     </View>
   );

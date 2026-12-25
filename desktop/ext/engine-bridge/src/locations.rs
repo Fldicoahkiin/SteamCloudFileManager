@@ -1,12 +1,15 @@
 use crate::off_ui;
 use anyhow::anyhow;
 use nsh_core::prelude::*;
+use std::io::Read;
 use std::path::PathBuf;
 use steam_cloud_engine::{
-    config, game_files,
+    config, game_files, link_rules,
     symlink_manager::{LinkDirection, LinkStatus, SymlinkConfig, SymlinkManager},
     vdf_parser::VdfParser,
 };
+
+const MAX_RULES_SIZE: u64 = 1024 * 1024;
 
 /// Where Steam looks for some of a game's saves.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -164,6 +167,29 @@ impl Locations {
                 LinkStatus::NotExists | LinkStatus::Conflict => {}
             }
             config::remove_symlink_config(&id)
+        })
+        .await
+    }
+
+    /// Writes the game's links to a file that works on other computers too.
+    pub async fn export_rules(app_id: u32, path: String) -> Result<(), String> {
+        off_ui(move || {
+            Ok(std::fs::write(
+                path,
+                link_rules::export(&VdfParser::new()?, app_id)?,
+            )?)
+        })
+        .await
+    }
+
+    /// Lists the links of a rule file as missing, for the user to make one by one. Gives how many are new.
+    pub async fn import_rules(app_id: u32, path: String) -> Result<u32, String> {
+        off_ui(move || {
+            let mut text = String::new();
+            std::fs::File::open(path)?
+                .take(MAX_RULES_SIZE)
+                .read_to_string(&mut text)?;
+            Ok(link_rules::import(&VdfParser::new()?, app_id, &text)? as u32)
         })
         .await
     }

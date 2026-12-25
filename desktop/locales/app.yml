@@ -1141,8 +1141,8 @@ links.broken:
   en: "Leads somewhere else, or the folder is gone"
   zh: "指向别处，或文件夹不见了"
 links.missing:
-  en: "The link is gone"
-  zh: "链接不见了"
+  en: "Not linked"
+  zh: "没有链接"
 links.blocked:
   en: "Something else is in its place"
   zh: "位置被别的内容占了"
@@ -1170,9 +1170,6 @@ links.steamText:
 links.confirm:
   en: "Link"
   zh: "建立链接"
-links.again:
-  en: "Link Again"
-  zh: "重新链接"
 links.upload:
   en: "Upload…"
   zh: "上传…"
@@ -1188,6 +1185,24 @@ setup.signInHelp:
 steam.signIn:
   en: "Sign in to Steam again"
   zh: "请在 Steam 里重新登录"
+links.import:
+  en: "Import Rules…"
+  zh: "导入规则…"
+links.export:
+  en: "Export Rules…"
+  zh: "导出规则…"
+links.imported:
+  en: "%{count} links added below. Check each folder, then link it."
+  zh: "已列出 %{count} 个链接。请核对文件夹，再逐个建立链接。"
+links.imported.one:
+  en: "1 link added. Check its folder, then link it."
+  zh: "已列出 1 个链接。请核对文件夹，再建立链接。"
+links.nothingNew:
+  en: "Every link in the file is already here."
+  zh: "文件里的链接都已经有了。"
+links.exported:
+  en: "Rules saved. Anyone with this game can import them."
+  zh: "规则已保存，有这个游戏的人都可以导入。"
 outcome.cloudNotRead:
   en: ". The cloud could not be read, so newer versions there are not included."
   zh: "。没能读取云端，那边如果有更新的版本，不在其中"

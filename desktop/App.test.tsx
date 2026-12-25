@@ -66,6 +66,7 @@ async function openApp(setup: Setup = {}) {
   const retried: number[] = [];
   const saved: Preferences[] = [];
   const switched: string[] = [];
+  const imported: string[] = [];
   let userId = "1";
   let list: OperationList = { revision: 0, operations: [] };
   const app = await open("./App.tsx", {
@@ -115,6 +116,10 @@ async function openApp(setup: Setup = {}) {
           raw: '"ufs" {}',
         }),
         "Locations.links": async () => setup.links ?? [],
+        "Locations.importRules": async (_app: number, path: string) => {
+          imported.push(path);
+          return 1;
+        },
         "Dialogs.pickFiles": async () => setup.picked ?? [],
         "History.syncs": async () => [],
         "History.snapshots": async () => [snapshot],
@@ -145,7 +150,7 @@ async function openApp(setup: Setup = {}) {
       },
     },
   });
-  return { app, asked, retried, saved, switched };
+  return { app, asked, retried, saved, switched, imported };
 }
 
 async function openGame(setup: Setup = {}) {
@@ -225,6 +230,14 @@ test("while Steam waits for a sign-in, a change says so and offers no restart", 
   await app.press("Delete from Cloud…");
   expect(app.shows("Steam shows a sign-in window and waits for you. Type your password there, or scan the code.")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(false);
+});
+
+test("link rules from a file are listed for the user to check", async () => {
+  const { app, imported } = await openGame({ picked: [{ path: "/rules/links-480.json", name: "links-480.json", size: 10 }] });
+  await app.press("label:Save Locations");
+  await app.press("Import Rules…");
+  expect(imported).toEqual(["/rules/links-480.json"]);
+  expect(app.shows("1 link added. Check its folder, then link it.")).toBe(true);
 });
 
 test("files hidden by a search are not acted on", async () => {

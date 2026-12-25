@@ -133,12 +133,9 @@ impl SymlinkManager {
             .join("remote")
     }
 
-    // 创建软链接
-    pub fn create_symlink(&self, config: &SymlinkConfig) -> Result<()> {
+    // 云端文件夹的名字和本地文件夹能不能用来建链接
+    pub(crate) fn check(&self, config: &SymlinkConfig) -> Result<()> {
         let remote_dir = self.get_remote_dir(config.app_id);
-        let link_path = config.get_link_path(&remote_dir);
-        let target_path = config.get_target_path(&remote_dir);
-
         let subfolder = config.remote_subfolder.as_str();
         ensure!(
             !subfolder.trim_matches(['/', '\\', '.', ' ']).is_empty()
@@ -160,6 +157,15 @@ impl SymlinkManager {
                 "This folder and Steam's cloud folder are inside one another: {local}"
             )
         );
+        Ok(())
+    }
+
+    // 创建软链接
+    pub fn create_symlink(&self, config: &SymlinkConfig) -> Result<()> {
+        let remote_dir = self.get_remote_dir(config.app_id);
+        let link_path = config.get_link_path(&remote_dir);
+        let target_path = config.get_target_path(&remote_dir);
+        self.check(config)?;
 
         // 链接的位置只能是空的：里面有文件时不动它
         if let Ok(existing) = link_path.symlink_metadata() {
@@ -176,6 +182,7 @@ impl SymlinkManager {
         if config.direction == LinkDirection::LocalToRemote {
             fs::create_dir_all(&target_path)?;
         }
+        let local = config.local_path.display();
         ensure!(
             target_path.is_dir(),
             say!(
@@ -394,7 +401,7 @@ impl SymlinkManager {
 }
 
 // 获取当前平台名称
-fn get_current_platform() -> &'static str {
+pub(crate) fn get_current_platform() -> &'static str {
     #[cfg(target_os = "windows")]
     {
         "windows"

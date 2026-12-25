@@ -189,7 +189,6 @@ pub fn is_save(steam: &VdfParser, app_id: u32, cloud_name: &str) -> bool {
     root == 0 || is_controller_layout(app_id, root, name) || recorded() || ruled()
 }
 
-// 不含 `..` 和绝对路径；`%名字%` 开头却不认识的 Root 会被当成 Root 0，Steam 可能另有解释，也不接受
 /// Steam 按哪些规则找一个游戏的存档。
 #[derive(Debug, Clone, PartialEq)]
 pub struct SaveRule {
@@ -244,6 +243,7 @@ pub fn save_rules(steam: &VdfParser, app_id: u32, rules: &[SaveFileConfig]) -> V
         .collect()
 }
 
+// 不含 `..` 和绝对路径；`%名字%` 开头却不认识的 Root 会被当成 Root 0，Steam 可能另有解释，也不接受
 fn stays_in_its_root(root: u32, name: &str) -> bool {
     path_within(Path::new(""), name).is_ok() && !(root == 0 && name.starts_with('%'))
 }

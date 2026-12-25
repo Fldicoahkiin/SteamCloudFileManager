@@ -42,6 +42,16 @@ impl Dialogs {
             .collect())
     }
 
+    /// Where the user wants a new file; `null` when they cancelled.
+    pub async fn save_file(title: String, name: String) -> Result<Option<String>, String> {
+        let picked = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .set_file_name(name)
+            .save_file()
+            .await;
+        Ok(picked.map(|file| file.path().display().to_string()))
+    }
+
     /// Everything inside `folder`, named from there.
     pub async fn files_in(folder: String) -> Result<Vec<LocalFile>, String> {
         crate::off_ui(move || {
