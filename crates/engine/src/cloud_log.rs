@@ -170,7 +170,11 @@ impl SyncSession {
         } else if message.starts_with("Failed sync") {
             self.outcome = SyncOutcome::Failed;
             self.offline = message.contains("[login=false]");
-        } else if (message == "Eval complete" || message == "Init cache request complete")
+        } else if (message == "Eval complete"
+            || message == "Init cache request complete"
+            // 查配额也写成一次同步；没有改动的同步最后只写记录文件
+            || message.starts_with("GetAppQuotaUsage - ")
+            || message.starts_with("YldWriteCacheDirectoryToFile - "))
             && self.outcome == SyncOutcome::Unfinished
         {
             self.outcome = SyncOutcome::Checked;
@@ -248,6 +252,15 @@ mod tests {
             (Some(9), Some(10))
         );
         assert_eq!(session.mode.as_deref(), Some("delta"));
+    }
+
+    #[test]
+    fn asking_for_the_quota_is_no_sync_still_running() {
+        let log = "\
+[2026-12-25 01:16:53] [AppID 760] Starting sync (Get App Quota Usage,)
+[2026-12-25 01:16:53] [AppID 760] GetAppQuotaUsage - Success
+";
+        assert_eq!(parse(log, |_| true)[&760][0].outcome, SyncOutcome::Checked);
     }
 
     #[test]

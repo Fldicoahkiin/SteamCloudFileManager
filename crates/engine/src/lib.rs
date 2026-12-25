@@ -28,6 +28,7 @@ pub mod snapshot;
 pub mod steam_process;
 pub mod steam_worker;
 pub mod symlink_manager;
+pub mod sync_state;
 pub mod ufs_dump;
 pub mod ufs_text;
 pub mod update;

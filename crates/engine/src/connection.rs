@@ -2,7 +2,9 @@
 //! 状态由后台线程更新，界面等它变化。
 
 use crate::cdp_client::{CdpClient, DebugPort};
-use crate::{cdp_client, path_resolver, steam_process, user_manager, vdf_parser::VdfParser};
+use crate::{
+    cdp_client, path_resolver, steam_process, sync_state, user_manager, vdf_parser::VdfParser,
+};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -62,6 +64,10 @@ pub struct Connection {
     pub user_name: Option<String>,
     pub port: u16,
     pub stages: Vec<StageStatus>,
+    /// 账号设置里 Steam 云是不是开着；连不上界面时不知道。
+    pub cloud_enabled: Option<bool>,
+    /// 同步日志或状态上次变化的时间，Unix 毫秒。
+    pub synced_at: i64,
 }
 
 impl Connection {
@@ -189,6 +195,10 @@ pub fn check() -> Connection {
                 .into_iter()
                 .find(|user| Some(&user.user_id) == user_id.as_ref())
                 .and_then(|user| user.persona_name)
+        }),
+        cloud_enabled: client.as_mut().and_then(CdpClient::cloud_enabled),
+        synced_at: steam.as_ref().map_or(0, |steam| {
+            sync_state::changed_at(steam.get_steam_path(), steam.get_user_id())
         }),
         steam_path,
         user_id,

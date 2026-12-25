@@ -331,6 +331,13 @@ impl CdpClient {
             .is_ok_and(|value| value == true)
     }
 
+    /// 账号设置里的「启用 Steam 云同步」；认不出的版本返回 None。
+    pub fn cloud_enabled(&mut self) -> Option<bool> {
+        self.evaluate("window.settingsStore?.m_ClientSettings?.cloud_enabled ?? null")
+            .ok()?
+            .as_bool()
+    }
+
     // 发送命令并等待响应
     fn send_command(&mut self, method: &str, params: Value) -> Result<Value> {
         self.message_id += 1;
