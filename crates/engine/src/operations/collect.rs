@@ -147,7 +147,7 @@ impl<S: SteamService> Runner<'_, S> {
         let mut failed = Vec::new();
         for found in &files {
             let time = found.version().and_then(|version| version.time);
-            let saved = self.read(found).and_then(|data| {
+            let saved = self.read(app.id, found).and_then(|data| {
                 size += data.len() as u64;
                 writer.add(&found.file.cloud_name, found.side(), &data, time)
             });
@@ -229,7 +229,9 @@ impl<S: SteamService> Runner<'_, S> {
             if self.recorder.is_cancelled() {
                 return Ok(OperationState::Cancelled);
             }
-            let result = self.read(found).and_then(|data| save(found, &data));
+            let result = self
+                .read(self.app.id, found)
+                .and_then(|data| save(found, &data));
             self.take_calls(step);
             let name = &found.file.cloud_name;
             match result {
@@ -249,7 +251,7 @@ impl<S: SteamService> Runner<'_, S> {
     }
 
     // 本地内容和云端一样时直接读本地，不用下载
-    fn read(&self, found: &Found) -> Result<Vec<u8>> {
+    fn read(&self, app_id: u32, found: &Found) -> Result<Vec<u8>> {
         if matches!(
             found.file.status,
             FileStatus::Synced | FileStatus::LocalOnly
@@ -258,7 +260,7 @@ impl<S: SteamService> Runner<'_, S> {
             return read_file(path);
         }
         match (&self.service, &found.remote) {
-            (Ok(service), Some(remote)) => service.download(remote),
+            (Ok(service), Some(remote)) => service.download(app_id, remote),
             _ => {
                 let reason = found.offline.clone().unwrap_or_default();
                 bail!(say!(

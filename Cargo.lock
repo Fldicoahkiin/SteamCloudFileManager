@@ -5105,6 +5105,7 @@ dependencies = [
  "walkdir",
  "winapi",
  "yaml_serde",
+ "zip",
 ]
 
 [[package]]

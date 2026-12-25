@@ -221,7 +221,7 @@ impl<S: SteamService> Runner<'_, S> {
             let mut saved = None;
             if let (Some(_), Some(remote)) = (file.cloud, &file.remote) {
                 let time = i64::try_from(remote.timestamp).ok();
-                let data = self.service()?.download(remote);
+                let data = self.service()?.download(self.app.id, remote);
                 self.take_calls(step);
                 writer
                     .add(name, Side::Cloud, &data.with_context(failed)?, time)
@@ -456,7 +456,7 @@ impl<S: SteamService> Runner<'_, S> {
                     .remote
                     .as_ref()
                     .with_context(|| say!("云端没有这个文件", "The file is not in the cloud"))?;
-                let data = self.service()?.download(remote)?;
+                let data = self.service()?.download(self.app.id, remote)?;
                 unchanged(path, file.change)?;
                 replace(path, &data, remote.timestamp)
             }

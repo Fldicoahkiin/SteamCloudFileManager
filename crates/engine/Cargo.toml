@@ -34,6 +34,7 @@ ureq = "3.5.0"
 uuid = { version = "1.28.0", features = [ "v4" ] }
 walkdir = "2.5.0"
 yaml_serde = "0.10.7"
+zip = { version = "9.7.0", default-features = false, features = [ "deflate" ] }
 
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3.9", features = [

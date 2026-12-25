@@ -10,6 +10,7 @@ use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::cell::RefCell;
+use std::io::{Cursor, Read};
 use std::time::{Duration, Instant};
 
 const DEVICE_NAME: &str = "Steam Cloud File Manager";
@@ -29,6 +30,9 @@ const HTTP_POST: i32 = 3;
 const HTTP_PUT: i32 = 4;
 
 const ALL_PLATFORMS: u32 = u32::MAX;
+
+// ESteamRealm::SteamGlobal
+const REALM_GLOBAL: u32 = 1;
 
 // ---- 消息格式，字段编号见 SteamDatabase/Protobufs 的 steammessages_*.proto ----
 
@@ -148,11 +152,40 @@ pub struct UploadBlock {
 }
 
 #[derive(Clone, PartialEq, Message)]
-struct HttpHeader {
+pub struct HttpHeader {
     #[prost(string, tag = "1")]
     name: String,
     #[prost(string, tag = "2")]
     value: String,
+}
+
+#[derive(Message)]
+struct DownloadRequest {
+    #[prost(uint32, tag = "1")]
+    appid: u32,
+    #[prost(string, tag = "2")]
+    filename: String,
+    #[prost(uint32, tag = "3")]
+    realm: u32,
+}
+
+#[derive(Message)]
+struct DownloadResponse {
+    // 传输的大小和原始大小；不同时内容是压缩过的
+    #[prost(uint32, tag = "2")]
+    file_size: u32,
+    #[prost(uint32, tag = "3")]
+    raw_file_size: u32,
+    #[prost(string, tag = "7")]
+    url_host: String,
+    #[prost(string, tag = "8")]
+    url_path: String,
+    #[prost(bool, tag = "9")]
+    use_https: bool,
+    #[prost(message, repeated, tag = "10")]
+    request_headers: Vec<HttpHeader>,
+    #[prost(bool, tag = "11")]
+    encrypted: bool,
 }
 
 #[derive(Message)]
@@ -201,8 +234,8 @@ pub(crate) struct CompleteBatchRequest {
 pub trait SteamService {
     /// 调用一个服务接口，收发 protobuf 消息体。
     fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>>;
-    /// 下载云文件的内容。
-    fn download(&self, file: &RemoteFile) -> Result<Vec<u8>>;
+    /// 从 Steam 给出的地址下载，最多 `limit` 字节。
+    fn get(&self, url: &str, headers: &[HttpHeader], limit: u64) -> Result<Vec<u8>>;
     /// 发送文件的一段。
     fn send(&self, block: &UploadBlock, body: &[u8]) -> Result<()>;
 }
@@ -317,21 +350,21 @@ impl SteamService for SteamClientConnection {
         unpack(method, &BASE64_STANDARD.decode(reply)?)
     }
 
-    fn download(&self, file: &RemoteFile) -> Result<Vec<u8>> {
-        if file.url.is_empty() {
-            bail!(say!(
-                "Steam 没有给出下载地址",
-                "Steam gave no address to download from"
-            ));
+    fn get(&self, url: &str, headers: &[HttpHeader], limit: u64) -> Result<Vec<u8>> {
+        let mut request = agent().get(url);
+        for header in headers {
+            if !header.name.eq_ignore_ascii_case("host") {
+                request = request.header(&header.name, &header.value);
+            }
         }
         let failed = || say!("下载失败", "The download failed");
-        let mut response = agent().get(&file.url).call().with_context(failed)?;
+        let mut response = request.call().with_context(failed)?;
         let status = response.status();
         ensure!(status.is_success(), "{}: HTTP {status}", failed());
         response
             .body_mut()
             .with_config()
-            .limit(u64::from(file.file_size) * 2 + 1024 * 1024)
+            .limit(limit)
             .read_to_vec()
             .with_context(failed)
     }
@@ -468,15 +501,58 @@ impl<S: SteamService> CloudService<S> {
     }
 
     /// 下载一个文件，内容和 Steam 记录的 SHA-1 一致才算成功。
-    pub fn download(&self, file: &RemoteFile) -> Result<Vec<u8>> {
+    pub fn download(&self, app_id: u32, file: &RemoteFile) -> Result<Vec<u8>> {
+        // 文件列表里的地址少一次请求，但刚上传的文件在那里可能是 404
+        if !file.url.is_empty() {
+            let size = u64::from(file.file_size);
+            if let Ok(data) = self.fetch(file, &file.url, &[], size, Ok) {
+                return Ok(data);
+            }
+        }
+        let place: DownloadResponse = self.call(
+            "Cloud.ClientFileDownload#1",
+            DownloadRequest {
+                appid: app_id,
+                filename: file.filename.clone(),
+                realm: REALM_GLOBAL,
+            },
+        )?;
+        ensure!(
+            place.use_https && !place.encrypted,
+            say!(
+                "不支持 Steam 给出的下载方式",
+                "The way Steam offers this download is not supported"
+            )
+        );
+        let url = format!("https://{}{}", place.url_host, place.url_path);
+        let size = u64::from(place.file_size);
+        let is_compressed = place.file_size != place.raw_file_size;
+        self.fetch(file, &url, &place.request_headers, size, |data| {
+            if is_compressed {
+                unzip(&data, u64::from(place.raw_file_size))
+            } else {
+                Ok(data)
+            }
+        })
+    }
+
+    fn fetch(
+        &self,
+        file: &RemoteFile,
+        url: &str,
+        headers: &[HttpHeader],
+        size: u64,
+        unpack: impl FnOnce(Vec<u8>) -> Result<Vec<u8>>,
+    ) -> Result<Vec<u8>> {
         self.recorded("HTTPS GET", || {
-            let data = self.steam.download(file)?;
-            if hex(&Sha1::digest(&data)) != file.file_sha.to_lowercase() {
-                bail!(say!(
+            let data = unpack(self.steam.get(url, headers, size * 2 + 1024 * 1024)?)?;
+            ensure!(
+                hex(&Sha1::digest(&data)) == file.file_sha.to_lowercase(),
+                say!(
                     "下载的内容和 Steam 记录的 SHA-1 不一致",
                     "The downloaded content does not match the SHA-1 Steam recorded"
-                ));
-            }
+                )
+            );
             Ok(data)
         })
     }
@@ -669,6 +745,14 @@ impl<S: SteamService> CloudService<S> {
     }
 }
 
+// Steam 客户端把大一些的文件压缩成只有一个文件的 zip
+fn unzip(data: &[u8], size: u64) -> Result<Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(data))?;
+    let mut content = Vec::new();
+    archive.by_index(0)?.take(size).read_to_end(&mut content)?;
+    Ok(content)
+}
+
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -677,6 +761,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use std::io::Write;
 
     // 记录调用的假 Steam；`refused` 里的文件拒绝改动，`stuck` 里的答应了但不改，
     // `silent` 里的改了但没有回应，`unreadable` 里的下载不了，
@@ -689,6 +774,8 @@ pub(crate) mod tests {
         pub(crate) silent: Vec<&'static str>,
         pub(crate) unreadable: Vec<&'static str>,
         pub(crate) replaced_after_download: Vec<&'static str>,
+        /// 列表里的下载地址还取不到内容。
+        pub(crate) just_uploaded: bool,
         pub(crate) lists_without_reply: RefCell<usize>,
         pub(crate) calls: RefCell<Vec<(String, Vec<u8>)>>,
         pub(crate) sent: RefCell<Vec<u8>>,
@@ -743,19 +830,26 @@ pub(crate) mod tests {
     }
 
     impl SteamService for FakeSteam {
-        fn download(&self, file: &RemoteFile) -> Result<Vec<u8>> {
-            if self.unreadable.contains(&file.filename.as_str()) {
+        fn get(&self, url: &str, _: &[HttpHeader], _: u64) -> Result<Vec<u8>> {
+            let (place, name) = url
+                .strip_prefix("https://")
+                .and_then(|rest| rest.split_once('/'))
+                .context("no address")?;
+            if self.unreadable.contains(&name) || (place == "list" && self.just_uploaded) {
                 bail!("no download");
             }
             let mut files = self.files.borrow_mut();
-            let data = files.get(&file.filename).cloned().context("no such file")?;
-            if self
-                .replaced_after_download
-                .contains(&file.filename.as_str())
-            {
-                files.insert(file.filename.clone(), b"newer".to_vec());
+            let data = files.get(name).cloned().context("no such file")?;
+            if self.replaced_after_download.contains(&name) {
+                files.insert(name.to_string(), b"newer".to_vec());
             }
-            Ok(data)
+            if place == "list" {
+                return Ok(data);
+            }
+            let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            archive.start_file("z", zip::write::SimpleFileOptions::default())?;
+            archive.write_all(&data)?;
+            Ok(archive.finish()?.into_inner())
         }
 
         fn send(&self, _: &UploadBlock, body: &[u8]) -> Result<()> {
@@ -766,6 +860,19 @@ pub(crate) mod tests {
         fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>> {
             if method == "Cloud.EnumerateUserFiles#1" {
                 return self.list(ListRequest::decode(body.as_slice())?);
+            }
+            if method == "Cloud.ClientFileDownload#1" {
+                let name = DownloadRequest::decode(body.as_slice())?.filename;
+                let raw_file_size = self.files.borrow().get(&name).map_or(0, Vec::len) as u32;
+                return Ok(DownloadResponse {
+                    file_size: raw_file_size + 1,
+                    raw_file_size,
+                    url_host: "storage".to_string(),
+                    url_path: format!("/{name}"),
+                    use_https: true,
+                    ..Default::default()
+                }
+                .encode_to_vec());
             }
             self.calls
                 .borrow_mut()
@@ -829,7 +936,7 @@ pub(crate) mod tests {
             timestamp: 5,
             file_size: data.len() as u32,
             file_sha: sha1(data),
-            url: String::new(),
+            url: format!("https://list/{name}"),
         }
     }
 
@@ -864,10 +971,20 @@ pub(crate) mod tests {
     fn a_download_that_does_not_match_its_sha1_is_rejected() {
         let service = CloudService::over(FakeSteam::with(&["a"]));
         let mut other = service.files(7).unwrap().remove(0);
-        assert!(service.download(&other).is_ok());
+        assert!(service.download(7, &other).is_ok());
 
         other.file_sha = sha1(b"something else");
-        assert!(service.download(&other).is_err());
+        assert!(service.download(7, &other).is_err());
+    }
+
+    #[test]
+    fn a_file_uploaded_a_moment_ago_is_downloaded_as_steam_does_it() {
+        let service = CloudService::over(FakeSteam {
+            just_uploaded: true,
+            ..FakeSteam::with(&["a"])
+        });
+        let file = service.files(7).unwrap().remove(0);
+        assert_eq!(service.download(7, &file).unwrap(), content("a"));
     }
 
     #[test]
