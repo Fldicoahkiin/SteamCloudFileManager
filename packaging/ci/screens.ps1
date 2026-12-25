@@ -29,6 +29,8 @@ function Start-App {
     Start-Sleep 6
 }
 
+# A picture like the last one means that a click missed.
+$last = ''
 function Save-Screen($name) {
     Start-Sleep 2
     $app.Refresh()
@@ -37,6 +39,14 @@ function Save-Screen($name) {
     $image = New-Object Drawing.Bitmap $area.Width, $area.Height
     [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
     $image.Save((Join-Path $Out "$name.png"))
+    # Only the window counts: the clock in the taskbar changes by itself.
+    $window = $image.Clone((New-Object Drawing.Rectangle 0, 0, 1000, 700), $image.PixelFormat)
+    $bytes = New-Object IO.MemoryStream
+    $window.Save($bytes, [Drawing.Imaging.ImageFormat]::Bmp)
+    $bytes.Position = 0
+    $hash = (Get-FileHash -InputStream $bytes).Hash
+    if ($hash -eq $script:last) { throw "${name}: nothing changed on the screen" }
+    $script:last = $hash
 }
 
 function Click($x, $y) {
@@ -60,14 +70,19 @@ $app.WaitForExit()
 
 Set-Content (Join-Path (Split-Path $Exe) 'config.toml') "[ui]`nwelcomed = true"
 Start-App
-Click 110 112
-Save-Screen '2-files'
+Save-Screen '2-overview'
+Click 32 32
+Save-Screen '3-menu'
+[Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Sleep 1
+Click 110 152
+Save-Screen '4-files'
 Click 520 260
-Save-Screen '3-details'
+Save-Screen '5-details'
 [Windows.Forms.SendKeys]::SendWait('^,')
-Save-Screen '4-settings'
+Save-Screen '6-settings'
 [Windows.Forms.SendKeys]::SendWait('{ESC}')
 Start-Sleep 1
 Click 110 665
-Save-Screen '5-connection'
+Save-Screen '7-connection'
 Stop-Process $app

@@ -22,13 +22,19 @@ start() {
     sleep 6
 }
 
-# A picture of nearly one color means that nothing was drawn.
+# A picture of nearly one color means that nothing was drawn, and one like the last that a click missed.
+last=
 shot() {
     sleep 2
     kill -0 "$app"
     import -window root "$out/$1.png"
     colors=$(identify -format '%k' "$out/$1.png")
     [ "$colors" -gt 50 ] || { echo "$1: only $colors colors"; exit 1; }
+    if [ -n "$last" ] && cmp -s <(convert "$last" rgb:-) <(convert "$out/$1.png" rgb:-); then
+        echo "$1: nothing changed on the screen"
+        exit 1
+    fi
+    last="$out/$1.png"
 }
 
 stop() {
@@ -48,14 +54,19 @@ stop
 mkdir -p "$HOME/.config/SteamCloudFileManager"
 printf '[ui]\nwelcomed = true\n' > "$HOME/.config/SteamCloudFileManager/config.toml"
 start
-xdotool mousemove 150 112 click 1
-shot 2-files
+shot 2-overview
+xdotool mousemove 65 24 click 1
+shot 3-menu
+xdotool key Escape
+sleep 1
+xdotool mousemove 150 150 click 1
+shot 4-files
 xdotool mousemove 500 201 click 1
-shot 3-details
+shot 5-details
 xdotool key ctrl+comma
-shot 4-settings
+shot 6-settings
 xdotool key Escape
 sleep 1
 xdotool mousemove 145 770 click 1
-shot 5-connection
+shot 7-connection
 kill "$app"
