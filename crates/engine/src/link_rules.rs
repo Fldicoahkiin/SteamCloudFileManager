@@ -40,7 +40,7 @@ const LINUX_ROOTS: [RootType; 3] = [
 
 // 应用数据里存着密码、登录状态或开机启动项的常见文件夹，不属于任何游戏。
 // 名单列不全，最后一关是建立链接前让用户看过完整路径再确认
-const PRIVATE_FOLDERS: [&str; 22] = [
+const PRIVATE_FOLDERS: [&str; 24] = [
     "1password",
     "addressbook",
     "apple",
@@ -58,8 +58,10 @@ const PRIVATE_FOLDERS: [&str; 22] = [
     "keyrings",
     "microsoft",
     "microsoft edge",
+    "microsoft-edge",
     "mobilesync",
     "mozilla",
+    "opera",
     "opera software",
     "systemd",
     "vivaldi",
@@ -263,7 +265,13 @@ impl Places {
                     _ => path_within(base, rest).ok(),
                 }
             })
-            .filter(|place| self.may_be_shared(place))
+            .filter(|place| {
+                self.may_be_shared(&if rule.files_in_steam {
+                    place_of(place)
+                } else {
+                    trusted(place)
+                })
+            })
             .ok_or_else(|| {
                 anyhow!(say!(
                     "规则里的文件夹在这台电脑上没有对应位置，或不允许使用: {folder}",
@@ -280,9 +288,9 @@ impl Places {
     }
 
     // 规则可能来自别人，只能指向像是游戏存档的文件夹：不能是装着别的程序的大文件夹、
-    // Steam 自己的文件夹、隐藏文件夹，或存着密码和开机启动项的地方
+    // Steam 自己的文件夹、隐藏文件夹，或存着密码和开机启动项的地方。`place` 是真实位置
     fn may_be_shared(&self, place: &Path) -> bool {
-        let place = parts(&place_of(place));
+        let place = parts(place);
         let roots: Vec<_> = self
             .roots
             .iter()
@@ -310,10 +318,17 @@ impl Places {
             // 里面能放存档的几个文件夹各有自己的 Root
             RootType::MacHome => &["library"],
             RootType::WindowsHome => &["appdata"],
+            RootType::LinuxHome => &["snap"],
             _ => &PRIVATE_FOLDERS,
         };
         let is_private = rest.first().is_some_and(|first| {
-            first.starts_with("com.apple.") || private.contains(&first.as_str())
+            first.starts_with("com.apple.")
+                || private.iter().any(|name| {
+                    // `google-chrome-beta` 这类其他渠道的版本也算
+                    first
+                        .strip_prefix(name)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+                })
         });
         // Windows 的短文件名和数据流是同一个文件夹的另一种写法
         let is_alias = |part: &String| cfg!(windows) && part.contains(['~', ':']);
@@ -336,12 +351,12 @@ impl Places {
     }
 }
 
-// 这台电脑自己的文件夹的真实位置，例如 `~/.steam/steam` 是一条链接
+// 文件夹的真实位置，例如 `~/.steam/steam` 是一条链接
 fn trusted(folder: &Path) -> PathBuf {
     folder.canonicalize().unwrap_or_else(|_| place_of(folder))
 }
 
-// 规则指的文件夹的真实位置。它自己是链接时停在这里：可能就是一条建好的链接
+// 会变成链接的文件夹的真实位置。它自己已经是链接时停在这里：不会去动它指向的内容
 fn place_of(path: &Path) -> PathBuf {
     let is_link = path
         .symlink_metadata()
@@ -432,6 +447,7 @@ mod tests {
             "%MacHome%Support",
             "%MacAppSupport%Steam/config",
             "%MacAppSupport%google. /Chrome",
+            "%MacAppSupport%microsoft-edge-dev/Default",
             "%Unknown%a",
             "/etc",
             "a",
@@ -473,7 +489,22 @@ mod tests {
         std::os::unix::fs::symlink(&steam, folder.path().join("steam")).unwrap();
         places.steam = folder.path().join("steam");
         places.roots = vec![(RootType::LinuxHome, folder.path().to_path_buf())];
-        assert!(!places.may_be_shared(&steam.join("config")));
-        assert!(places.may_be_shared(&folder.path().join("share/Game")));
+        let allowed = |place: PathBuf| places.may_be_shared(&trusted(&place));
+        assert!(!allowed(steam.join("config")));
+        assert!(allowed(folder.path().join("share/Game")));
+        assert!(!allowed(folder.path().join("snap/chromium")));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_is_a_link_is_judged_by_what_it_leads_to() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut places = places("ada");
+        places.roots = vec![(RootType::MacHome, folder.path().to_path_buf())];
+        std::fs::create_dir(folder.path().join(".ssh")).unwrap();
+        std::os::unix::fs::symlink(folder.path().join(".ssh"), folder.path().join("a")).unwrap();
+        let rule = read(&file(480, get_current_platform()), 480)
+            .unwrap()
+            .remove(0);
+        assert!(places.link(480, &rule).is_err());
     }
 }
