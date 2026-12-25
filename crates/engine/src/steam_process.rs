@@ -147,6 +147,9 @@ pub fn is_steam_running() -> bool {
     }
 }
 
+// Steam 退出前要保存配置，还会等刚结束的游戏完成云同步
+const STEAM_QUIT_SECS: u64 = 60;
+
 // 等待 Steam 进程关闭
 fn wait_for_steam_shutdown(max_wait_secs: u64) -> bool {
     let start = std::time::Instant::now();
@@ -320,11 +323,8 @@ fn close_steam_macos() -> Result<()> {
         .status()
         .ok();
 
-    // 等待一下
-    std::thread::sleep(std::time::Duration::from_secs(2));
-
     // 如果还在运行，尝试强制杀死
-    if is_steam_running() {
+    if !wait_for_steam_shutdown(STEAM_QUIT_SECS) {
         tracing::warn!("Steam 未响应退出命令，尝试强制结束进程...");
         Command::new("pkill")
             .arg("-9")
@@ -374,8 +374,7 @@ fn close_steam_windows() -> Result<()> {
     tracing::debug!("正在关闭 Windows 上的 Steam 进程...");
     use std::os::windows::process::CommandExt;
 
-    // 先让 Steam 自己退出，保存配置；强制结束只作为兜底。
-    // 新版 Steam 退出前会等刚结束的游戏完成云同步，所以多等一会再强制结束
+    // 先让 Steam 自己退出，保存配置；强制结束只作为兜底
     if let Ok(steam_dir) = crate::vdf_parser::VdfParser::find_steam_path() {
         let steam_exe = steam_dir.join("steam.exe");
         if let Err(e) = Command::new(&steam_exe)
@@ -384,7 +383,7 @@ fn close_steam_windows() -> Result<()> {
             .spawn()
         {
             tracing::warn!("调用 steam.exe -shutdown 失败: {}", e);
-        } else if wait_for_steam_shutdown(60) {
+        } else if wait_for_steam_shutdown(STEAM_QUIT_SECS) {
             return Ok(());
         }
     }
@@ -440,7 +439,7 @@ fn close_steam_linux() -> Result<()> {
     tracing::debug!("正在关闭 Linux 上的 Steam 进程...");
     Command::new("pkill").arg("-x").arg("steam").status().ok();
 
-    if !wait_for_steam_shutdown(5) {
+    if !wait_for_steam_shutdown(STEAM_QUIT_SECS) {
         return Err(anyhow!(MANUAL_OPERATION_REQUIRED));
     }
     Ok(())
