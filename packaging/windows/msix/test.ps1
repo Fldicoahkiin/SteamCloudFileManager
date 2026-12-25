@@ -1,4 +1,5 @@
 # Installs the package with a certificate made for this computer, and checks what the app may do from inside it.
+# For Windows PowerShell: the modules for certificates and packages belong to it.
 param([Parameter(Mandatory)] [string]$Package, [Parameter(Mandatory)] [string]$Out)
 $ErrorActionPreference = 'Stop'
 New-Item $Out -ItemType Directory -Force | Out-Null
@@ -6,8 +7,8 @@ New-Item $Out -ItemType Directory -Force | Out-Null
 $certificate = New-SelfSignedCertificate -Type Custom -Subject 'CN=Flacier' -KeyUsage DigitalSignature `
     -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
 $file = Join-Path $env:RUNNER_TEMP 'test.cer'
-Export-Certificate $certificate -FilePath $file | Out-Null
-Import-Certificate $file -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Export-Certificate -Cert $certificate -FilePath $file | Out-Null
+Import-Certificate -FilePath $file -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64" | Sort-Object { [version]$_.Parent.Name } | Select-Object -Last 1
 & "$kit\signtool.exe" sign /fd SHA256 /sha1 $certificate.Thumbprint $Package
 if ($LASTEXITCODE -ne 0) { throw 'not signed' }

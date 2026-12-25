@@ -204,7 +204,7 @@ jobs:
                   name: windows-store-package
                   path: SteamCloudFileManager.msix
             - name: Install, start and uninstall it
-              shell: pwsh
+              shell: powershell
               run: packaging/windows/msix/test.ps1 -Package SteamCloudFileManager.msix -Out shots
             - uses: actions/upload-artifact@v7
               if: ${{ !cancelled() }}
