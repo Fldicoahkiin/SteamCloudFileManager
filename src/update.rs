@@ -545,27 +545,7 @@ impl UpdateManager {
     ) -> Result<()> {
         tracing::debug!("开始安装 macOS 更新...");
 
-        // 使用 self_update 解压 tar.gz
-        tracing::debug!("解压更新包...");
-        self_update::Extract::from_source(download_path)
-            .extract_into(temp_extract_dir)
-            .map_err(|e| anyhow!("解压更新包失败: {}", e))?;
-
-        // 查找解压后的 .app bundle
-        let entries: Vec<_> = fs::read_dir(temp_extract_dir)?
-            .filter_map(|e| e.ok())
-            .filter(|e| {
-                e.path()
-                    .extension()
-                    .map(|ext| ext == "app")
-                    .unwrap_or(false)
-            })
-            .collect();
-
-        let new_app = entries
-            .first()
-            .map(|e| e.path())
-            .ok_or_else(|| anyhow!("未找到 .app bundle"))?;
+        let new_app = unpack_app(download_path, temp_extract_dir)?;
 
         // 获取当前 .app bundle 路径
         // current_exe 是 .app/Contents/MacOS/SteamCloudFileManager
@@ -687,6 +667,20 @@ impl UpdateManager {
     }
 }
 
+// 解压更新包，返回里面的 .app
+#[cfg(target_os = "macos")]
+fn unpack_app(package: &std::path::Path, folder: &std::path::Path) -> Result<PathBuf> {
+    tracing::debug!("解压更新包...");
+    self_update::Extract::from_source(package)
+        .extract_into(folder)
+        .map_err(|e| anyhow!("解压更新包失败: {}", e))?;
+    fs::read_dir(folder)?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        // macOS 的 tar 会附带同名的 ._xxx.app 小文件，只有文件夹才是程序
+        .find(|path| path.is_dir() && path.extension().is_some_and(|ext| ext == "app"))
+        .ok_or_else(|| anyhow!("未找到 .app bundle"))
+}
+
 // 把新版本复制到旧版本旁边，返回它的位置
 #[cfg(target_os = "macos")]
 fn stage_app(new_app: &std::path::Path, current_app: &std::path::Path) -> Result<PathBuf> {
@@ -768,6 +762,38 @@ mod tests {
         assert_eq!(
             manager.status(),
             &UpdateStatus::ReadyToInstall("update.zip".into())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_app_in_a_macos_package_is_unpacked_ready_to_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder
+            .path()
+            .join("built/My App.app/Contents/MacOS/program");
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "new").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let package = folder.path().join("App-1.4.0-macos-aarch64.tgz");
+        let packed = std::process::Command::new("tar")
+            .arg("-czf")
+            .arg(&package)
+            .arg("-C")
+            .arg(folder.path().join("built"))
+            .arg("My App.app")
+            .status()
+            .unwrap();
+        assert!(packed.success());
+
+        let app = super::unpack_app(&package, &folder.path().join("extracted")).unwrap();
+
+        let program = app.join("Contents/MacOS/program");
+        assert_eq!(std::fs::read(&program).unwrap(), b"new");
+        assert_eq!(
+            program.metadata().unwrap().permissions().mode() & 0o777,
+            0o755
         );
     }
 
