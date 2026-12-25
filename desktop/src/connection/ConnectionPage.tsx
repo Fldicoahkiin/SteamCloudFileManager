@@ -51,22 +51,24 @@ export function ConnectionPage() {
               <Steps outage={now()!} />
             </Section>
           ) : null}
-          <Section title={t("connection.outages")}>
-            {past().length === 0 ? (
-              <Text class="text-sm text-muted-foreground">{t("connection.noOutages")}</Text>
-            ) : (
-              <View class="-mx-3">
-                {usualProxy(past()) ? (
-                  <Text class="px-3 pb-2 text-sm text-foreground">
-                    {t("connection.usualProxy", { count: past().length, proxy: usualProxy(past())! })}
-                  </Text>
-                ) : null}
-                {past().map((outage) => (
-                  <PastOutage outage={outage} />
-                ))}
-              </View>
-            )}
-          </Section>
+          {history() ? (
+            <Section title={t("connection.outages")}>
+              {past().length === 0 ? (
+                <Text class="text-sm text-muted-foreground">{t("connection.noOutages")}</Text>
+              ) : (
+                <View class="-mx-3">
+                  {usualProxy(past()) ? (
+                    <Text class="px-3 pb-2 text-sm text-foreground">
+                      {t("connection.usualProxy", { count: past().length, proxy: usualProxy(past())! })}
+                    </Text>
+                  ) : null}
+                  {past().map((outage) => (
+                    <PastOutage outage={outage} />
+                  ))}
+                </View>
+              )}
+            </Section>
+          ) : null}
           <Manual />
           <Accounts />
         </View>
