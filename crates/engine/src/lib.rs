@@ -9,6 +9,8 @@ pub mod cloud_log;
 pub mod cloud_service;
 pub mod config;
 pub mod conflict;
+pub mod connection;
+pub mod connection_log;
 pub mod diagnostics;
 pub mod downloader;
 pub mod file_manager;

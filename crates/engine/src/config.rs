@@ -188,6 +188,11 @@ pub struct SteamConfig {
     // 实验功能：借用 Steam 客户端的连接，直接上传、删除云端文件，默认关闭
     #[serde(default)]
     pub cloud_changes_enabled: bool,
+    // Steam 调试端口（None = Steam 默认的 8080）
+    pub debug_port: Option<u16>,
+    // 打开本程序时，如果 Steam 没在运行，就以调试模式启动它
+    #[serde(default)]
+    pub start_with_app: bool,
 }
 
 fn default_auto_open_cloud_page() -> bool {
@@ -200,6 +205,8 @@ impl Default for SteamConfig {
             auto_open_cloud_page: default_auto_open_cloud_page(),
             ufs_injection_enabled: false,
             cloud_changes_enabled: false,
+            debug_port: None,
+            start_with_app: false,
         }
     }
 }

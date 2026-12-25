@@ -16,6 +16,36 @@ pub enum RestartStatus {
 /// 关不掉或启动不了 Steam、要用户自己来时的错误内容。
 pub const MANUAL_OPERATION_REQUIRED: &str = "MANUAL_OPERATION_REQUIRED";
 
+/// 让 Steam 进入调试模式的参数。
+pub fn debug_arguments() -> Vec<String> {
+    let mut arguments = vec!["-cef-enable-debugging".to_string()];
+    if let Some(port) = crate::config::get_config().steam.debug_port {
+        arguments.extend(["-devtools-port".to_string(), port.to_string()]);
+    }
+    arguments
+}
+
+/// 用户自己以调试模式启动 Steam 的命令。
+pub fn debug_command() -> String {
+    let arguments = debug_arguments().join(" ");
+    if cfg!(target_os = "macos") {
+        return format!("open -a Steam --args {arguments}");
+    }
+    if cfg!(target_os = "windows") {
+        let steam = crate::vdf_parser::VdfParser::find_steam_path()
+            .map(|path| path.join("steam.exe").display().to_string())
+            .unwrap_or_else(|_| "steam.exe".to_string());
+        return format!("\"{steam}\" {arguments}");
+    }
+    let flatpak = crate::vdf_parser::VdfParser::find_steam_path()
+        .is_ok_and(|path| path.to_string_lossy().contains("com.valvesoftware.Steam"));
+    if flatpak {
+        format!("flatpak run com.valvesoftware.Steam {arguments}")
+    } else {
+        format!("steam {arguments}")
+    }
+}
+
 /// 用户怎么自己让 Steam 进入调试模式。
 pub fn manual_instructions() -> String {
     if cfg!(target_os = "linux") {
@@ -105,7 +135,8 @@ pub fn is_steam_running() -> bool {
     #[cfg(target_os = "linux")]
     {
         if in_sandbox() {
-            return std::net::TcpStream::connect(("127.0.0.1", 8080)).is_ok();
+            return std::net::TcpStream::connect(("127.0.0.1", crate::cdp_client::debug_port()))
+                .is_ok();
         }
         Command::new("pgrep")
             .arg("-x")
@@ -325,7 +356,7 @@ fn start_steam_macos() -> Result<()> {
         .arg("-a")
         .arg("Steam")
         .arg("--args")
-        .arg("-cef-enable-debugging")
+        .args(debug_arguments())
         .spawn()
         .map_err(|e| anyhow!(say!("无法启动 Steam: {e}", "Cannot start Steam: {e}")))?;
 
@@ -385,7 +416,7 @@ fn start_steam_windows() -> Result<()> {
     use std::os::windows::process::CommandExt;
     use std::process::Stdio;
     Command::new(&steam_exe)
-        .arg("-cef-enable-debugging")
+        .args(debug_arguments())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -432,7 +463,7 @@ fn start_steam_linux() -> Result<()> {
         Command::new("steam")
     };
     command
-        .arg("-cef-enable-debugging")
+        .args(debug_arguments())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

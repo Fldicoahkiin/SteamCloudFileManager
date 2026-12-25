@@ -45,7 +45,7 @@ fn close_target(id: &str) {
         ids.retain(|owned| owned != id);
     }
     if let Err(e) = cdp_http_agent()
-        .put(format!("{}/json/close/{}", CDP_HTTP_BASE, id))
+        .put(format!("{}/json/close/{}", cdp_base(), id))
         .send_empty()
     {
         tracing::warn!("关闭 CDP 页面失败: {}", e);
@@ -75,11 +75,94 @@ struct CdpResponse {
     error: Option<Value>,
 }
 
-const CDP_HTTP_BASE: &str = "http://127.0.0.1:8080";
-const CDP_ADDRESS: (std::net::Ipv4Addr, u16) = (std::net::Ipv4Addr::LOCALHOST, 8080);
+/// Steam 不带端口参数时用的调试端口。
+pub const DEFAULT_DEBUG_PORT: u16 = 8080;
+// Decky 在 Steam Deck 上用的端口
+const DECK_DEBUG_PORT: u16 = 8081;
 const CDP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(300);
 const CDP_HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 const CDP_SOCKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+// 上次找到 Steam 的端口；0 表示还没找到
+static FOUND_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+/// 调试端口上是谁。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DebugPort {
+    Steam {
+        port: u16,
+        browser: String,
+    },
+    /// 端口开着，但不是 Steam。
+    Taken,
+    Closed,
+}
+
+fn chosen_port() -> u16 {
+    crate::config::get_config()
+        .steam
+        .debug_port
+        .unwrap_or(DEFAULT_DEBUG_PORT)
+}
+
+/// Steam 所在的端口；还没找到时是设置里的端口。
+pub fn debug_port() -> u16 {
+    match FOUND_PORT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => chosen_port(),
+        found => found,
+    }
+}
+
+/// 先看设置的端口，再看 Steam 和 Decky 默认的端口。
+pub fn find_debug_port() -> DebugPort {
+    let mut ports = vec![chosen_port(), DEFAULT_DEBUG_PORT, DECK_DEBUG_PORT];
+    ports.dedup();
+    let answers: Vec<_> = ports.iter().map(|port| ask_port(*port)).collect();
+    let found = answers
+        .iter()
+        .find(|answer| matches!(answer, DebugPort::Steam { .. }));
+    FOUND_PORT.store(
+        match found {
+            Some(DebugPort::Steam { port, .. }) => *port,
+            _ => 0,
+        },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    // 不是 Steam 的程序只有占着设置的端口才碍事
+    found.unwrap_or(&answers[0]).clone()
+}
+
+fn ask_port(port: u16) -> DebugPort {
+    let address = (std::net::Ipv4Addr::LOCALHOST, port).into();
+    // Windows 会对没开的本地端口反复重试，约 2 秒才报失败；开着的端口立刻就能连上
+    if TcpStream::connect_timeout(&address, CDP_CONNECT_TIMEOUT).is_err() {
+        return DebugPort::Closed;
+    }
+    let version = cdp_http_agent()
+        .get(format!("http://127.0.0.1:{port}/json/version"))
+        .call()
+        .ok()
+        .and_then(|response| response.into_body().read_to_string().ok())
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    match version {
+        Some(version) if is_steam(&version) => DebugPort::Steam {
+            port,
+            browser: version["Browser"].as_str().unwrap_or_default().to_string(),
+        },
+        _ => DebugPort::Taken,
+    }
+}
+
+// 浏览器和 Electron 程序也有同样的调试接口，只有 Steam 的 User-Agent 带着 Valve
+fn is_steam(version: &Value) -> bool {
+    version["User-Agent"]
+        .as_str()
+        .is_some_and(|agent| agent.contains("Valve"))
+}
+
+fn cdp_base() -> String {
+    format!("http://127.0.0.1:{}", debug_port())
+}
 
 // 本地调试端口不走代理，并设置超时，避免 Steam 无响应时卡住调用方
 fn cdp_http_agent() -> ureq::Agent {
@@ -97,11 +180,10 @@ fn list_targets() -> Result<Vec<Target>> {
             "Cannot reach Steam's debugging port: {e}"
         ))
     };
-    // Windows 会对没开的本地端口反复重试，约 2 秒才报失败；开着的端口立刻就能连上
-    std::net::TcpStream::connect_timeout(&CDP_ADDRESS.into(), CDP_CONNECT_TIMEOUT)
-        .map_err(|e| unreachable(&e))?;
+    let address = (std::net::Ipv4Addr::LOCALHOST, debug_port()).into();
+    TcpStream::connect_timeout(&address, CDP_CONNECT_TIMEOUT).map_err(|e| unreachable(&e))?;
     let text = cdp_http_agent()
-        .get(format!("{}/json", CDP_HTTP_BASE))
+        .get(format!("{}/json", cdp_base()))
         .call()
         .map_err(|e| unreachable(&e))?
         .into_body()
@@ -134,19 +216,7 @@ fn open_socket(target: Target) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {
 impl CdpClient {
     // 检查 CDP 服务是否可用
     pub fn is_cdp_running() -> bool {
-        static LOG_ONCE: std::sync::Once = std::sync::Once::new();
-        let result = cdp_http_agent()
-            .get(format!("{}/json/version", CDP_HTTP_BASE))
-            .call()
-            .is_ok();
-        LOG_ONCE.call_once(|| {
-            if result {
-                tracing::debug!("Steam CEF 调试端口可用 (127.0.0.1:8080)");
-            } else {
-                tracing::debug!("Steam CEF 调试端口不可用");
-            }
-        });
-        result
+        matches!(find_debug_port(), DebugPort::Steam { .. })
     }
 
     // 连接到一个 store.steampowered.com 页面，之后只在其中执行只读的 fetch，不导航。
@@ -183,7 +253,7 @@ impl CdpClient {
                     &cdp_http_agent()
                         .put(format!(
                             "{}/json/new?https://store.steampowered.com/",
-                            CDP_HTTP_BASE
+                            cdp_base()
                         ))
                         .send_empty()
                         .map_err(|e| {
@@ -650,5 +720,17 @@ mod tests {
     fn a_time_in_an_unknown_format_is_left_out() {
         assert_eq!(parse_steam_time("24. Aug. um 2:19"), None);
         assert_eq!(parse_steam_time("24 Aug @ 2時"), None);
+    }
+
+    #[test]
+    fn another_program_with_the_same_debugging_interface_is_not_steam() {
+        let agent = |agent: &str| serde_json::json!({ "User-Agent": agent });
+        assert!(is_steam(&agent(
+            "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Valve Steam Client Safari/537.36"
+        )));
+        assert!(!is_steam(&agent(
+            "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+        )));
+        assert!(!is_steam(&serde_json::json!({})));
     }
 }

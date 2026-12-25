@@ -1,6 +1,7 @@
 //! 把 Steam 的 cloud_log.txt 还原成一次次同步。
 
 use chrono::{Local, NaiveDateTime, TimeZone};
+use std::collections::HashMap;
 use std::path::Path;
 
 /// 一次同步的结果。
@@ -56,27 +57,47 @@ pub struct SyncSession {
 
 /// 一个应用的全部同步，最近的在前。
 pub fn sync_sessions(steam_path: &Path, app_id: u32) -> Vec<SyncSession> {
-    let logs = steam_path.join("logs");
-    let text: String = ["cloud_log.previous.txt", "cloud_log.txt"]
-        .iter()
-        .filter_map(|name| std::fs::read(logs.join(name)).ok())
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .collect();
-    let mut sessions = parse(&text, app_id);
+    let mut sessions = parse(&read_logs(steam_path), |id| id == app_id)
+        .remove(&app_id)
+        .unwrap_or_default();
     sessions.reverse();
     sessions
 }
 
-fn parse(text: &str, app_id: u32) -> Vec<SyncSession> {
-    let tag = format!("[AppID {app_id}] ");
-    let mut sessions: Vec<SyncSession> = Vec::new();
+/// 日志里每个应用的全部同步，最近的在前。
+pub fn all_sync_sessions(steam_path: &Path) -> HashMap<u32, Vec<SyncSession>> {
+    let mut apps = parse(&read_logs(steam_path), |_| true);
+    for sessions in apps.values_mut() {
+        sessions.reverse();
+    }
+    apps
+}
+
+fn read_logs(steam_path: &Path) -> String {
+    let logs = steam_path.join("logs");
+    ["cloud_log.previous.txt", "cloud_log.txt"]
+        .iter()
+        .filter_map(|name| std::fs::read(logs.join(name)).ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .collect()
+}
+
+fn parse(text: &str, wanted: impl Fn(u32) -> bool) -> HashMap<u32, Vec<SyncSession>> {
+    let mut apps: HashMap<u32, Vec<SyncSession>> = HashMap::new();
     for line in text.lines() {
-        let Some((time, message)) = line
-            .split_once(&tag)
-            .and_then(|(head, message)| Some((log_time(head)?, message.trim())))
-        else {
+        let Some((head, id, message)) = line.split_once("[AppID ").and_then(|(head, rest)| {
+            let (id, message) = rest.split_once("] ")?;
+            Some((head, id.parse().ok()?, message.trim()))
+        }) else {
             continue;
         };
+        if !wanted(id) {
+            continue;
+        }
+        let Some(time) = log_time(head) else {
+            continue;
+        };
+        let sessions = apps.entry(id).or_default();
         if let Some(trigger) = message
             .strip_prefix("Starting sync (")
             .and_then(|rest| rest.strip_suffix(')'))
@@ -100,7 +121,7 @@ fn parse(text: &str, app_id: u32) -> Vec<SyncSession> {
             session.read(time, message);
         }
     }
-    sessions
+    apps
 }
 
 impl SyncSession {
@@ -195,7 +216,7 @@ mod tests {
 
     #[test]
     fn each_sync_of_the_app_is_one_session() {
-        let sessions = parse(LOG, 480);
+        let sessions = &parse(LOG, |id| id == 480)[&480];
         let outcomes: Vec<_> = sessions.iter().map(|s| s.outcome).collect();
         assert_eq!(
             outcomes,
@@ -211,7 +232,7 @@ mod tests {
 
     #[test]
     fn an_upload_names_its_batch_and_files() {
-        let session = &parse(LOG, 480)[0];
+        let session = &parse(LOG, |id| id == 480)[&480][0];
         assert_eq!(session.batch_id.as_deref(), Some("1511517336418445068"));
         assert_eq!(session.events[0].action, SyncAction::Uploaded);
         assert_eq!(session.events[0].file, "saves/slot 1.txt");
@@ -220,12 +241,18 @@ mod tests {
 
     #[test]
     fn a_download_that_deletes_a_local_file_says_so() {
-        let session = &parse(LOG, 480)[1];
+        let session = &parse(LOG, |id| id == 480)[&480][1];
         assert_eq!(session.events[0].action, SyncAction::DeletedLocally);
         assert_eq!(
             (session.from_change, session.to_change),
             (Some(9), Some(10))
         );
         assert_eq!(session.mode.as_deref(), Some("delta"));
+    }
+
+    #[test]
+    fn the_syncs_of_two_apps_are_kept_apart() {
+        let apps = parse(LOG, |_| true);
+        assert_eq!((apps[&480].len(), apps[&7].len()), (4, 1));
     }
 }

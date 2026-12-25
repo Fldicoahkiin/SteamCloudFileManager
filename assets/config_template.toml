@@ -24,6 +24,10 @@ auto_open_cloud_page = true
 ufs_injection_enabled = false
 # 实验功能：通过正在运行的 Steam 客户端，直接上传、删除云端文件（每次先备份），默认关闭
 cloud_changes_enabled = false
+# Steam 调试端口，留空用 Steam 默认的 8080；8080 被别的程序占用时可以换一个
+# debug_port = 8090
+# 打开本程序时，如果 Steam 没在运行，就以调试模式启动它
+start_with_app = false
 
 [backup]
 # 备份放在哪里，留空使用默认位置；可以选网盘的同步文件夹
