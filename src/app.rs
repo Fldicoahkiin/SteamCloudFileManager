@@ -53,6 +53,7 @@ impl SteamCloudApp {
         crate::ui::setup_fonts(&cc.egui_ctx);
 
         let mut app = Self::default();
+        crate::ui::theme::apply_theme(&cc.egui_ctx, app.dialogs.settings_state.theme_mode);
         app.scan_cloud_games();
         app
     }
