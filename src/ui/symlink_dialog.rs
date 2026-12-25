@@ -391,7 +391,7 @@ impl SymlinkDialog {
                                 ui.horizontal(|ui| {
                                     // 状态图标，hover 显示状态描述
                                     ui.label(RichText::new(status.icon()))
-                                        .on_hover_text(status.description());
+                                        .on_hover_text(status.description(i18n));
 
                                     // 方向图标，hover 显示方向描述
                                     let direction_icon = match config.direction {
@@ -399,7 +399,7 @@ impl SymlinkDialog {
                                         LinkDirection::LocalToRemote => icons::CLOUD_UPLOAD,
                                     };
                                     ui.label(direction_icon)
-                                        .on_hover_text(config.direction.description());
+                                        .on_hover_text(config.direction.description(i18n));
 
                                     // remote 子目录
                                     ui.label(RichText::new(&config.remote_subfolder).strong());
@@ -501,7 +501,7 @@ impl SymlinkDialog {
                         format!(
                             "{} {}",
                             icons::CLOUD_DOWNLOAD,
-                            LinkDirection::RemoteToLocal.description()
+                            LinkDirection::RemoteToLocal.description(i18n)
                         ),
                     );
                     ui.selectable_value(
@@ -510,7 +510,7 @@ impl SymlinkDialog {
                         format!(
                             "{} {}",
                             icons::CLOUD_UPLOAD,
-                            LinkDirection::LocalToRemote.description()
+                            LinkDirection::LocalToRemote.description(i18n)
                         ),
                     );
                 });
