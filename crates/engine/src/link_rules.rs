@@ -323,11 +323,14 @@ impl Places {
         };
         let is_private = rest.first().is_some_and(|first| {
             first.starts_with("com.apple.")
+                || first.starts_with("com.operasoftware.")
                 || private.iter().any(|name| {
-                    // `google-chrome-beta` 这类其他渠道的版本也算
-                    first
-                        .strip_prefix(name)
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+                    // `google-chrome-beta` 这类其他渠道的版本也算；Microsoft Flight Simulator 是游戏
+                    first.strip_prefix(name).is_some_and(|rest| {
+                        rest.is_empty()
+                            || rest.starts_with('-')
+                            || (rest.starts_with(' ') && *name != "microsoft")
+                    })
                 })
         });
         // Windows 的短文件名和数据流是同一个文件夹的另一种写法
@@ -448,6 +451,8 @@ mod tests {
             "%MacAppSupport%Steam/config",
             "%MacAppSupport%google. /Chrome",
             "%MacAppSupport%microsoft-edge-dev/Default",
+            "%MacAppSupport%Microsoft Edge Beta/Default",
+            "%MacAppSupport%com.operasoftware.Opera",
             "%Unknown%a",
             "/etc",
             "a",
@@ -460,7 +465,12 @@ mod tests {
             };
             assert!(places("ada").link(480, &rule).is_err(), "{folder}");
         }
-        for folder in ["%GameInstall%", "%GameInstall%Saves", "%MacHome%Games/a"] {
+        for folder in [
+            "%GameInstall%",
+            "%GameInstall%Saves",
+            "%MacHome%Games/a",
+            "%MacAppSupport%Microsoft Flight Simulator",
+        ] {
             let rule = LinkRule {
                 platform: get_current_platform().to_string(),
                 folder: folder.to_string(),
