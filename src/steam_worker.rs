@@ -2,6 +2,7 @@
 //在独立子进程中运行 Steam API，断开时杀死子进程，
 //使 Steam 客户端立即识别游戏已退出。
 
+use crate::i18n::say;
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
@@ -98,6 +99,9 @@ pub struct WorkerCloudFile {
     pub root_description: String,
 }
 
+// 主程序用这个变量告诉 Worker 错误说明用哪种语言
+const LANGUAGE_VARIABLE: &str = "SCFM_LANGUAGE";
+
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 // 传文件时按大小放宽，按最慢每秒 1 MB 算；中途杀掉 Worker 会让 Steam 删掉写了一半的本地文件
@@ -143,11 +147,17 @@ impl SteamWorkerManager {
 
         let mut child = Command::new(&exe_path)
             .arg("--steam-worker")
+            .env(LANGUAGE_VARIABLE, crate::i18n::error_language().to_config())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
-            .map_err(|e| anyhow!("无法启动 Worker 子进程: {}", e))?;
+            .map_err(|e| {
+                anyhow!(say!(
+                    "无法启动 Worker 子进程: {e}",
+                    "The helper process did not start: {e}"
+                ))
+            })?;
 
         let stdin = child
             .stdin
@@ -222,7 +232,7 @@ impl SteamWorkerManager {
         let stdin = self
             .stdin
             .as_mut()
-            .ok_or_else(|| anyhow!("Worker 未启动"))?;
+            .ok_or_else(|| anyhow!(say!("Worker 未启动", "Not connected to Steam")))?;
         let json = serde_json::to_string(request)?;
         writeln!(stdin, "{}", json)?;
         stdin.flush()?;
@@ -234,12 +244,18 @@ impl SteamWorkerManager {
         let rx = self
             .response_rx
             .as_ref()
-            .ok_or_else(|| anyhow!("Worker 未启动"))?;
+            .ok_or_else(|| anyhow!(say!("Worker 未启动", "Not connected to Steam")))?;
         rx.recv_timeout(timeout).map_err(|e| match e {
             std::sync::mpsc::RecvTimeoutError::Timeout => {
-                anyhow!("Worker 响应超时 ({}s)", timeout.as_secs())
+                anyhow!(say!(
+                    "Worker 响应超时 ({}s)",
+                    "Steam did not answer within {} seconds",
+                    timeout.as_secs()
+                ))
             }
-            std::sync::mpsc::RecvTimeoutError::Disconnected => anyhow!("Worker 进程已退出"),
+            std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                anyhow!(say!("Worker 进程已退出", "The connection to Steam ended"))
+            }
         })
     }
 
@@ -277,11 +293,12 @@ impl SteamWorkerManager {
         );
         if local_user_id != account_id.to_string() {
             self.disconnect();
-            return Err(anyhow!(
+            return Err(anyhow!(say!(
                 "Steam 当前登录的账号 ({}) 与软件读取的账号 ({}) 不一致。请在「账户」中切换到当前登录的账号，或在 Steam 中登录对应账号后重试",
+                "Steam is signed in as {}, but this program reads the files of {}. Choose the signed-in account under Accounts, or sign in to the other one in Steam, and try again",
                 account_id,
                 local_user_id
-            ));
+            )));
         }
         self.app_id = connected_id;
         Ok(())
@@ -502,6 +519,10 @@ impl Drop for SteamWorkerManager {
 // Worker 子进程主循环
 pub fn run_worker() {
     use std::io::stdin;
+
+    if std::env::var(LANGUAGE_VARIABLE).is_ok_and(|language| language == "en") {
+        crate::i18n::set_error_language(crate::i18n::Language::English);
+    }
 
     let mut steam_manager = crate::steam_api::SteamCloudManager::new();
     let reader = BufReader::new(stdin());

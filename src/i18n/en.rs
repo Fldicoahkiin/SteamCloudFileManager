@@ -155,15 +155,15 @@ pub fn steam_path_valid(user_count: usize) -> String {
 }
 
 pub fn steam_path_not_exists() -> &'static str {
-    "✗ Path not exists"
+    "Path not exists"
 }
 
 pub fn steam_path_no_userdata() -> &'static str {
-    "✗ Missing userdata folder"
+    "Missing userdata folder"
 }
 
 pub fn steam_path_no_users() -> &'static str {
-    "✗ No users found"
+    "No users found"
 }
 
 pub fn steam_path_hint() -> &'static str {
@@ -682,6 +682,10 @@ pub fn cloud_status_unknown() -> &'static str {
     "Unknown"
 }
 
+pub fn cloud_changes_after_disconnect() -> &'static str {
+    "Steam updates the cloud after you click Disconnect"
+}
+
 pub fn error_other_game_connected() -> &'static str {
     "Steam is not connected to this game, so nothing was changed. Connect again and retry"
 }
@@ -734,7 +738,7 @@ pub fn connect_steam_failed(err: &str) -> String {
 }
 
 pub fn vdf_parser_not_initialized() -> &'static str {
-    "VDF parser not initialized"
+    "Steam data was not found. Install Steam and run it once; if it is not in the default place, choose its folder in Settings → Advanced"
 }
 
 pub fn scanning_game_library() -> &'static str {
@@ -1025,11 +1029,13 @@ pub fn backup_total_size(size: &str) -> String {
     format!("Total size: {}", size)
 }
 
-pub fn backup_cdp_warning(count: usize) -> String {
+pub fn backup_no_link_warning(count: usize) -> String {
     format!(
-        "{} {} files without download URL will be skipped",
+        "{} {} file{} only in the cloud without a download link; the backup may miss {}",
         icons::WARNING,
-        count
+        count,
+        if count != 1 { "s are" } else { " is" },
+        if count != 1 { "them" } else { "it" }
     )
 }
 

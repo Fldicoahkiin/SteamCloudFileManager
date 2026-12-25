@@ -151,15 +151,15 @@ pub fn steam_path_valid(user_count: usize) -> String {
 }
 
 pub fn steam_path_not_exists() -> &'static str {
-    "✗ 路径不存在"
+    "路径不存在"
 }
 
 pub fn steam_path_no_userdata() -> &'static str {
-    "✗ 缺少 userdata 目录"
+    "缺少 userdata 目录"
 }
 
 pub fn steam_path_no_users() -> &'static str {
-    "✗ 未找到用户"
+    "未找到用户"
 }
 
 pub fn steam_path_hint() -> &'static str {
@@ -641,6 +641,10 @@ pub fn cloud_status_unknown() -> &'static str {
     "未知"
 }
 
+pub fn cloud_changes_after_disconnect() -> &'static str {
+    "点「断开」后，Steam 才会把改动同步到云端"
+}
+
 pub fn error_other_game_connected() -> &'static str {
     "Steam 没有连着这个游戏，所以什么都没改。请重新连接后再试"
 }
@@ -693,7 +697,7 @@ pub fn connect_steam_failed(err: &str) -> String {
 }
 
 pub fn vdf_parser_not_initialized() -> &'static str {
-    "VDF 解析器未初始化"
+    "没有找到 Steam 的数据。请先安装并运行一次 Steam；如果 Steam 不在默认位置，在「设置 → 高级」里选择它的安装目录"
 }
 
 pub fn scanning_game_library() -> &'static str {
@@ -984,8 +988,12 @@ pub fn backup_total_size(size: &str) -> String {
     format!("总大小: {}", size)
 }
 
-pub fn backup_cdp_warning(count: usize) -> String {
-    format!("{} {} 个文件无下载链接，将跳过", icons::WARNING, count)
+pub fn backup_no_link_warning(count: usize) -> String {
+    format!(
+        "{} {} 个文件只在云端，又没有下载链接，可能备份不了",
+        icons::WARNING,
+        count
+    )
 }
 
 pub fn backup_file_list() -> &'static str {

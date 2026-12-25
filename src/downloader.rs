@@ -1,3 +1,4 @@
+use crate::i18n::say;
 use anyhow::{Result, anyhow};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -102,10 +103,14 @@ impl BatchDownloader {
         let total_files = self.tasks.len();
         let mut progress = DownloadProgress::new(total_files);
         let mut success_count = 0;
+        // 只有一个文件时指到它所在的文件夹，多个文件指到所选目录
         let target_dir = self
             .tasks
             .first()
             .map(|t| {
+                if total_files > 1 {
+                    return t.base_dir.clone();
+                }
                 path_within(&t.base_dir, &t.file.name)
                     .ok()
                     .and_then(|path| path.parent().map(Path::to_path_buf))
@@ -172,7 +177,10 @@ pub fn path_within(base_dir: &Path, cloud_name: &str) -> Result<PathBuf> {
             .components()
             .any(|part| matches!(part, Component::Prefix(_) | Component::RootDir));
     if leaves_base {
-        return Err(anyhow!("文件名指向所选目录之外，已跳过"));
+        return Err(anyhow!(say!(
+            "文件名指向所选目录之外，已跳过",
+            "The file name points outside the chosen folder; skipped"
+        )));
     }
     Ok(base_dir.join(cloud_name))
 }
@@ -242,7 +250,10 @@ pub fn download_file_full(
     }
 
     if let Some(e) = network_error {
-        return Err(anyhow!("从 Steam 下载失败: {}", e));
+        return Err(anyhow!(say!(
+            "从 Steam 下载失败: {e}",
+            "The download from Steam failed: {e}"
+        )));
     }
 
     // 从本地复制。云端有的文件，大小不同就说明本地不是云端那一份；网页上的大小只有两位小数，留 1% 误差
@@ -250,14 +261,20 @@ pub fn download_file_full(
         && let Ok(data) = std::fs::read(local)
     {
         if file.is_persisted && file.size.abs_diff(data.len() as u64) > file.size / 100 {
-            return Err(anyhow!("本地文件和云端的不一样，没有拿它代替云端的文件"));
+            return Err(anyhow!(say!(
+                "本地文件和云端的不一样，没有拿它代替云端的文件",
+                "The local file differs from the one in the cloud, so it was not used in its place"
+            )));
         }
         tracing::debug!("从本地复制: {} -> {}", file.name, local.display());
         std::fs::write(target_path, &data)?;
         return Ok(());
     }
 
-    Err(anyhow!("文件既不在云端也无法从本地找到"))
+    Err(anyhow!(say!(
+        "文件既不在云端也无法从本地找到",
+        "The file was found neither in the cloud nor on this computer"
+    )))
 }
 
 #[cfg(test)]

@@ -188,7 +188,9 @@ impl UploadPreviewDialog {
             ui.horizontal(|ui| {
                 // 删除按钮
                 if ui
-                    .button(RichText::new("✕").color(crate::ui::theme::error_color(ui.ctx())))
+                    .button(
+                        RichText::new(icons::CLOSE).color(crate::ui::theme::error_color(ui.ctx())),
+                    )
                     .on_hover_text(i18n.remove_file())
                     .clicked()
                 {
@@ -238,12 +240,20 @@ impl UploadPreviewDialog {
 
                     // 路径标签
                     let available_width = ui.available_width() - 100.0; // 留出大小和编辑按钮空间
-                    let path_response = ui.add_sized(
-                        [available_width, ui.spacing().interact_size.y],
-                        egui::Label::new(display_path)
-                            .wrap_mode(egui::TextWrapMode::Truncate)
-                            .sense(egui::Sense::click()),
-                    );
+                    let path_response = ui
+                        .allocate_ui_with_layout(
+                            egui::vec2(available_width, ui.spacing().interact_size.y),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_min_width(available_width);
+                                ui.add(
+                                    egui::Label::new(display_path)
+                                        .wrap_mode(egui::TextWrapMode::Truncate)
+                                        .sense(egui::Sense::click()),
+                                )
+                            },
+                        )
+                        .inner;
 
                     if path_response.clicked() {
                         self.editing_index = Some(index);
@@ -260,7 +270,10 @@ impl UploadPreviewDialog {
 
                     // 编辑按钮
                     if ui
-                        .button(RichText::new("✎").color(crate::ui::theme::muted_color(ui.ctx())))
+                        .button(
+                            RichText::new(icons::EDIT)
+                                .color(crate::ui::theme::muted_color(ui.ctx())),
+                        )
                         .on_hover_text(i18n.edit_path())
                         .clicked()
                     {
@@ -381,7 +394,10 @@ impl UploadProgressDialog {
                     ui.horizontal(|ui| {
                         if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
                             ui.add_enabled(false, egui::Button::new(i18n.upload_cancelling()));
-                        } else if ui.button(format!("✕ {}", i18n.cancel())).clicked() {
+                        } else if ui
+                            .button(format!("{} {}", icons::CLOSE, i18n.cancel()))
+                            .clicked()
+                        {
                             self.cancel
                                 .store(true, std::sync::atomic::Ordering::Relaxed);
                         }
@@ -487,7 +503,7 @@ impl UploadCompleteDialog {
                             .show(ui, |ui| {
                                 for (filename, error) in &self.failed_files {
                                     ui.horizontal(|ui| {
-                                        ui.label("✖");
+                                        ui.label(icons::CLOSE);
                                         ui.label(
                                             RichText::new(filename)
                                                 .color(crate::ui::theme::muted_color(ctx)),
