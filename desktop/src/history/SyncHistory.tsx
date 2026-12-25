@@ -1,10 +1,11 @@
 import { List, Text, View, computed, resource, signal } from "nsh";
 import { Collapsible } from "nsh/base";
 import { t } from "nsh/i18n";
-import { History, Support, type Probe, type SyncAction, type SyncSession } from "engine-bridge";
+import { History, type SyncAction, type SyncGlance, type SyncSession } from "engine-bridge";
+import { NetworkCheckButton, NetworkCheckResult, useNetworkCheck } from "../connection/NetworkCheck";
 import { Disclosure, DisclosureRow } from "../ui/Disclosure";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
-import { Button, Empty, Loading, Switch } from "../ui/controls";
+import { Empty, Loading, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { errorText, formatClock, formatDuration, formatTime } from "../ui/format";
 
@@ -14,7 +15,13 @@ function isRoutine(session: SyncSession): boolean {
   return session.events.length === 0 && (session.outcome === "synced" || session.outcome === "checked");
 }
 
-function headline(session: SyncSession): string {
+/** Whether the user has to look at this sync. */
+export function troubled(sync: SyncGlance | null | undefined): boolean {
+  return sync != null && (sync.conflict || sync.outcome === "failed");
+}
+
+/** A sync in a few words: what went wrong, or what it moved. */
+export function syncText(session: SyncGlance | SyncSession): string {
   if (session.conflict) return t("sync.conflict");
   if (session.outcome === "failed") return t("sync.failed");
   const parts = actions
@@ -43,6 +50,7 @@ export function SyncHistory(props: { appId: number }) {
     (appId) => History.syncs(appId),
   );
   const showsRoutine = signal(false);
+  const check = useNetworkCheck();
   const last = computed(() => sessions()?.find((session) => session.outcome !== "unfinished") ?? null);
   const visible = computed(() => (sessions() ?? []).filter((session) => showsRoutine() || !isRoutine(session)));
   const hidden = computed(() => (sessions() ?? []).filter(isRoutine).length);
@@ -63,7 +71,14 @@ export function SyncHistory(props: { appId: number }) {
           icon="clock"
           title={sessions()!.length > 0 ? t("sync.unchanged", { count: sessions()!.length }) : t("sync.empty")}
           text={t("sync.emptyText")}
-        />
+        >
+          {last() ? null : (
+            <View class="w-96 items-center gap-3">
+              <NetworkCheckButton check={check} />
+              <NetworkCheckResult check={check} />
+            </View>
+          )}
+        </Empty>
       ) : (
         <List each={visible()} estimatedItemSize={60} class="flex-1">
           {(session) => <SessionRow session={session()} />}
@@ -86,13 +101,7 @@ function healthText(session: SyncSession): string {
 
 /** How Steam's last sync went and what to do about it, with a check of the network on demand. */
 function Health(props: { session: SyncSession }) {
-  const probes = signal<Probe[] | null>(null);
-  const busy = signal(false);
-  const probe = async () => {
-    busy.set(true);
-    probes.set(await Support.probe());
-    busy.set(false);
-  };
+  const check = useNetworkCheck();
   return (
     <View class="gap-2 border-b border-border px-4 py-3">
       <View class="flex-row items-center gap-3">
@@ -101,23 +110,9 @@ function Health(props: { session: SyncSession }) {
           <Text class="text-sm font-medium text-foreground">{healthText(props.session)}</Text>
           <Text class="text-xs text-muted-foreground">{t("health.when", { time: formatTime(props.session.finishedAt) })}</Text>
         </View>
-        <Button busy={busy()} label={t("health.probe")} onPress={() => void probe()} />
+        <NetworkCheckButton check={check} />
       </View>
-      {probes() ? (
-        <View class="gap-1 rounded-(--radius) bg-muted px-3 py-2">
-          <Text class="pb-1 text-xs text-foreground">
-            {t(probes()!.every((item) => item.error) ? "health.unreachable" : probes()!.some((item) => item.error) ? "health.partly" : "health.reachable")}
-          </Text>
-          {probes()!.map((item) => (
-            <View class="flex-row gap-3">
-              <Text class="flex-1 select-text truncate font-mono text-xs text-foreground">{item.host}</Text>
-              <Text class={`font-mono text-xs ${item.error ? "text-destructive" : "text-muted-foreground"}`}>
-                {item.error ?? formatDuration(item.elapsedMs)}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      <NetworkCheckResult check={check} />
     </View>
   );
 }
@@ -130,7 +125,7 @@ function SessionRow(props: { session: SyncSession }) {
         <DisclosureRow open={open()} onChange={(next) => open.set(next)} class="gap-3 px-3 py-2">
           <Icon {...look(props.session)} />
           <View class="flex-1 gap-0.5">
-            <Text class="text-sm text-foreground">{headline(props.session)}</Text>
+            <Text class="text-sm text-foreground">{syncText(props.session)}</Text>
             <Text class="text-xs text-muted-foreground">{formatTime(props.session.startedAt)}</Text>
           </View>
           <Text class="font-mono text-xs text-muted-foreground">

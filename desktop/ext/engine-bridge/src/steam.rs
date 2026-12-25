@@ -1,13 +1,12 @@
+use crate::history::LogLine;
 use crate::off_ui;
 use anyhow::anyhow;
 use nsh_core::prelude::*;
-use std::sync::{
-    Mutex,
-    mpsc::{Receiver, channel},
-};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
 use steam_cloud_engine::{
-    cdp_client::CdpClient,
-    path_resolver,
+    connection::{self, Connection, Monitor, Problem, Stage},
+    connection_log::{self, LinkStep as Step, OutageCause as Cause},
     steam_process::{self, RestartStatus},
     user_manager,
     vdf_parser::VdfParser,
@@ -29,6 +28,123 @@ pub struct SteamStatus {
     pub online: bool,
     /// Steam shows its sign-in window and stays offline until the user signs in there.
     pub waits_for_sign_in: bool,
+    /// The debugging port Steam answers on, or should.
+    pub port: u32,
+    /// What it takes to see the cloud live, in the order it has to come true.
+    pub stages: Vec<StageStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SteamStage {
+    Installed,
+    Running,
+    DebugPort,
+    /// The page of Steam's client that runs scripts.
+    Interface,
+    /// Signed in to Steam's servers.
+    Servers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum StageState {
+    Ready,
+    /// The stage before it is not ready, so this one cannot be checked.
+    Pending,
+    NotFound,
+    NotRunning,
+    /// Steam runs, but not in debug mode.
+    NoDebugMode,
+    /// Another program answers on the port.
+    PortTaken,
+    InterfaceStarting,
+    Offline,
+    SignInNeeded,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct StageStatus {
+    pub stage: SteamStage,
+    pub state: StageState,
+    /// When it became so, in Unix milliseconds; `null` while it was so all along.
+    pub since: Option<f64>,
+    /// How long the latest check took.
+    pub checked_in_ms: f64,
+    /// What the check found, such as a folder or a port.
+    pub detail: Option<String>,
+}
+
+/// `status` as of `revision`.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SteamWatch {
+    pub revision: f64,
+    pub status: SteamStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum LinkStepKind {
+    Disconnected,
+    /// Steam does not reconnect by itself.
+    StaysOffline,
+    NetworkLost,
+    NetworkBack,
+    Waiting,
+    ServerList,
+    Probing,
+    Connecting,
+    Connected,
+    ConnectFailed,
+    LoggingOn,
+    Refused,
+    LoggedOn,
+}
+
+/// One step of losing the servers or getting back to them.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LinkEvent {
+    /// Unix time in milliseconds.
+    pub time: f64,
+    pub step: LinkStepKind,
+    /// Steam's own words, or the server's address.
+    pub text: Option<String>,
+    /// Seconds to wait for `waiting`, servers named for `serverList`, servers tried for `probing`.
+    pub count: Option<f64>,
+    /// The number of the attempt for `waiting`, servers that answered for `probing`.
+    pub of: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum OutageCause {
+    /// The other end, or a proxy in between, closed the connection.
+    Closed,
+    /// This computer lost its network.
+    Network,
+    SignedOut,
+    /// The account signed in elsewhere.
+    Elsewhere,
+}
+
+/// From losing Steam's servers to signing in again.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Outage {
+    /// Unix time in milliseconds.
+    pub started_at: f64,
+    /// `null` while it lasts.
+    pub ended_at: Option<f64>,
+    pub cause: OutageCause,
+    /// The proxy on this computer the lost connection went through.
+    pub proxy: Option<String>,
+    pub events: Vec<LinkEvent>,
+    pub lines: Vec<LogLine>,
+}
+
+/// What Steam's log says about its connection to the servers.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LinkHistory {
+    /// When Steam signed in; `null` while it is offline.
+    pub online_since: Option<f64>,
+    pub server: Option<String>,
+    /// The latest first.
+    pub outages: Vec<Outage>,
 }
 
 /// An account that signed in to Steam on this computer.
@@ -47,9 +163,37 @@ pub struct Steam;
 
 #[module]
 impl Steam {
-    /// Whether Steam is installed, running and reachable.
-    pub async fn status() -> Result<SteamStatus, String> {
-        off_ui(|| Ok(read_status())).await
+    /// Resolves when the status is newer than `revision`, or after half a minute without change.
+    pub async fn watch(revision: Option<f64>) -> Result<SteamWatch, String> {
+        off_ui(move || {
+            let after = revision.map(|n| n as u64);
+            let (revision, connection) =
+                Monitor::shared().wait_for_change(after, Duration::from_secs(30));
+            Ok(SteamWatch {
+                revision: revision as f64,
+                status: connection.into(),
+            })
+        })
+        .await
+    }
+
+    /// Checks the status right now.
+    pub async fn check() -> Result<SteamStatus, String> {
+        off_ui(|| Ok(Monitor::shared().check_now().into())).await
+    }
+
+    /// When and why Steam lost its servers lately, read from its log.
+    pub async fn link_history() -> Result<LinkHistory, String> {
+        off_ui(|| {
+            let steam = VdfParser::find_steam_path()?;
+            Ok(connection_log::read(&steam).into())
+        })
+        .await
+    }
+
+    /// The command that starts Steam in debug mode by hand.
+    pub async fn debug_command() -> Result<String, String> {
+        off_ui(|| Ok(steam_process::debug_command())).await
     }
 
     /// Starts Steam in debug mode, closing it first when it runs. Resolves once its process is up.
@@ -115,34 +259,126 @@ fn outcome(updates: Receiver<RestartStatus>) -> anyhow::Result<()> {
     Err(anyhow!(steam_process::manual_instructions()))
 }
 
-// 云文档等路径里带着账号，换了账号就要重新找
-fn follow_account(user_id: Option<&str>) {
-    static LAST: Mutex<Option<String>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if last.as_deref() != user_id {
-        path_resolver::clear_account_path_cache();
-        *last = user_id.map(str::to_owned);
+impl From<Connection> for SteamStatus {
+    fn from(connection: Connection) -> Self {
+        Self {
+            running: connection.is_ready(Stage::Running),
+            reachable: connection.is_ready(Stage::Interface),
+            online: connection.is_ready(Stage::Servers),
+            waits_for_sign_in: connection.problem() == Some(Problem::SignInNeeded),
+            port: connection.port.into(),
+            stages: connection
+                .stages
+                .into_iter()
+                .map(StageStatus::from)
+                .collect(),
+            path: connection.steam_path,
+            user_id: connection.user_id,
+            user_name: connection.user_name,
+        }
     }
 }
 
-fn read_status() -> SteamStatus {
-    let steam = VdfParser::new().ok();
-    let user_name = steam.as_ref().and_then(|steam| {
-        user_manager::read_loginusers(steam.get_steam_path())
-            .into_iter()
-            .find(|user| user.user_id == steam.get_user_id())
-            .and_then(|user| user.persona_name)
-    });
-    let user_id = steam.as_ref().map(|steam| steam.get_user_id().to_string());
-    follow_account(user_id.as_deref());
-    let mut client = CdpClient::connect_to_client_ui().ok();
-    SteamStatus {
-        online: client.as_mut().is_some_and(CdpClient::is_signed_in),
-        waits_for_sign_in: client.as_mut().is_some_and(CdpClient::waits_for_sign_in),
-        reachable: client.is_some(),
-        path: steam.map(|steam| steam.get_steam_path().display().to_string()),
-        user_id,
-        user_name,
-        running: steam_process::is_steam_running(),
+impl From<connection::StageStatus> for StageStatus {
+    fn from(status: connection::StageStatus) -> Self {
+        Self {
+            stage: match status.stage {
+                Stage::Installed => SteamStage::Installed,
+                Stage::Running => SteamStage::Running,
+                Stage::DebugPort => SteamStage::DebugPort,
+                Stage::Interface => SteamStage::Interface,
+                Stage::Servers => SteamStage::Servers,
+            },
+            state: match status.state {
+                connection::StageState::Ready => StageState::Ready,
+                connection::StageState::Pending => StageState::Pending,
+                connection::StageState::Blocked(problem) => match problem {
+                    Problem::NotFound => StageState::NotFound,
+                    Problem::NotRunning => StageState::NotRunning,
+                    Problem::NoDebugMode => StageState::NoDebugMode,
+                    Problem::PortTaken => StageState::PortTaken,
+                    Problem::InterfaceStarting => StageState::InterfaceStarting,
+                    Problem::Offline => StageState::Offline,
+                    Problem::SignInNeeded => StageState::SignInNeeded,
+                },
+            },
+            since: status.since.map(|time| time as f64),
+            checked_in_ms: status.checked_in.as_secs_f64() * 1000.0,
+            detail: status.detail,
+        }
+    }
+}
+
+impl From<connection_log::LinkHistory> for LinkHistory {
+    fn from(history: connection_log::LinkHistory) -> Self {
+        Self {
+            online_since: history.online_since.map(|time| time as f64),
+            server: history.server,
+            outages: history.outages.into_iter().map(Outage::from).collect(),
+        }
+    }
+}
+
+impl From<connection_log::Outage> for Outage {
+    fn from(outage: connection_log::Outage) -> Self {
+        Self {
+            started_at: outage.started_at as f64,
+            ended_at: outage.ended_at.map(|time| time as f64),
+            cause: match outage.cause {
+                Cause::Closed => OutageCause::Closed,
+                Cause::Network => OutageCause::Network,
+                Cause::SignedOut => OutageCause::SignedOut,
+                Cause::Elsewhere => OutageCause::Elsewhere,
+            },
+            proxy: outage.proxy,
+            events: outage.events.into_iter().map(LinkEvent::from).collect(),
+            lines: outage
+                .lines
+                .into_iter()
+                .map(|(time, text)| LogLine {
+                    time: time as f64,
+                    text,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<connection_log::LinkEvent> for LinkEvent {
+    fn from(event: connection_log::LinkEvent) -> Self {
+        let (step, text, count, of) = match event.step {
+            Step::Disconnected { reason } => (LinkStepKind::Disconnected, Some(reason), None, None),
+            Step::StaysOffline { reason } => (LinkStepKind::StaysOffline, Some(reason), None, None),
+            Step::NetworkLost => (LinkStepKind::NetworkLost, None, None, None),
+            Step::NetworkBack => (LinkStepKind::NetworkBack, None, None, None),
+            Step::Waiting { seconds, attempt } => (
+                LinkStepKind::Waiting,
+                None,
+                Some(seconds),
+                Some(attempt.into()),
+            ),
+            Step::ServerList { servers } => {
+                (LinkStepKind::ServerList, None, Some(servers.into()), None)
+            }
+            Step::Probing { tried, answered } => (
+                LinkStepKind::Probing,
+                None,
+                Some(tried.into()),
+                Some(answered.into()),
+            ),
+            Step::Connecting { server } => (LinkStepKind::Connecting, Some(server), None, None),
+            Step::Connected => (LinkStepKind::Connected, None, None, None),
+            Step::ConnectFailed => (LinkStepKind::ConnectFailed, None, None, None),
+            Step::LoggingOn => (LinkStepKind::LoggingOn, None, None, None),
+            Step::Refused { reason } => (LinkStepKind::Refused, Some(reason), None, None),
+            Step::LoggedOn => (LinkStepKind::LoggedOn, None, None, None),
+        };
+        Self {
+            time: event.time as f64,
+            step,
+            text,
+            count,
+            of,
+        }
     }
 }

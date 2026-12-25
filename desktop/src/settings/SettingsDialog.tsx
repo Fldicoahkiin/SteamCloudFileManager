@@ -4,7 +4,7 @@ import { Dialog, Input } from "nsh/base";
 import { openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Backups, Dialogs, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
-import { checkForRelease, copyBackups, dialog, loadGames, preferences, refreshSteam, release, savePreferences, saveReport, steam, type SettingsSection } from "../state";
+import { checkForRelease, copyBackups, dialog, loadGames, page, preferences, refreshSteam, release, resetPreferences, savePreferences, saveReport, steam, type SettingsSection } from "../state";
 import { Button, IconButton, Segments, Switch } from "../ui/controls";
 import { Accounts } from "./Accounts";
 import { errorText } from "../ui/format";
@@ -103,10 +103,51 @@ function SteamSettings() {
       </Row>
       {problem() ? <Text class="text-sm text-destructive">{t(`steamFolder.${problem()!}`)}</Text> : null}
       <Row title={t("setup.title")} text={t("settings.connectionText")}>
-        <Button label={t("action.open")} onPress={() => dialog.set({ kind: "setup" })} />
+        <Button
+          label={t("action.open")}
+          onPress={() => {
+            dialog.set(null);
+            page.set("connection");
+          }}
+        />
+      </Row>
+      <DebugPort />
+      <Row title={t("settings.startSteam")} text={t("settings.startSteamText")}>
+        <Switch checked={preferences().startSteam} label={t("settings.startSteam")} onChange={(startSteam) => void savePreferences({ startSteam })} />
       </Row>
       <Accounts />
     </>
+  );
+}
+
+const LOWEST_PORT = 1024;
+const HIGHEST_PORT = 65535;
+
+function DebugPort() {
+  const typed = signal<string | null>(null);
+  const value = () => typed() ?? String(preferences().debugPort ?? "");
+  const wrong = signal(false);
+  const save = async () => {
+    if (typed() === null) return;
+    const text = value().trim();
+    const port = Number(text);
+    wrong.set(text !== "" && !(Number.isInteger(port) && port >= LOWEST_PORT && port <= HIGHEST_PORT));
+    if (wrong()) return;
+    await savePreferences({ debugPort: text === "" ? null : port });
+    typed.set(null);
+    await refreshSteam();
+  };
+  return (
+    <Row title={t("settings.debugPort")} text={t(wrong() ? "settings.debugPortWrong" : "settings.debugPortText")}>
+      <Input
+        value={value()}
+        onChange={({ value: next }) => typed.set(next)}
+        onBlur={() => void save()}
+        placeholder="8080"
+        accessibilityLabel={t("settings.debugPort")}
+        class="h-8 w-24 rounded-(--radius) border border-input bg-background px-2 font-mono text-sm text-foreground placeholder:text-muted-foreground focus:border-ring"
+      />
+    </Row>
   );
 }
 
@@ -308,11 +349,47 @@ function About() {
           }}
         />
       </Row>
-      <Row title={t("settings.logs")} text={folders()?.logs}>
-        <IconButton icon="folder-open" label={t("action.open")} disabled={!folders()} onPress={() => void openPath(folders()!.logs)} />
+      <Row title={t("settings.logFiles")} text={folders()?.logs}>
+        <View class="flex-row items-center gap-2">
+          <IconButton icon="folder-open" label={t("action.open")} disabled={!folders()} onPress={() => void openPath(folders()!.logs)} />
+          <Switch checked={preferences().logFiles} label={t("settings.logFiles")} onChange={(logFiles) => void savePreferences({ logFiles })} />
+        </View>
       </Row>
+      {folders()?.steamLogs ? (
+        <Row title={t("settings.steamLogs")} text={folders()!.steamLogs!}>
+          <IconButton icon="folder-open" label={t("action.open")} onPress={() => void openPath(folders()!.steamLogs!)} />
+        </Row>
+      ) : null}
+      <Row title={t("settings.configFile")} text={folders()?.config}>
+        <IconButton icon="folder-open" label={t("action.open")} disabled={!folders()} onPress={() => void openPath(folders()!.config)} />
+      </Row>
+      <Reset />
       <Text class="text-xs text-muted-foreground">{t("settings.license")}</Text>
     </>
+  );
+}
+
+function Reset() {
+  const asking = signal(false);
+  return (
+    <Row title={t("settings.reset")} text={t("settings.resetText")}>
+      {asking() ? (
+        <View class="flex-row gap-2">
+          <Button variant="ghost" label={t("action.cancel")} onPress={() => asking.set(false)} />
+          <Button
+            variant="danger"
+            label={t("settings.resetNow")}
+            onPress={async () => {
+              await resetPreferences();
+              asking.set(false);
+              await Promise.all([refreshSteam(), loadGames()]);
+            }}
+          />
+        </View>
+      ) : (
+        <Button label={t("settings.resetAsk")} onPress={() => asking.set(true)} />
+      )}
+    </Row>
   );
 }
 

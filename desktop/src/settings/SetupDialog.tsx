@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { dialog, steam, type Dialog as OpenDialog } from "../state";
 import { Button, IconButton } from "../ui/controls";
 import { Accounts } from "./Accounts";
-import { SteamSteps } from "./SteamSteps";
+import { Lifecycle } from "../connection/Lifecycle";
 
 /** Connects to Steam, then goes on with what the user was doing. */
 export function SetupDialog(props: { then: OpenDialog | null }) {
@@ -26,7 +26,7 @@ export function SetupDialog(props: { then: OpenDialog | null }) {
         </View>
         <IconButton icon="x" label={t("action.close")} onPress={close} />
       </View>
-      <SteamSteps />
+      <Lifecycle />
       {props.then ? null : <Accounts />}
       <View class="flex-row justify-end gap-2">
         {props.then ? (

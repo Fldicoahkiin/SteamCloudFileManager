@@ -7,7 +7,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { Button } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { CloudChangesSwitch, NotificationSwitch, Row } from "./SettingsDialog";
-import { SteamSteps } from "./SteamSteps";
+import { Lifecycle } from "../connection/Lifecycle";
 
 const pages = ["library", "connect", "safety"] as const;
 
@@ -37,7 +37,7 @@ export function WelcomeDialog() {
           <Text class="text-sm text-muted-foreground">{t(`welcome.${page()}.text`)}</Text>
         </View>
         {page() === "library" ? <Found /> : null}
-        {page() === "connect" ? <SteamSteps /> : null}
+        {page() === "connect" ? <Lifecycle /> : null}
         {page() === "safety" ? <Safety /> : null}
       </View>
       <View class="flex-row items-center gap-2 border-t border-border px-6 py-4">
@@ -61,7 +61,7 @@ function Found() {
   return (
     <View class="gap-3">
       {steam() && !steam()!.path ? (
-        <SteamSteps />
+        <Lifecycle />
       ) : (
         <Point
           icon="circle-check"

@@ -4,6 +4,8 @@ import type {
   FolderLink,
   Game,
   GameFiles,
+  GameState,
+  LinkHistory,
   LocalFile,
   Operation,
   OperationKind,
@@ -12,7 +14,9 @@ import type {
   PlannedChange,
   Preferences,
   Snapshot,
+  StageStatus,
   SteamAccount,
+  SteamStage,
   SteamStatus,
 } from "engine-bridge";
 
@@ -43,11 +47,25 @@ const snapshot: Snapshot = {
   files: [{ cloudName: "a.sav", path: "/backups/480/1/files/Default/a.sav", wasLocal: false, size: 20, sha1: "old", time: TIME }],
 };
 
+/** Every stage ready, or everything up to the one that is `state`. */
+function stages(blocked?: Pick<StageStatus, "stage" | "state">): StageStatus[] {
+  const all: SteamStage[] = ["installed", "running", "debugPort", "interface", "servers"];
+  const at = blocked ? all.indexOf(blocked.stage) : all.length;
+  return all.map((stage, index) => ({
+    stage,
+    state: index < at ? "ready" : index === at ? blocked!.state : "pending",
+    checkedInMs: 2,
+  }));
+}
+
 interface Setup {
+  blocked?: Pick<StageStatus, "stage" | "state">;
+  link?: LinkHistory;
   steam?: Partial<SteamStatus>;
   gamesError?: string;
   preferences?: Partial<Preferences>;
   files?: Partial<GameFiles>;
+  state?: Partial<GameState>;
   places?: Place[];
   picked?: LocalFile[];
   accounts?: SteamAccount[];
@@ -71,6 +89,18 @@ async function openApp(setup: Setup = {}) {
   const linked: string[] = [];
   let userId = "1";
   let list: OperationList = { revision: 0, operations: [] };
+  const steamStatus = (): SteamStatus => ({
+    path: "/steam",
+    userId,
+    userName: "Ada",
+    running: true,
+    reachable: true,
+    online: true,
+    waitsForSignIn: false,
+    port: 8080,
+    stages: stages(setup.blocked),
+    ...setup.steam,
+  });
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1200,
@@ -89,7 +119,13 @@ async function openApp(setup: Setup = {}) {
           ...setup.files,
         }),
         "Library.places": async () => setup.places ?? [],
-        "Steam.status": async () => ({ path: "/steam", userId, userName: "Ada", running: true, reachable: true, online: true, waitsForSignIn: false, ...setup.steam }),
+        "Steam.check": async () => steamStatus(),
+        "Steam.watch": async (revision: number | null) => {
+          if (revision === 1) throw new Error("no change");
+          return { revision: 1, status: steamStatus() };
+        },
+        "Steam.linkHistory": async () => setup.link ?? { onlineSince: TIME, server: "cmp1.steamserver.net:443", outages: [] },
+        "Steam.debugCommand": async () => "steam -cef-enable-debugging",
         "Steam.accounts": async () => (setup.accounts ?? []).map((account) => ({ ...account, current: account.userId === userId })),
         "Steam.switchAccount": async (next: string) => {
           switched.push(next);
@@ -101,6 +137,8 @@ async function openApp(setup: Setup = {}) {
           cloudChanges: true,
           notifications: false,
           welcomed: true,
+          startSteam: false,
+          logFiles: true,
           ...setup.preferences,
         }),
         "Settings.write": async (preferences: Preferences) => void saved.push(preferences),
@@ -128,6 +166,7 @@ async function openApp(setup: Setup = {}) {
         },
         "Dialogs.pickFiles": async () => setup.picked ?? [],
         "History.syncs": async () => [],
+        "History.overview": async (ids: number[]) => ids.map((appId) => ({ appId, lastBackup: TIME, ...setup.state })),
         "History.snapshots": async () => [snapshot],
         "Operations.watch": async (revision: number | null) => {
           // A test waits for every answer, so this one cannot stay open until something changes: the app asks again later.
@@ -221,20 +260,20 @@ test("a failed backup is reported as nothing changed and can be tried again", as
 });
 
 test("without debug mode a change asks for the connection first, then goes on", async () => {
-  const { app } = await openGame({ steam: { reachable: false, online: false }, files: { live: false, liveError: "refused" } });
+  const { app } = await openGame({ steam: { reachable: false, online: false }, blocked: { stage: "debugPort", state: "noDebugMode" }, files: { live: false, liveError: "refused" } });
   expect(app.shows("Showing Steam's record of its last sync")).toBe(true);
   await app.press("label:Select b.sav");
   await app.press("Delete from Cloud…");
-  expect(app.shows("Steam runs in debug mode")).toBe(true);
+  expect(app.shows("Steam is not in debug mode")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(true);
   expect(app.shows("Continue")).toBe(true);
 });
 
 test("while Steam waits for a sign-in, a change says so and offers no restart", async () => {
-  const { app } = await openGame({ steam: { online: false, waitsForSignIn: true }, files: { live: false, liveError: "offline" } });
+  const { app } = await openGame({ steam: { online: false, waitsForSignIn: true }, blocked: { stage: "servers", state: "signInNeeded" }, files: { live: false, liveError: "offline" } });
   await app.press("label:Select b.sav");
   await app.press("Delete from Cloud…");
-  expect(app.shows("Steam shows a sign-in window and waits for you. Type your password there, or scan the code.")).toBe(true);
+  expect(app.shows("Type your password in Steam's window, or scan the code.")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(false);
 });
 
@@ -360,6 +399,65 @@ test("uploaded files go to the folder most files are in and say what they replac
     { cloudName: "%GameInstall%Saves/2.sav", cloudSeen: "sha-%GameInstall%Saves/2.sav", source: "/desktop/2.sav" },
     { cloudName: "%GameInstall%Saves/3.sav", cloudSeen: null, source: "/desktop/3.sav" },
   ]);
+});
+
+test("the overview says which games have no backup and which sync failed, and opens that sync", async () => {
+  const { app } = await openApp({
+    state: { lastBackup: undefined, lastSync: { time: TIME, outcome: "failed", conflict: true, offline: false, events: [] } },
+  });
+  expect(app.shows("1 game has no backup yet")).toBe(true);
+  expect(app.shows("Spacewar: Sync stopped by a conflict")).toBe(true);
+  await app.press("Details");
+  expect(app.shows("What Steam did, read from cloud_log.txt")).toBe(true);
+});
+
+test("deleting a save from the overview asks for the switch and the game, then says what to do next", async () => {
+  const { app, saved } = await openApp({ preferences: { cloudChanges: false } });
+  await app.press("Delete a broken or unwanted save");
+  expect(app.shows("label:Which game? Search by name or App ID")).toBe(false);
+  await app.press("label:Change files in Steam Cloud");
+  expect(saved[saved.length - 1].cloudChanges).toBe(true);
+  await app.press("2 files");
+  expect(app.shows("Tick the files, then press “Delete from Cloud” below. You see what changes on each side before anything happens.")).toBe(true);
+});
+
+test("a lost connection says why, what Steam does about it, and to check the network before restarting", async () => {
+  const { app } = await openApp({
+    steam: { online: false },
+    blocked: { stage: "servers", state: "offline" },
+    link: {
+      outages: [
+        {
+          startedAt: TIME,
+          cause: "closed",
+          proxy: "127.0.0.1:7890",
+          events: [
+            { time: TIME, step: "disconnected", text: "Disconnected By Remote Host" },
+            { time: TIME, step: "waiting", count: 16, of: 1 },
+          ],
+          lines: [{ time: TIME, text: "StartAutoReconnect()" }],
+        },
+      ],
+    },
+  });
+  await app.press("label:Steam: Lost Steam's servers");
+  expect(app.shows("Steam lost its servers and is reconnecting")).toBe(true);
+  expect(app.shows("Attempt 1 in 16 s")).toBe(true);
+  expect(app.shows("Check Network")).toBe(true);
+});
+
+test("a port that belongs to another program leads to the port setting", async () => {
+  const { app, saved } = await openApp({
+    steam: { reachable: false, online: false },
+    blocked: { stage: "debugPort", state: "portTaken" },
+  });
+  await app.press("label:Steam: Last sync only");
+  expect(app.shows("Another program uses port 8080")).toBe(true);
+  await app.press("Change Port…");
+  await app.type("label:Debugging port", "80");
+  await app.keyboard.press("tab");
+  expect(app.shows("Enter a number from 1024 to 65535.")).toBe(true);
+  expect(saved).toEqual([]);
 });
 
 test("the introduction shows once", async () => {

@@ -1,9 +1,10 @@
-import { List, Text, View, computed, platform, signal } from "nsh";
+import { Image, List, Text, View, computed, platform, signal } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Game } from "engine-bridge";
-import { dialog, gameTitle, games, gamesError, gamesLoading, loadGames, openGame, release, running, selectedGame, showsActivity, steam } from "../state";
+import { dialog, gameTitle, games, gamesError, gamesLoading, goHome, loadGames, openGame, release, running, selectedGame, page, steam } from "../state";
 import { Icon } from "../ui/Icon";
+import app from "../ui/icons/app.png";
 import { Button as ActionButton, Empty, IconButton, Loading, SearchField } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatSize } from "../ui/format";
@@ -24,6 +25,12 @@ export function Sidebar() {
   return (
     <View class={`flex-1 ${platform.os === "linux" ? "bg-sidebar" : "bg-sidebar/70"}`}>
       <TitleBar class="h-12 flex-row items-center justify-end pr-2">
+        {platform.os === "macos" ? null : (
+          <View class="flex-1 flex-row items-center gap-2 pl-4">
+            <Image src={app} style={{ width: 16, height: 16 }} />
+            <Text class="flex-1 truncate text-xs text-sidebar-foreground">{t("app.name")}</Text>
+          </View>
+        )}
         <IconButton
           icon="refresh-cw"
           label={t("games.refresh")}
@@ -31,11 +38,14 @@ export function Sidebar() {
           onPress={() => void loadGames()}
         />
       </TitleBar>
+      <View class="px-2 pb-2">
+        <HomeRow />
+      </View>
       <View class="px-3 pb-2">
         <SearchField value={query()} onChange={(value) => query.set(value)} placeholder={t("search.placeholder")} />
       </View>
       {steam() && steam()!.path == null ? (
-        <Empty icon="circle-alert" title={t("steam.notFound")} text={t("setup.foundHelp")}>
+        <Empty icon="circle-alert" title={t("steam.notFound")} text={t("stageHelp.notFound")}>
           <ActionButton label={t("setup.title")} onPress={() => dialog.set({ kind: "setup" })} />
         </Empty>
       ) : gamesError() ? (
@@ -57,9 +67,9 @@ export function Sidebar() {
       )}
       <View class="gap-0.5 border-t border-border p-2">
         <Button
-          onPress={() => showsActivity.set(true)}
-          accessibilityState={{ selected: showsActivity() }}
-          class={`h-8 flex-row items-center gap-2 rounded-(--radius) px-2 transition-colors ${showsActivity() ? "bg-accent" : "hover:bg-accent/60"}`}
+          onPress={() => page.set("activity")}
+          accessibilityState={{ selected: page() === "activity" }}
+          class={`h-8 flex-row items-center gap-2 rounded-(--radius) px-2 transition-colors ${page() === "activity" ? "bg-accent" : "hover:bg-accent/60"}`}
         >
           <Icon name={running().length > 0 ? "loader-circle" : "activity"} tone="muted-foreground" spin={running().length > 0} />
           <Text class="flex-1 text-sm text-sidebar-foreground">{t("activity.title")}</Text>
@@ -83,8 +93,22 @@ export function Sidebar() {
   );
 }
 
+function HomeRow() {
+  const selected = () => page() === "games" && !selectedGame();
+  return (
+    <Button
+      onPress={goHome}
+      accessibilityState={{ selected: selected() }}
+      class={`h-8 flex-row items-center gap-2 rounded-(--radius) px-2 transition-colors ${selected() ? "bg-accent" : "hover:bg-accent/60"}`}
+    >
+      <Icon name="house" tone="muted-foreground" />
+      <Text class="flex-1 truncate text-sm text-sidebar-foreground">{t("home.title")}</Text>
+    </Button>
+  );
+}
+
 function GameRow(props: { game: Game }) {
-  const selected = () => !showsActivity() && selectedGame()?.appId === props.game.appId;
+  const selected = () => page() === "games" && selectedGame()?.appId === props.game.appId;
   return (
     <View class="px-2">
       <Button
@@ -112,9 +136,10 @@ export function steamStateText(): string {
 function SteamRow() {
   return (
     <Button
-      onPress={() => dialog.set({ kind: "setup" })}
+      onPress={() => page.set("connection")}
+      accessibilityState={{ selected: page() === "connection" }}
       accessibilityLabel={`Steam: ${steamStateText()}`}
-      class="h-10 flex-1 flex-row items-center gap-2 rounded-(--radius) px-2 transition-colors hover:bg-accent/60"
+      class={`h-10 flex-1 flex-row items-center gap-2 rounded-(--radius) px-2 transition-colors ${page() === "connection" ? "bg-accent" : "hover:bg-accent/60"}`}
     >
       <Icon name={steam()?.online ? "cloud" : "cloud-off"} tone={steam()?.online ? "synced" : "muted-foreground"} />
       <View class="flex-1">

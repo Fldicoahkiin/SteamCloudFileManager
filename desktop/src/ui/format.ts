@@ -1,4 +1,5 @@
 import { locale } from "nsh";
+import { t } from "nsh/i18n";
 
 const units = ["B", "KB", "MB", "GB"];
 
@@ -31,6 +32,24 @@ export function formatClock(milliseconds: number): string {
 
 export function formatDuration(milliseconds: number): string {
   return milliseconds < 1000 ? `${Math.round(milliseconds)} ms` : `${(milliseconds / 1000).toFixed(1)} s`;
+}
+
+/** A length of time in its two largest units, such as 2 min 33 s. */
+export function formatSpan(milliseconds: number): string {
+  const seconds = Math.max(0, Math.round(milliseconds / 1000));
+  const parts = [
+    { count: Math.floor(seconds / 86400), text: "span.days" as const },
+    { count: Math.floor(seconds / 3600) % 24, text: "span.hours" as const },
+    { count: Math.floor(seconds / 60) % 60, text: "span.minutes" as const },
+    { count: seconds % 60, text: "span.seconds" as const },
+  ];
+  const first = parts.findIndex((part) => part.count > 0);
+  if (first < 0) return t("span.seconds", { count: 0 });
+  return parts
+    .slice(first, first + 2)
+    .filter((part) => part.count > 0)
+    .map((part) => t(part.text, { count: part.count }))
+    .join(" ");
 }
 
 // Cloud file names use either slash.

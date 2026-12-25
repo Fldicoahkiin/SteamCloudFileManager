@@ -5,8 +5,9 @@ import { t } from "nsh/i18n";
 import { Dialogs, Library, type CloudFile, type Game } from "engine-bridge";
 import { SnapshotList } from "../history/SnapshotList";
 import { SyncHistory } from "../history/SyncHistory";
+import { taskOf } from "../home/tasks";
 import { applies, wording, type SelectionKind } from "../operations/plan";
-import { backUp, dialog, gameTitle, operations, pickAndUpload, preferences, review, saveCopies, steam } from "../state";
+import { backUp, dialog, gameSection, gameTitle, operations, pickAndUpload, preferences, page, review, saveCopies, steam, task, type GameSection, type Task } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading, SearchField, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
@@ -14,10 +15,7 @@ import { errorText, formatSize } from "../ui/format";
 import { FileTable } from "./FileTable";
 import { Inspector } from "./Inspector";
 
-type Section = "files" | "syncs" | "backups";
-
 export function GameView(props: { game: Game }) {
-  const section = signal<Section>("files");
   return (
     <View class="flex-1 bg-background">
       <TitleBar class="h-12 flex-row items-center border-b border-border">
@@ -32,10 +30,10 @@ export function GameView(props: { game: Game }) {
         </View>
       </TitleBar>
       <View class="px-4 pt-3">
-        <Segments<Section>
+        <Segments<GameSection>
           label={t("game.sections")}
-          value={section()}
-          onChange={(next) => section.set(next)}
+          value={gameSection()}
+          onChange={(next) => gameSection.set(next)}
           items={[
             { id: "files", label: t("section.files") },
             { id: "syncs", label: t("section.syncs") },
@@ -43,13 +41,25 @@ export function GameView(props: { game: Game }) {
           ]}
         />
       </View>
-      {section() === "files" ? (
+      {task() ? <TaskHint task={task()!} /> : null}
+      {gameSection() === "files" ? (
         <Files game={props.game} />
-      ) : section() === "syncs" ? (
+      ) : gameSection() === "syncs" ? (
         <SyncHistory appId={props.game.appId} />
       ) : (
         <SnapshotList game={props.game} />
       )}
+    </View>
+  );
+}
+
+/** The next step of the task the game was opened for. */
+function TaskHint(props: { task: Task }) {
+  return (
+    <View class="mx-4 mt-3 flex-row items-center gap-3 rounded-(--radius) bg-muted py-1 pl-3 pr-1">
+      <Icon name={taskOf(props.task).icon} size={14} tone="muted-foreground" />
+      <Text class="flex-1 text-sm text-foreground">{t(`task.${props.task}.hint`)}</Text>
+      <IconButton icon="x" label={t("action.close")} onPress={() => task.set(null)} />
     </View>
   );
 }
@@ -232,7 +242,7 @@ function Source(props: { live: boolean | null; error: string | null }) {
               variant="ghost"
               label={t(steam()?.reachable ? "action.details" : "source.connect")}
               hint={props.error ?? undefined}
-              onPress={() => dialog.set({ kind: "setup" })}
+              onPress={() => page.set("connection")}
             />
           )}
         </>

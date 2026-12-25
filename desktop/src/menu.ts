@@ -11,7 +11,7 @@ import {
   saveCopies,
   saveReport,
   selectedGame,
-  showsActivity,
+  page,
 } from "./state";
 
 /** Keeps the application menu in step with the open game, the settings and the language. */
@@ -66,7 +66,7 @@ export function followMenu() {
         label: t("menu.view"),
         submenu: [
           { label: t("commands.title"), shortcut: "mod+k", onSelect: () => dialog.set({ kind: "commands" }) },
-          { label: t("activity.title"), shortcut: "mod+shift+a", onSelect: () => showsActivity.set(true) },
+          { label: t("activity.title"), shortcut: "mod+shift+a", onSelect: () => page.set("activity") },
           { label: t("locations.title"), ...forGame((game) => dialog.set({ kind: "locations", game })) },
           { label: t("games.refresh"), shortcut: "mod+shift+r", onSelect: () => void loadGames() },
           { type: "separator" },
@@ -77,7 +77,7 @@ export function followMenu() {
       {
         label: t("menu.help"),
         submenu: [
-          { label: t("setup.title"), onSelect: () => dialog.set({ kind: "setup" }) },
+          { label: t("setup.title"), onSelect: () => page.set("connection") },
           { label: t("menu.welcome"), onSelect: () => dialog.set({ kind: "welcome" }) },
           { type: "separator" },
           { label: `${t("settings.report")}…`, onSelect: () => void saveReport() },

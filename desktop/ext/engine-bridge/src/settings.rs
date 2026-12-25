@@ -7,6 +7,7 @@ use steam_cloud_engine::{
     config::{self, SteamPathValidation},
     language, logger,
     operations::Task,
+    vdf_parser::VdfParser,
 };
 
 /// What the user chose, kept in config.toml.
@@ -28,6 +29,12 @@ pub struct Preferences {
     pub keep_automatic: Option<u32>,
     /// The rclone destination backups are copied to, such as `nas:steam-saves`.
     pub remote: Option<String>,
+    /// The port Steam's debug mode uses; `null` for Steam's own choice, 8080.
+    pub debug_port: Option<u32>,
+    /// Starts Steam in debug mode with the app when it does not run yet.
+    pub start_steam: bool,
+    /// The app writes log files.
+    pub log_files: bool,
 }
 
 /// The folders the app reads and writes.
@@ -39,6 +46,7 @@ pub struct AppFolders {
     /// The user chose the backup folder.
     pub custom_backups: bool,
     pub logs: String,
+    pub steam_logs: Option<String>,
     pub config: String,
 }
 
@@ -70,6 +78,9 @@ impl Settings {
                 sidebar_width: config.ui.sidebar_width,
                 keep_automatic: config.backup.keep_automatic.map(|keep| keep as u32),
                 remote: config.backup.remote,
+                debug_port: config.steam.debug_port.map(u32::from),
+                start_steam: config.steam.start_with_app,
+                log_files: config.logging.enabled,
             })
         })
         .await
@@ -82,6 +93,7 @@ impl Settings {
             if let Some(remote) = &remote {
                 Task::copy_backups(remote, false)?;
             }
+            let debug_port = preferences.debug_port.map(u16::try_from).transpose()?;
             config::update_config(|config| {
                 config.appearance.theme_mode = preferences.theme;
                 config.appearance.language = preferences.language;
@@ -91,6 +103,24 @@ impl Settings {
                 config.ui.sidebar_width = preferences.sidebar_width;
                 config.backup.keep_automatic = preferences.keep_automatic.map(|keep| keep as usize);
                 config.backup.remote = remote;
+                config.steam.debug_port = debug_port;
+                config.steam.start_with_app = preferences.start_steam;
+                config.logging.enabled = preferences.log_files;
+            })
+        })
+        .await
+    }
+
+    /// Puts every setting back to how the app came, and keeps folder links and the introduction as they are.
+    pub async fn reset() -> Result<(), String> {
+        off_ui(|| {
+            config::update_config(|config| {
+                let symlinks = std::mem::take(&mut config.symlinks);
+                *config = config::AppConfig {
+                    symlinks,
+                    ..Default::default()
+                };
+                config.ui.welcomed = true;
             })
         })
         .await
@@ -114,6 +144,9 @@ impl Settings {
                 backups: backup::get_backup_root_dir()?.display().to_string(),
                 custom_backups: config.backup.folder.is_some(),
                 logs: logger::get_log_dir()?.display().to_string(),
+                steam_logs: VdfParser::find_steam_path()
+                    .ok()
+                    .map(|path| path.join("logs").display().to_string()),
                 config: config::get_config_dir()?.display().to_string(),
             })
         })

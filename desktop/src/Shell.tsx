@@ -1,7 +1,10 @@
 import { View, keymap, signal } from "nsh";
-import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { CommandPalette } from "./CommandPalette";
+import { ConnectionPage } from "./connection/ConnectionPage";
+import { HomePage } from "./home/HomePage";
+import { TaskDialog } from "./home/TaskDialog";
 import { GameView } from "./library/GameView";
 import { LocationsDialog } from "./library/LocationsDialog";
 import { Sidebar } from "./library/Sidebar";
@@ -12,8 +15,7 @@ import { OperationToast } from "./operations/OperationToast";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { SetupDialog } from "./settings/SetupDialog";
 import { WelcomeDialog } from "./settings/WelcomeDialog";
-import { dialog, preferences, savePreferences, selectedGame, showsActivity, start, type Dialog } from "./state";
-import { Empty } from "./ui/controls";
+import { dialog, preferences, savePreferences, selectedGame, page, start, type Dialog } from "./state";
 
 const SIDEBAR_WIDTH = 272;
 const SAVE_DELAY = 500;
@@ -46,15 +48,14 @@ export function Shell() {
           <Sidebar />
         </ResizablePanel>
         <ResizablePanel minSize={480}>
-          {showsActivity() ? (
+          {page() === "activity" ? (
             <ActivityPage />
+          ) : page() === "connection" ? (
+            <ConnectionPage />
           ) : selectedGame() ? (
             <GameView game={selectedGame()!} />
           ) : (
-            <View class="flex-1 bg-background">
-              <TitleBar class="h-12" />
-              <Empty icon="cloud" title={t("games.select")} text={t("games.selectText", { key: keymap.label("mod+k") })} />
-            </View>
+            <HomePage />
           )}
         </ResizablePanel>
       </ResizablePanelGroup>
@@ -75,6 +76,7 @@ function OpenDialog() {
       {opened("settings") ? <SettingsDialog section={opened("settings")!.section ?? "general"} /> : null}
       {opened("setup") ? <SetupDialog then={opened("setup")!.then ?? null} /> : null}
       {opened("welcome") ? <WelcomeDialog /> : null}
+      {opened("task") ? <TaskDialog task={opened("task")!.task} /> : null}
       {opened("locations") ? <LocationsDialog game={opened("locations")!.game} /> : null}
       {opened("change") ? <ChangeDialog game={opened("change")!.game} request={opened("change")!.request} /> : null}
     </>

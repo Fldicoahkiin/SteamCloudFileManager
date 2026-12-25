@@ -101,6 +101,29 @@ pub struct Snapshot {
     pub files: Vec<SnapshotFile>,
 }
 
+/// How a game is doing, without its files.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GameState {
+    pub app_id: u32,
+    /// When its latest backup was made, in Unix milliseconds.
+    pub last_backup: Option<f64>,
+    /// Its latest finished sync in Steam's log.
+    pub last_sync: Option<SyncGlance>,
+    /// Its latest sync that moved or deleted files.
+    pub last_change: Option<SyncGlance>,
+}
+
+/// One sync in a few words.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SyncGlance {
+    /// Unix time in milliseconds.
+    pub time: f64,
+    pub outcome: SyncOutcome,
+    pub conflict: bool,
+    pub offline: bool,
+    pub events: Vec<SyncEvent>,
+}
+
 /// What happened to a game's files before.
 #[module]
 pub struct History;
@@ -115,6 +138,37 @@ impl History {
     /// The backups of a game, the latest first.
     pub async fn snapshots(app_id: u32) -> Result<Vec<Snapshot>, String> {
         off_ui(move || read_snapshots(app_id)).await
+    }
+
+    /// How each of these games is doing.
+    pub async fn overview(app_ids: Vec<u32>) -> Result<Vec<GameState>, String> {
+        off_ui(move || {
+            let steam = VdfParser::new()?;
+            let mut syncs = cloud_log::all_sync_sessions(steam.get_steam_path());
+            let snapshots = snapshots()?;
+            Ok(app_ids
+                .into_iter()
+                .map(|app_id| {
+                    let sessions = syncs.remove(&app_id).unwrap_or_default();
+                    let glance = |wanted: fn(&cloud_log::SyncSession) -> bool| {
+                        sessions
+                            .iter()
+                            .find(|session| wanted(session))
+                            .map(SyncGlance::from)
+                    };
+                    GameState {
+                        app_id,
+                        last_backup: snapshots
+                            .list(app_id)
+                            .first()
+                            .map(|latest| latest.manifest.created_at.timestamp_millis() as f64),
+                        last_sync: glance(|session| session.outcome != Outcome::Unfinished),
+                        last_change: glance(|session| !session.events.is_empty()),
+                    }
+                })
+                .collect())
+        })
+        .await
     }
 
     /// Moves a backup to the recycle bin.
@@ -201,29 +255,10 @@ fn read_syncs(app_id: u32) -> anyhow::Result<Vec<SyncSession>> {
             to_change: session.to_change.map(|n| n as f64),
             mode: session.mode,
             batch_id: session.batch_id,
-            outcome: match session.outcome {
-                Outcome::Synced => SyncOutcome::Synced,
-                Outcome::Checked => SyncOutcome::Checked,
-                Outcome::Failed => SyncOutcome::Failed,
-                Outcome::Unfinished => SyncOutcome::Unfinished,
-            },
+            outcome: session.outcome.into(),
             conflict: session.conflict,
             offline: session.offline,
-            events: session
-                .events
-                .into_iter()
-                .map(|event| SyncEvent {
-                    time: event.time as f64,
-                    action: match event.action {
-                        Action::Uploaded => SyncAction::Uploaded,
-                        Action::Downloaded => SyncAction::Downloaded,
-                        Action::DeletedInCloud => SyncAction::DeletedInCloud,
-                        Action::DeletedLocally => SyncAction::DeletedLocally,
-                        Action::Forgotten => SyncAction::Forgotten,
-                    },
-                    file: event.file,
-                })
-                .collect(),
+            events: session.events.iter().map(SyncEvent::from).collect(),
             lines: session
                 .lines
                 .into_iter()
@@ -269,4 +304,43 @@ fn read_snapshots(app_id: u32) -> anyhow::Result<Vec<Snapshot>> {
                 .collect(),
         })
         .collect())
+}
+
+impl From<Outcome> for SyncOutcome {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Synced => Self::Synced,
+            Outcome::Checked => Self::Checked,
+            Outcome::Failed => Self::Failed,
+            Outcome::Unfinished => Self::Unfinished,
+        }
+    }
+}
+
+impl From<&cloud_log::SyncEvent> for SyncEvent {
+    fn from(event: &cloud_log::SyncEvent) -> Self {
+        Self {
+            time: event.time as f64,
+            action: match event.action {
+                Action::Uploaded => SyncAction::Uploaded,
+                Action::Downloaded => SyncAction::Downloaded,
+                Action::DeletedInCloud => SyncAction::DeletedInCloud,
+                Action::DeletedLocally => SyncAction::DeletedLocally,
+                Action::Forgotten => SyncAction::Forgotten,
+            },
+            file: event.file.clone(),
+        }
+    }
+}
+
+impl From<&cloud_log::SyncSession> for SyncGlance {
+    fn from(session: &cloud_log::SyncSession) -> Self {
+        Self {
+            time: session.finished_at as f64,
+            outcome: session.outcome.into(),
+            conflict: session.conflict,
+            offline: session.offline,
+            events: session.events.iter().map(SyncEvent::from).collect(),
+        }
+    }
 }

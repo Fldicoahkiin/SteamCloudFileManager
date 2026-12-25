@@ -1,7 +1,7 @@
 import { Text, View, computed, effect, signal, untracked } from "nsh";
 import { Progress } from "nsh/base";
 import { t } from "nsh/i18n";
-import { followedOperation, operations, showsActivity } from "../state";
+import { followedOperation, operations, page } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button, IconButton } from "../ui/controls";
 import { outcomeText } from "./OperationResult";
@@ -41,7 +41,7 @@ export function OperationToast() {
               variant="ghost"
               label={t("action.details")}
               onPress={() => {
-                showsActivity.set(true);
+                page.set("activity");
                 close();
               }}
             />

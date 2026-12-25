@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Command, Dialog, type CommandItem } from "nsh/base";
 import { t } from "nsh/i18n";
-import { backUp, backUpAccount, dialog, gameTitle, games, openGame, pickAndUpload, preferences, saveCopies, saveReport, selectedGame, showsActivity } from "./state";
+import { backUp, backUpAccount, dialog, gameTitle, games, openGame, pickAndUpload, preferences, saveCopies, saveReport, selectedGame, page } from "./state";
 import { Icon } from "./ui/Icon";
 
 export function CommandPalette() {
@@ -40,8 +40,9 @@ export function CommandPalette() {
     else if (id === "upload") void pickAndUpload(selectedGame()!);
     else if (id === "backupAccount") void backUpAccount();
     else if (id === "report") void saveReport();
-    else if (id === "activity") showsActivity.set(true);
-    else if (id === "setup" || id === "settings") dialog.set({ kind: id });
+    else if (id === "activity") page.set("activity");
+    else if (id === "setup") page.set("connection");
+    else if (id === "settings") dialog.set({ kind: "settings" });
   };
   return (
     <Dialog

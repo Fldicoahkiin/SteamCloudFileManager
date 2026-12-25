@@ -30,12 +30,19 @@ export type ChangeRequest =
 
 export type SettingsSection = "general" | "steam" | "backups" | "experiments" | "about";
 
+/** What the user set out to do on the home page. */
+export type Task = "delete" | "restore" | "upload" | "sync";
+
+export type GameSection = "files" | "syncs" | "backups";
+
 export type Dialog =
   | { kind: "commands" }
   | { kind: "settings"; section?: SettingsSection }
   /** `then` opens once Steam is connected. */
   | { kind: "setup"; then?: Dialog }
   | { kind: "welcome" }
+  /** Which game the task is about. */
+  | { kind: "task"; task: Task }
   | { kind: "locations"; game: Game }
   | { kind: "change"; game: Game; request: ChangeRequest };
 
@@ -49,10 +56,17 @@ export const preferences = signal<Preferences>({
   cloudChanges: false,
   notifications: false,
   welcomed: true,
+  startSteam: false,
+  logFiles: true,
 });
 export const operations = signal<Operation[]>([]);
 export const selectedGame = signal<Game | null>(null);
-export const showsActivity = signal(false);
+export const gameSection = signal<GameSection>("files");
+/** The task the open game was opened for. */
+export const task = signal<Task | null>(null);
+export type Page = "games" | "activity" | "connection";
+/** What the main area shows; `games` is the open game, or the overview without one. */
+export const page = signal<Page>("games");
 export const dialog = signal<Dialog | null>(null);
 /** The operation shown in the corner. */
 export const followedOperation = signal<number | null>(null);
@@ -81,9 +95,17 @@ export async function loadGames() {
   if (asked === gamesAsked) gamesLoading.set(false);
 }
 
-export function openGame(game: Game) {
+export function openGame(game: Game, section?: GameSection) {
   selectedGame.set(game);
-  showsActivity.set(false);
+  page.set("games");
+  task.set(null);
+  if (section) gameSection.set(section);
+}
+
+export function goHome() {
+  selectedGame.set(null);
+  page.set("games");
+  task.set(null);
 }
 
 export async function backUp(game: Game, names: string[] = []) {
@@ -134,6 +156,11 @@ export async function savePreferences(change: Partial<Preferences>) {
   await Settings.write(next);
 }
 
+export async function resetPreferences() {
+  await Settings.reset();
+  await applyPreferences(await Settings.read());
+}
+
 function applyPreferences(next: Preferences): Promise<void> {
   preferences.set(next);
   setColorScheme(next.theme === "light" || next.theme === "dark" ? next.theme : "system");
@@ -141,28 +168,48 @@ function applyPreferences(next: Preferences): Promise<void> {
   return Settings.useEnglish(!locale().startsWith("zh"));
 }
 
+/** Checks the connection right now instead of waiting for the engine to notice. */
 export async function refreshSteam() {
+  showSteam(await Steam.check());
+}
+
+function showSteam(status: SteamStatus) {
   const before = steam()?.userId;
-  const status = await Steam.status();
   steam.set(status);
   if (before && status.userId && before !== status.userId) leaveAccount();
 }
 
 // Games, files and a change waiting for confirmation all belong to the account that was signed in.
 function leaveAccount() {
-  selectedGame.set(null);
+  goHome();
   games.set(null);
   const open = dialog();
-  if (open?.kind === "change" || open?.kind === "locations" || (open?.kind === "setup" && open.then)) dialog.set(null);
+  if (open?.kind === "change" || open?.kind === "locations" || open?.kind === "task" || (open?.kind === "setup" && open.then)) dialog.set(null);
   void loadGames();
 }
 
 const wait = (milliseconds: number) => new Promise<void>((done) => setTimeout(done, milliseconds));
 
+let askedToStart = false;
+
+// Once per launch: a Steam the user quit later stays closed.
+async function startSteam() {
+  askedToStart = true;
+  await Steam.restartInDebugMode().catch((error) => console.warn("Starting Steam:", error));
+}
+
 async function followSteam() {
+  let revision: number | undefined;
   for (;;) {
-    await refreshSteam().catch((error) => console.warn("Steam status:", error));
-    await wait(4000);
+    try {
+      const seen = await Steam.watch(revision);
+      revision = seen.revision;
+      showSteam(seen.status);
+      if (!askedToStart && preferences().startSteam && seen.status.path && !seen.status.running) void startSteam();
+    } catch (error) {
+      console.warn("Steam status:", error);
+      await wait(4000);
+    }
   }
 }
 
@@ -234,8 +281,10 @@ export function start() {
       await applyPreferences(saved);
     })
     .catch((error) => console.warn("Settings:", error))
-    .then(loadGames);
-  void followSteam();
+    .then(() => {
+      void loadGames();
+      void followSteam();
+    });
   void followOperations();
   void followReleases();
 }

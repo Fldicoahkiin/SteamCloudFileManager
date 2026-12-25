@@ -22,6 +22,7 @@ import file from "./icons/file.svg";
 import flaskConical from "./icons/flask-conical.svg";
 import folderOpen from "./icons/folder-open.svg";
 import hardDrive from "./icons/hard-drive.svg";
+import house from "./icons/house.svg";
 import loaderCircle from "./icons/loader-circle.svg";
 import minus from "./icons/minus.svg";
 import refreshCw from "./icons/refresh-cw.svg";
@@ -58,6 +59,7 @@ const icons = {
   "flask-conical": flaskConical,
   "folder-open": folderOpen,
   "hard-drive": hardDrive,
+  house: house,
   "loader-circle": loaderCircle,
   minus: minus,
   "refresh-cw": refreshCw,
