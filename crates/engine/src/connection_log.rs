@@ -114,6 +114,15 @@ fn parse(text: &str) -> LinkHistory {
     let mut device_lost = None;
     let mut connecting = None;
     for (time, message) in text.lines().filter_map(entry) {
+        // 退出登录后日志换了一段：是 Steam 退出，不是断线。被强制结束的那次没有 ended
+        if message.starts_with("Log session ")
+            && current
+                .as_ref()
+                .is_some_and(|outage| outage.cause == OutageCause::SignedOut)
+        {
+            current = None;
+            continue;
+        }
         let step = step(message);
         match &step {
             Some(LinkStep::NetworkLost) => device_lost = Some(time),
@@ -423,6 +432,36 @@ mod tests {
         let history = parse(&cut);
         assert_eq!(history.online_since, None);
         assert_eq!(history.outages[0].ended_at, None);
+    }
+
+    const SIGN_OUT: &str = "\
+[2026-12-25 11:11:58] [Logged Off, 0, 0] [U:1:42] ConnectionDisconnected('Disconnected By Remote Host') : 'OK' (127.0.0.1:7979, WebSocket)
+[2026-12-25 11:11:58] [Logged Off, 0, 0] [U:1:42] ConnectionDisconnected() not auto reconnecting due to user initiated logoff
+";
+
+    #[test]
+    fn quitting_steam_is_no_outage() {
+        let ended = "[2026-12-25 11:12:00] [Logged Off, 0, 0] [U:1:42] Log session ended\n";
+        let history = parse(&format!("{LOG}{SIGN_OUT}{ended}"));
+        assert_eq!(history.outages.len(), 1);
+        assert_eq!(history.online_since, None);
+    }
+
+    #[test]
+    fn steam_that_was_forced_to_quit_and_started_again_had_no_outage() {
+        let next = "\
+[2026-12-25 11:12:04] Log session started
+[2026-12-25 11:12:10] [Logging On, 4, 1] [U:1:42] RecvMsgClientLogOnResponse() : [U:1:42] 'OK'
+";
+        let history = parse(&format!("{LOG}{SIGN_OUT}{next}"));
+        assert_eq!(history.outages.len(), 1);
+        assert!(history.online_since > history.outages[0].ended_at);
+    }
+
+    #[test]
+    fn signing_out_while_steam_keeps_running_is_listed() {
+        let history = parse(SIGN_OUT);
+        assert_eq!(history.outages[0].cause, OutageCause::SignedOut);
     }
 
     #[test]
