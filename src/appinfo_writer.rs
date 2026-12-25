@@ -1182,13 +1182,21 @@ impl AppInfoWriter {
                 pos += 1;
             }
 
-            if pos > start
-                && let Ok(s) = String::from_utf8(data[start..pos].to_vec())
-            {
-                strings.push(s);
-            }
+            // 键按下标引用字符串表，少一条后面就全部错位，所以空字符串也要占位
+            strings.push(
+                String::from_utf8(data[start..pos].to_vec()).map_err(|_| {
+                    anyhow!("字符串表第 {} 条不是 UTF-8，不能安全写回", strings.len())
+                })?,
+            );
 
             pos += 1; // skip null terminator
+        }
+        if strings.len() < string_count {
+            return Err(anyhow!(
+                "字符串表不完整: 应有 {} 个，实际 {} 个",
+                string_count,
+                strings.len()
+            ));
         }
 
         tracing::debug!(

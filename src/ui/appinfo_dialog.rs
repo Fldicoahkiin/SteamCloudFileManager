@@ -776,8 +776,10 @@ pub fn draw_appinfo_dialog(
                     ui.separator();
                     let injection_enabled = crate::config::get_config().steam.ufs_injection_enabled;
                     ui.horizontal(|ui| {
+                        // 删光规则以后，还要能把空的结果保存或清空
                         let has_changes = !dialog.editing_savefiles.is_empty()
-                            || !dialog.editing_overrides.is_empty();
+                            || !dialog.editing_overrides.is_empty()
+                            || dialog.game_config.is_some();
 
                         if ui
                             .add_enabled(has_changes, egui::Button::new(i18n.ufs_save_config()))
@@ -795,12 +797,9 @@ pub fn draw_appinfo_dialog(
                             action = AppInfoDialogAction::InjectFullConfig;
                         }
 
-                        // 清空按钮：当有内容时可以点击
-                        let can_clear = !dialog.editing_savefiles.is_empty()
-                            || !dialog.editing_overrides.is_empty();
                         if ui
                             .add_enabled(
-                                can_clear,
+                                has_changes,
                                 egui::Button::new(format!(
                                     "{} {}",
                                     icons::TRASH,
