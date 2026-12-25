@@ -458,7 +458,11 @@ fn draw_cloud_status(
         match account_enabled {
             Some(true) => ui.label(format!("{} {}", icons::CHECK, i18n.logged_in())),
             Some(false) => ui.label(format!("{} {}", icons::CLOSE, i18n.not_logged_in())),
-            None => ui.label(format!("{} Unknown", icons::QUESTION)),
+            None => ui.label(format!(
+                "{} {}",
+                icons::QUESTION,
+                i18n.cloud_status_unknown()
+            )),
         };
     });
 }

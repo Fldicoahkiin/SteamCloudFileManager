@@ -37,7 +37,10 @@ fn main() -> Result<(), eframe::Error> {
     // 检查是否以 Worker 模式启动
     let args: Vec<String> = std::env::args().collect();
     if args.contains(&"--steam-worker".to_string()) {
-        // Worker 模式：不初始化 GUI，只运行 Steam API 服务
+        // Worker 模式：不初始化 GUI，只运行 Steam API 服务。自定义的 Steam 路径在配置里
+        if let Err(e) = config::init_config() {
+            eprintln!("配置初始化失败: {}", e);
+        }
         steam_worker::run_worker();
         return Ok(());
     }

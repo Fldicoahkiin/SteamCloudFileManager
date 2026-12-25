@@ -97,7 +97,6 @@ impl FileService {
         &self,
         manager: &Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
     ) -> Result<Vec<CloudFile>> {
-        use chrono::{Local, TimeZone};
         let mut mgr = manager.lock().map_err(|e| anyhow!("锁错误: {}", e))?;
         let worker_files = mgr.get_files()?;
 
@@ -123,10 +122,7 @@ impl FileService {
                 CloudFile {
                     name: f.name,
                     size: f.size,
-                    timestamp: Local
-                        .timestamp_opt(f.timestamp, 0)
-                        .single()
-                        .unwrap_or_else(Local::now),
+                    timestamp: steam_time(f.timestamp),
                     is_persisted: f.is_persisted,
                     exists: actual_exists,
                     root: f.root,
@@ -165,13 +161,11 @@ impl FileService {
                     let f = &mut files[idx];
                     let vdf_root_desc = f.root_description.clone();
 
-                    f.size = cdp_file.size;
-                    // 只有当 CDP 时间戳不是接近当前时间时才更新（避免解析失败时的 Local::now()）
-                    let now = Local::now();
-                    let time_diff = (now - cdp_file.timestamp).num_seconds().abs();
-                    if time_diff > 60 {
-                        f.timestamp = cdp_file.timestamp;
+                    // 网页上的大小只有两位小数，对得上时保留原来的精确值
+                    if f.size.abs_diff(cdp_file.size) > f.size / 100 {
+                        f.size = cdp_file.size;
                     }
+                    f.timestamp = cdp_file.timestamp.or(f.timestamp);
                     f.is_persisted = true;
 
                     if cdp_file.root_description.starts_with("CDP:") {
@@ -336,7 +330,10 @@ fn log_file_details(files: &[CloudFile], app_id: u32, parser: Option<&VdfParser>
             "N/A".to_string()
         };
 
-        let time_str = f.timestamp.format("%Y-%m-%d %H:%M:%S").to_string();
+        let time_str = f.timestamp.map_or_else(
+            || "-".to_string(),
+            |time| time.format("%Y-%m-%d %H:%M:%S").to_string(),
+        );
         let size_str = format_size(f.size);
         let exists_str = if f.exists { "✓" } else { "✗" };
         let synced_str = if f.is_persisted {
@@ -381,6 +378,13 @@ impl Default for FileService {
     }
 }
 
+// Steam 用 0 表示没有时间
+fn steam_time(seconds: i64) -> Option<chrono::DateTime<Local>> {
+    (seconds > 0)
+        .then(|| Local.timestamp_opt(seconds, 0).single())
+        .flatten()
+}
+
 // 从 VDF 条目构建 CloudFile
 fn build_cloud_file_from_vdf(
     entry: VdfFileEntry,
@@ -388,15 +392,6 @@ fn build_cloud_file_from_vdf(
     user_id: &str,
     app_id: u32,
 ) -> CloudFile {
-    let timestamp = if entry.timestamp > 0 {
-        Local
-            .timestamp_opt(entry.timestamp, 0)
-            .single()
-            .unwrap_or_else(Local::now)
-    } else {
-        Local::now()
-    };
-
     let root_desc = get_root_description(entry.root);
 
     // 使用 path_resolver 解析路径
@@ -409,7 +404,7 @@ fn build_cloud_file_from_vdf(
     CloudFile {
         name: entry.filename,
         size: entry.size,
-        timestamp,
+        timestamp: steam_time(entry.timestamp),
         is_persisted,
         root: entry.root,
         root_description: root_desc,
@@ -549,21 +544,40 @@ impl FileOperations {
 
     // 准备下载任务（用于异步下载）
     pub fn prepare_download_tasks(
+        app_id: u32,
         files: &[CloudFile],
         selected_indices: &[usize],
         base_dir: &std::path::Path,
         local_save_paths: &[(String, PathBuf)],
     ) -> Vec<crate::downloader::DownloadTask> {
-        selected_indices
+        let steam = crate::vdf_parser::VdfParser::new().ok();
+        let selected: Vec<&CloudFile> = selected_indices
             .iter()
-            .filter_map(|&index| {
-                files
-                    .get(index)
-                    .map(|file| crate::downloader::DownloadTask {
-                        file: file.clone(),
-                        base_dir: base_dir.to_path_buf(),
-                        local_save_paths: local_save_paths.to_vec(),
-                    })
+            .filter_map(|&index| files.get(index))
+            .collect();
+        selected
+            .iter()
+            .map(|&file| {
+                // 不同 Root 下的同名文件各放各的文件夹，不互相覆盖
+                let same_name = selected
+                    .iter()
+                    .any(|other| other.name == file.name && other.root != file.root);
+                let base_dir = if same_name {
+                    base_dir.join(crate::backup::get_root_folder_name(file.root))
+                } else {
+                    base_dir.to_path_buf()
+                };
+                crate::downloader::DownloadTask {
+                    app_id,
+                    file: file.clone(),
+                    base_dir,
+                    local_copy: crate::conflict::local_copy(
+                        file,
+                        app_id,
+                        steam.as_ref(),
+                        local_save_paths,
+                    ),
+                }
             })
             .collect()
     }
@@ -771,12 +785,7 @@ impl FileOperations {
         }
 
         // 自动云同步文件 (root != 0)：通过删除本地文件触发云同步
-        let steam_info = crate::vdf_parser::VdfParser::new().ok().map(|p| {
-            (
-                p.get_steam_path().to_path_buf(),
-                p.get_user_id().to_string(),
-            )
-        });
+        let steam = crate::vdf_parser::VdfParser::new().ok();
 
         if !ufs_files.is_empty() {
             tracing::info!(
@@ -785,48 +794,8 @@ impl FileOperations {
             );
 
             for file in &ufs_files {
-                // 优先用 local_save_paths（已应用 rootoverrides），再用 resolve_cloud_file_path 兜底
-                // 两者不一致时优先用存在的路径
-                let local_path = crate::conflict::find_local_path_for_file(file, local_save_paths)
-                    .map(|base| base.join(&file.name));
-
-                let resolved_path = if let Some((steam_path, user_id)) = &steam_info {
-                    crate::path_resolver::resolve_cloud_file_path(
-                        file.root, &file.name, steam_path, user_id, app_id,
-                    )
-                    .ok()
-                } else {
-                    None
-                };
-
-                let path_to_use = match (&local_path, &resolved_path) {
-                    (Some(lp), Some(rp)) if lp != rp => {
-                        // rootoverrides 导致路径不一致，优先用存在的
-                        if lp.exists() {
-                            tracing::debug!(
-                                "自动云同步路径不一致，使用 local_save_paths 路径 (存在): {}",
-                                lp.display()
-                            );
-                            Some(lp.clone())
-                        } else if rp.exists() {
-                            tracing::debug!(
-                                "自动云同步路径不一致，使用 resolve 路径 (存在): {}",
-                                rp.display()
-                            );
-                            Some(rp.clone())
-                        } else {
-                            tracing::warn!(
-                                "自动云同步路径均不存在: local_save_paths={}, resolve={}",
-                                lp.display(),
-                                rp.display()
-                            );
-                            Some(lp.clone())
-                        }
-                    }
-                    (Some(lp), _) => Some(lp.clone()),
-                    (_, Some(rp)) => Some(rp.clone()),
-                    _ => None,
-                };
+                let path_to_use =
+                    crate::conflict::local_copy(file, app_id, steam.as_ref(), local_save_paths);
 
                 if let Some(path) = path_to_use {
                     if path.exists() {
@@ -917,8 +886,8 @@ impl FileOperations {
             }
 
             if !ufs_failed.is_empty() {
-                ufs_game_installed = steam_info.as_ref().is_some_and(|(steam_path, _)| {
-                    crate::path_resolver::is_game_installed(steam_path, app_id)
+                ufs_game_installed = steam.as_ref().is_some_and(|steam| {
+                    crate::path_resolver::is_game_installed(steam.get_steam_path(), app_id)
                 });
                 if ufs_game_installed {
                     tracing::warn!(
@@ -936,19 +905,8 @@ impl FileOperations {
 
         // 仅本地存在的 root=0 文件：直接删除本地文件
         for file in &local_only_files {
-            let full_path = if let Some((steam_path, user_id)) = &steam_info {
-                crate::path_resolver::resolve_cloud_file_path(
-                    file.root, &file.name, steam_path, user_id, app_id,
-                )
-                .ok()
-            } else {
-                None
-            };
-
-            let path_to_use = full_path.or_else(|| {
-                crate::conflict::find_local_path_for_file(file, local_save_paths)
-                    .map(|base| base.join(&file.name))
-            });
+            let path_to_use =
+                crate::conflict::local_copy(file, app_id, steam.as_ref(), local_save_paths);
 
             if let Some(path) = path_to_use {
                 if path.exists() {
@@ -1044,12 +1002,7 @@ impl FileOperations {
         let mut skipped_count = 0;
         let mut failed_files = Vec::new();
 
-        let steam_info = crate::vdf_parser::VdfParser::new().ok().map(|p| {
-            (
-                p.get_steam_path().to_path_buf(),
-                p.get_user_id().to_string(),
-            )
-        });
+        let steam = crate::vdf_parser::VdfParser::new().ok();
 
         for &index in selected_files {
             if let Some(file) = files.get(index) {
@@ -1058,19 +1011,8 @@ impl FileOperations {
                     continue;
                 }
 
-                let full_path = if let Some((steam_path, user_id)) = &steam_info {
-                    crate::path_resolver::resolve_cloud_file_path(
-                        file.root, &file.name, steam_path, user_id, app_id,
-                    )
-                    .ok()
-                } else {
-                    None
-                };
-
-                let path_to_use = full_path.or_else(|| {
-                    crate::conflict::find_local_path_for_file(file, local_save_paths)
-                        .map(|base| base.join(&file.name))
-                });
+                let path_to_use =
+                    crate::conflict::local_copy(file, app_id, steam.as_ref(), local_save_paths);
 
                 if let Some(path) = path_to_use {
                     if path.exists() {
@@ -1157,6 +1099,7 @@ pub enum TaskStatus {
 pub struct UploadQueue {
     pub tasks: Vec<UploadTask>,
     pub virtual_root: Option<String>,
+    pub too_large: Vec<String>, // 超过大小限制、没有加入的文件
 }
 
 impl UploadQueue {
@@ -1164,6 +1107,7 @@ impl UploadQueue {
         Self {
             tasks: Vec::new(),
             virtual_root: None,
+            too_large: Vec::new(),
         }
     }
 
@@ -1173,6 +1117,7 @@ impl UploadQueue {
 
         // 验证文件大小
         if size > MAX_FILE_SIZE {
+            self.too_large.push(file_label(&local_path));
             return Err(anyhow!(
                 "文件 {} 超过 100MB 限制 (实际: {})",
                 local_path.display(),
@@ -1223,6 +1168,7 @@ impl UploadQueue {
                         file_path.display(),
                         format_size(size)
                     );
+                    self.too_large.push(file_label(file_path));
                     continue;
                 }
 
@@ -1276,6 +1222,13 @@ impl UploadQueue {
     }
 }
 
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
 // 打开文件夹，返回 Err 说明路径不存在
 pub fn open_folder(path: &std::path::Path) -> Result<(), String> {
     if !path.exists() {
@@ -1318,14 +1271,19 @@ pub type ProgressCallback = Box<dyn Fn(usize, usize, &str) + Send>;
 
 // 上传执行器
 pub struct UploadExecutor {
+    app_id: u32, // 队列是给这个游戏准备的
     steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
     retry_config: UploadRetryConfig,
     progress_callback: Option<ProgressCallback>,
 }
 
 impl UploadExecutor {
-    pub fn new(steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>) -> Self {
+    pub fn new(
+        app_id: u32,
+        steam_manager: Arc<Mutex<crate::steam_worker::SteamWorkerManager>>,
+    ) -> Self {
         Self {
+            app_id,
             steam_manager,
             retry_config: UploadRetryConfig::default(),
             progress_callback: None,
@@ -1351,7 +1309,7 @@ impl UploadExecutor {
         let mut success_count = 0;
         let mut failed_files = Vec::new();
         let mut cancelled_count = 0;
-        let total_size: u64 = queue.tasks.iter().map(|t| t.size).sum();
+        let mut total_size = 0; // 只算传成功的
         let total_files = queue.tasks.len();
 
         for (index, task) in queue.tasks.iter_mut().enumerate() {
@@ -1369,6 +1327,7 @@ impl UploadExecutor {
                 Ok(_) => {
                     task.status = TaskStatus::Success;
                     success_count += 1;
+                    total_size += task.size;
                 }
                 Err(e) => {
                     task.status = TaskStatus::Failed;
@@ -1453,6 +1412,10 @@ impl UploadExecutor {
             .lock()
             .map_err(|e| anyhow!("Steam 管理器锁错误: {}", e))?;
 
+        // 上传途中断开或换了游戏时，剩下的文件不能写进别的游戏
+        if manager.get_app_id() != self.app_id {
+            return Err(anyhow!("上传途中断开了连接或换了游戏"));
+        }
         manager.write_file(cloud_path, data)?;
         Ok(())
     }
@@ -1523,7 +1486,10 @@ pub fn parse_size(s: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{FailedFile, TaskStatus, UploadExecutor, UploadQueue, UploadTask, failed_in_both};
+    use super::{
+        FailedFile, FileOperations, TaskStatus, UploadExecutor, UploadQueue, UploadTask,
+        failed_in_both,
+    };
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
 
@@ -1545,13 +1511,39 @@ mod tests {
         queue.tasks = vec![task("a.sav"), task("b.sav")];
         let cancel = AtomicBool::new(true);
 
-        let result = UploadExecutor::new(manager)
+        let result = UploadExecutor::new(480, manager)
             .execute(&mut queue, &cancel)
             .unwrap();
 
         assert_eq!(result.success_count, 0);
         assert_eq!(result.failed_count, 0);
         assert_eq!(result.cancelled_count, 2);
+    }
+
+    #[test]
+    fn files_with_one_name_in_two_roots_are_downloaded_to_two_places() {
+        let in_root = |root| crate::steam_api::CloudFile {
+            name: "save.dat".to_string(),
+            size: 1,
+            timestamp: None,
+            is_persisted: true,
+            exists: false,
+            root,
+            root_description: String::new(),
+        };
+        let base = std::path::Path::new("downloads");
+
+        let tasks = FileOperations::prepare_download_tasks(
+            480,
+            &[in_root(0), in_root(1)],
+            &[0, 1],
+            base,
+            &[],
+        );
+        assert_ne!(tasks[0].base_dir, tasks[1].base_dir);
+
+        let alone = FileOperations::prepare_download_tasks(480, &[in_root(1)], &[0], base, &[]);
+        assert_eq!(alone[0].base_dir, base);
     }
 
     #[test]

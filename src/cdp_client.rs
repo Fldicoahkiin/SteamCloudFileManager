@@ -417,7 +417,7 @@ impl CdpClient {
                         folder.clone()
                     };
 
-                    let timestamp = parse_steam_time(time_str).unwrap_or_else(Local::now);
+                    let timestamp = parse_steam_time(time_str);
 
                     all_files.push(CloudFile {
                         name: filename,
@@ -452,35 +452,28 @@ fn parse_steam_time(s: &str) -> Option<chrono::DateTime<Local>> {
         return None;
     }
 
-    // 中文格式解析
-    if s.contains('年') && s.contains('月') && s.contains('日') {
-        let s_clean = s
-            .replace("年", " ")
-            .replace("月", " ")
-            .replace("日", " ")
-            .replace(":", " ");
-        let parts: Vec<&str> = s_clean.split_whitespace().collect();
-
-        // "2021 3 6 下午 8 04" -> ["2021", "3", "6", "下午", "8", "04"]
-        if parts.len() >= 6 {
-            let year = parts[0].parse::<i32>().ok()?;
-            let month = parts[1].parse::<u32>().ok()?;
-            let day = parts[2].parse::<u32>().ok()?;
-            let ampm = parts[3];
-            let mut hour = parts[4].parse::<u32>().ok()?;
-            let minute = parts[5].parse::<u32>().ok()?;
-
-            if (ampm == "下午" || ampm.to_lowercase() == "pm") && hour < 12 {
-                hour += 12;
-            }
-            if (ampm == "上午" || ampm.to_lowercase() == "am") && hour == 12 {
-                hour = 0;
-            }
-
-            return Local
-                .with_ymd_and_hms(year, month, day, hour, minute, 0)
-                .single();
+    // 中文和日文。今年写入的文件不带年份，如 "8 月 24 日 上午 2:19"
+    if s.contains('月') && s.contains('日') {
+        let numbers: Vec<u32> = s
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|part| part.parse().ok())
+            .collect();
+        let (year, rest) = match numbers.as_slice() {
+            [year, rest @ ..] if s.contains('年') => (i32::try_from(*year).ok()?, rest),
+            rest => (Local::now().year(), rest),
+        };
+        let &[month, day, mut hour, minute] = rest else {
+            return None;
+        };
+        if s.contains("下午") && hour < 12 {
+            hour += 12;
         }
+        if s.contains("上午") && hour == 12 {
+            hour = 0;
+        }
+        return Local
+            .with_ymd_and_hms(year, month, day, hour, minute, 0)
+            .single();
     }
 
     // 英文格式解析
@@ -518,12 +511,12 @@ fn parse_steam_time(s: &str) -> Option<chrono::DateTime<Local>> {
         time_str = parts[2];
     }
 
-    let time_len = time_str.len();
-    if time_len < 3 {
-        return None;
-    }
-    let ampm = &time_str[time_len - 2..].to_lowercase();
-    let time_val = &time_str[..time_len - 2];
+    let time_str = time_str.to_lowercase();
+    let (time_val, ampm) = match (time_str.strip_suffix("am"), time_str.strip_suffix("pm")) {
+        (Some(time), _) => (time, "am"),
+        (_, Some(time)) => (time, "pm"),
+        _ => return None,
+    };
     let time_parts: Vec<&str> = time_val.split(':').collect();
     let mut hour = time_parts[0].parse::<u32>().ok()?;
     let minute = if time_parts.len() > 1 {
@@ -542,4 +535,31 @@ fn parse_steam_time(s: &str) -> Option<chrono::DateTime<Local>> {
     Local
         .with_ymd_and_hms(year, month, day, hour, minute, 0)
         .single()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_steam_time;
+    use chrono::{Datelike, Local, TimeZone};
+
+    #[test]
+    fn times_with_and_without_a_year_are_read_in_chinese_english_and_japanese() {
+        let last_year = Local.with_ymd_and_hms(2024, 7, 6, 20, 33, 0).single();
+        assert_eq!(parse_steam_time("2024 年 7 月 6 日 下午 8:33"), last_year);
+        assert_eq!(parse_steam_time("6 Jul, 2024 @ 8:33pm"), last_year);
+        assert_eq!(parse_steam_time("2024年7月6日 20時33分"), last_year);
+
+        let this_year = Local
+            .with_ymd_and_hms(Local::now().year(), 8, 24, 0, 19, 0)
+            .single();
+        assert_eq!(parse_steam_time("8 月 24 日 上午 12:19"), this_year);
+        assert_eq!(parse_steam_time("24 Aug @ 12:19am"), this_year);
+        assert_eq!(parse_steam_time("8月24日 0時19分"), this_year);
+    }
+
+    #[test]
+    fn a_time_in_an_unknown_format_is_left_out() {
+        assert_eq!(parse_steam_time("24. Aug. um 2:19"), None);
+        assert_eq!(parse_steam_time("24 Aug @ 2時"), None);
+    }
 }

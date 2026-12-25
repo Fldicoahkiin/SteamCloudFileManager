@@ -106,26 +106,24 @@ fn format_root_description(root_description: &str) -> String {
     }
 }
 
-// 收集节点下所有文件索引
-fn collect_indices(node: &FileTreeNode, indices: &mut Vec<usize>) {
-    match node {
-        FileTreeNode::Folder { children, .. } => {
-            for child in children {
-                collect_indices(child, indices);
-            }
-        }
-        FileTreeNode::File { index, .. } => {
-            indices.push(*index);
-        }
-    }
+// 收集文件夹里符合搜索和筛选的文件索引
+fn collect_indices(node: &FileTreeNode, ctx: &TreeRenderContext, indices: &mut Vec<usize>) {
+    indices.extend(collect_visible_file_indices(
+        std::slice::from_ref(node),
+        ctx.search_query,
+        ctx.show_only_local,
+        ctx.show_only_cloud,
+        true,
+    ));
 }
 
-// 收集当前可见的所有文件索引（用于 Shift 选择）
+// 收集符合搜索和筛选的文件索引。Shift 选择只算展开的行，全选和点文件夹也算折叠起来的
 fn collect_visible_file_indices(
     nodes: &[FileTreeNode],
     search_query: &str,
     show_only_local: bool,
     show_only_cloud: bool,
+    include_collapsed: bool,
 ) -> Vec<usize> {
     let mut indices = Vec::new();
     collect_visible_indices_recursive(
@@ -133,6 +131,7 @@ fn collect_visible_file_indices(
         search_query,
         show_only_local,
         show_only_cloud,
+        include_collapsed,
         &mut indices,
     );
     indices
@@ -143,6 +142,7 @@ fn collect_visible_indices_recursive(
     search_query: &str,
     show_only_local: bool,
     show_only_cloud: bool,
+    include_collapsed: bool,
     indices: &mut Vec<usize>,
 ) {
     for node in nodes {
@@ -152,13 +152,13 @@ fn collect_visible_indices_recursive(
                 is_expanded,
                 ..
             } => {
-                // 只有展开的文件夹才递归处理
-                if *is_expanded {
+                if *is_expanded || include_collapsed {
                     collect_visible_indices_recursive(
                         children,
                         search_query,
                         show_only_local,
                         show_only_cloud,
+                        include_collapsed,
                         indices,
                     );
                 }
@@ -385,12 +385,17 @@ pub fn render_file_tree(ui: &mut egui::Ui, params: FileTreeRenderParams) {
             state.visible_files.clear();
             let root = tree.root_mut();
             if let Some(children) = root.children_mut() {
-                *state.visible_files = collect_visible_file_indices(
-                    children,
-                    state.search_query,
-                    *state.show_only_local,
-                    *state.show_only_cloud,
-                );
+                let collect = |include_collapsed| {
+                    collect_visible_file_indices(
+                        children,
+                        state.search_query,
+                        *state.show_only_local,
+                        *state.show_only_cloud,
+                        include_collapsed,
+                    )
+                };
+                *state.visible_files = collect(true);
+                let rows = collect(false);
                 let mut ctx = TreeBodyContext {
                     search_query: state.search_query,
                     show_only_local: *state.show_only_local,
@@ -399,13 +404,7 @@ pub fn render_file_tree(ui: &mut egui::Ui, params: FileTreeRenderParams) {
                     sync_status_map,
                     i18n,
                 };
-                render_tree_body(
-                    &mut body,
-                    children,
-                    selected_files,
-                    &mut ctx,
-                    state.visible_files,
-                );
+                render_tree_body(&mut body, children, selected_files, &mut ctx, &rows);
             }
         });
 }
@@ -477,7 +476,7 @@ fn render_tree_body_recursive(
         // 收集索引
         let indices_for_folder = if node.is_folder() {
             let mut indices = Vec::new();
-            collect_indices(node, &mut indices);
+            collect_indices(node, ctx, &mut indices);
             Some(indices)
         } else {
             None
@@ -663,7 +662,10 @@ fn render_tree_body_recursive(
 
                     // 写入日期列
                     row.col(|ui| {
-                        ui.label(file.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                        ui.label(file.timestamp.map_or_else(
+                            || "-".to_string(),
+                            |time| time.format("%Y-%m-%d %H:%M:%S").to_string(),
+                        ));
                     });
 
                     // 本地列
@@ -745,7 +747,7 @@ mod tests {
             file: CloudFile {
                 name: name.to_string(),
                 size: 1,
-                timestamp: chrono::Local::now(),
+                timestamp: None,
                 is_persisted: true,
                 exists: true,
                 root: 0,
@@ -762,12 +764,34 @@ mod tests {
             file(2, "config.ini"),
         ];
         assert_eq!(
-            collect_visible_file_indices(&nodes, "save1", false, false),
+            collect_visible_file_indices(&nodes, "save1", false, false, false),
             vec![0]
         );
         assert_eq!(
-            collect_visible_file_indices(&nodes, "", false, false),
+            collect_visible_file_indices(&nodes, "", false, false, false),
             vec![0, 1, 2]
         );
+    }
+
+    #[test]
+    fn select_all_reaches_into_a_collapsed_folder() {
+        let nodes = vec![
+            FileTreeNode::Folder {
+                name: "saves".to_string(),
+                path: "saves".to_string(),
+                children: vec![file(0, "save1.sav")],
+                is_expanded: false,
+                file_count: 1,
+                total_size: 1,
+                root_description: String::new(),
+            },
+            file(1, "config.ini"),
+        ];
+        let collect = |include_collapsed| {
+            collect_visible_file_indices(&nodes, "", false, false, include_collapsed)
+        };
+
+        assert_eq!(collect(true), vec![0, 1]);
+        assert_eq!(collect(false), vec![1]);
     }
 }

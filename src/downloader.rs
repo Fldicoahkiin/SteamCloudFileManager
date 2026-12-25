@@ -45,9 +45,10 @@ pub struct DownloadResult {
 
 // 下载任务
 pub struct DownloadTask {
+    pub app_id: u32,
     pub file: CloudFile,
-    pub base_dir: PathBuf, // 文件按云端文件名写到这个目录里
-    pub local_save_paths: Vec<(String, PathBuf)>,
+    pub base_dir: PathBuf,           // 文件按云端文件名写到这个目录里
+    pub local_copy: Option<PathBuf>, // 这个文件在本地的位置
 }
 
 // 批量下载执行器
@@ -125,9 +126,10 @@ impl BatchDownloader {
             // 执行下载
             let result = path_within(&task.base_dir, &task.file.name).and_then(|target_path| {
                 download_file_full(
+                    task.app_id,
                     &task.file,
                     &target_path,
-                    &task.local_save_paths,
+                    task.local_copy.as_deref(),
                     self.steam_manager.as_ref(),
                 )
             });
@@ -175,11 +177,27 @@ pub fn path_within(base_dir: &Path, cloud_name: &str) -> Result<PathBuf> {
     Ok(base_dir.join(cloud_name))
 }
 
+// 连不上 15 秒放弃；传输按文件大小没法预估，给足 5 分钟
+pub fn fetch(url: &str) -> Result<Vec<u8>> {
+    let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(15)))
+        .timeout_global(Some(std::time::Duration::from_secs(300)))
+        .build()
+        .new_agent();
+    let mut response = agent.get(url).call()?;
+    Ok(response
+        .body_mut()
+        .with_config()
+        .limit(crate::file_manager::MAX_FILE_SIZE * 2)
+        .read_to_vec()?)
+}
+
 // 完整下载单个文件（CDP -> Steam API -> 本地复制）
 pub fn download_file_full(
+    app_id: u32,
     file: &CloudFile,
     target_path: &Path,
-    local_save_paths: &[(String, PathBuf)],
+    local_copy: Option<&Path>,
     steam_manager: Option<&Arc<std::sync::Mutex<crate::steam_worker::SteamWorkerManager>>>,
 ) -> Result<()> {
     // 创建父目录
@@ -189,25 +207,22 @@ pub fn download_file_full(
         std::fs::create_dir_all(parent)?;
     }
 
+    // 其他办法也不行时，把网络失败的原因告诉用户
+    let mut network_error = None;
+
     // 使用 CDP URL 下载
-    if file.root_description.starts_with("CDP:") {
-        let content = &file.root_description[4..];
-        let url = content.split('|').next().unwrap_or("");
+    let (url, _) = crate::path_resolver::parse_cdp_root_description(&file.root_description);
+    if let Some(url) = url {
+        tracing::debug!("CDP 下载: {} -> {}", file.name, target_path.display());
 
-        if !url.is_empty() {
-            tracing::debug!("CDP 下载: {} -> {}", file.name, target_path.display());
-
-            match ureq::get(url).call() {
-                Ok(resp) => {
-                    let mut data = Vec::new();
-                    std::io::Read::read_to_end(&mut resp.into_body().into_reader(), &mut data)
-                        .map_err(|e| anyhow!("读取响应失败: {}", e))?;
-                    std::fs::write(target_path, &data)?;
-                    return Ok(());
-                }
-                Err(e) => {
-                    tracing::warn!("CDP 下载失败，尝试其他方式: {}", e);
-                }
+        match fetch(url) {
+            Ok(data) => {
+                std::fs::write(target_path, &data)?;
+                return Ok(());
+            }
+            Err(e) => {
+                tracing::warn!("CDP 下载失败，尝试其他方式: {}", e);
+                network_error = Some(e);
             }
         }
     }
@@ -218,6 +233,7 @@ pub fn download_file_full(
     {
         tracing::debug!("使用 Steam API 下载: {}", file.name);
         if let Ok(mut mgr) = manager.lock()
+            && mgr.get_app_id() == app_id
             && let Ok(data) = mgr.read_file(&file.name)
         {
             std::fs::write(target_path, &data)?;
@@ -225,52 +241,28 @@ pub fn download_file_full(
         }
     }
 
-    // 从本地复制
-    if file.exists {
-        let file_root_desc = if file.root_description.starts_with("CDP:") {
-            file.root_description
-                .split('|')
-                .nth(1)
-                .unwrap_or(&file.root_description)
-        } else {
-            &file.root_description
-        };
+    if let Some(e) = network_error {
+        return Err(anyhow!("从 Steam 下载失败: {}", e));
+    }
 
-        for (desc, base_path) in local_save_paths {
-            if desc == file_root_desc || file_root_desc.contains(desc) {
-                let local_file_path = base_path.join(&file.name);
-                if local_file_path.exists() {
-                    tracing::debug!("从本地复制: {} -> {:?}", file.name, local_file_path);
-                    let data = std::fs::read(&local_file_path)?;
-                    std::fs::write(target_path, &data)?;
-                    return Ok(());
-                }
-            }
+    // 从本地复制。云端有的文件，大小不同就说明本地不是云端那一份；网页上的大小只有两位小数，留 1% 误差
+    if let Some(local) = local_copy
+        && let Ok(data) = std::fs::read(local)
+    {
+        if file.is_persisted && file.size.abs_diff(data.len() as u64) > file.size / 100 {
+            return Err(anyhow!("本地文件和云端的不一样，没有拿它代替云端的文件"));
         }
-
-        // 直接匹配文件名
-        for (_desc, base_path) in local_save_paths {
-            let local_file_path = base_path.join(&file.name);
-            if local_file_path.exists() {
-                tracing::debug!("从本地复制: {} -> {:?}", file.name, local_file_path);
-                let data = std::fs::read(&local_file_path)?;
-                std::fs::write(target_path, &data)?;
-                return Ok(());
-            }
-        }
+        tracing::debug!("从本地复制: {} -> {}", file.name, local.display());
+        std::fs::write(target_path, &data)?;
+        return Ok(());
     }
 
     Err(anyhow!("文件既不在云端也无法从本地找到"))
 }
 
-// 仅 CDP 下载（用于备份）
-pub fn download_single_file(file: &CloudFile, target_path: &Path) -> Result<()> {
-    download_file_full(file, target_path, &[], None)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{BatchDownloader, DownloadTask, path_within};
+    use super::{BatchDownloader, DownloadTask, download_file_full, path_within};
     use crate::steam_api::CloudFile;
     use std::path::Path;
 
@@ -296,20 +288,44 @@ mod tests {
     }
 
     #[test]
+    fn a_local_file_of_another_size_does_not_stand_in_for_the_cloud() {
+        let folder = tempfile::tempdir().unwrap();
+        let local = folder.path().join("local.dat");
+        let target = folder.path().join("target.dat");
+        std::fs::write(&local, b"older").unwrap();
+        let file = |size, is_persisted| CloudFile {
+            name: "save.dat".to_string(),
+            size,
+            timestamp: None,
+            is_persisted,
+            exists: true,
+            root: 0,
+            root_description: String::new(),
+        };
+
+        assert!(download_file_full(480, &file(9, true), &target, Some(&local), None).is_err());
+        assert!(!target.exists());
+
+        download_file_full(480, &file(9, false), &target, Some(&local), None).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"older");
+    }
+
+    #[test]
     fn the_result_points_to_the_chosen_folder_when_the_first_name_is_rejected() {
         let base = Path::new("downloads");
         let task = DownloadTask {
+            app_id: 480,
             file: CloudFile {
                 name: "../outside.dat".to_string(),
                 size: 1,
-                timestamp: chrono::Local::now(),
+                timestamp: None,
                 is_persisted: true,
                 exists: false,
                 root: 0,
                 root_description: String::new(),
             },
             base_dir: base.to_path_buf(),
-            local_save_paths: Vec::new(),
+            local_copy: None,
         };
 
         let result = BatchDownloader::new(vec![task]).execute();

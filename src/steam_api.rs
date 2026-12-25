@@ -15,7 +15,8 @@ pub struct SteamCloudManager {
 pub struct CloudFile {
     pub name: String,
     pub size: u64,
-    pub timestamp: DateTime<Local>,
+    // Steam 没有记录时间时为 None
+    pub timestamp: Option<DateTime<Local>>,
     pub is_persisted: bool,
     pub exists: bool,
     pub root: u32,
@@ -227,7 +228,7 @@ impl SteamCloudManager {
         let timestamp = Local
             .timestamp_opt(file_handle.timestamp(), 0)
             .single()
-            .unwrap_or_else(Local::now);
+            .filter(|time| time.timestamp() > 0);
 
         CloudFile {
             name: name.to_string(),
