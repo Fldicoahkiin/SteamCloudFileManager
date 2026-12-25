@@ -239,7 +239,7 @@ impl UploadPreviewDialog {
                     };
 
                     // 路径标签
-                    let available_width = ui.available_width() - 100.0; // 留出大小和编辑按钮空间
+                    let available_width = ui.available_width() - 125.0; // 留出大小和编辑按钮空间
                     let path_response = ui
                         .allocate_ui_with_layout(
                             egui::vec2(available_width, ui.spacing().interact_size.y),
@@ -323,11 +323,8 @@ pub struct UploadProgressDialog {
     pub show: bool,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub current_file: String,
-    pub current_index: usize,
     pub total_files: usize,
-    pub progress: f32,
-    pub speed: f64,
-    pub completed_files: Vec<String>,
+    pub finished_files: Vec<(String, bool)>, // 文件名和有没有传成功
 }
 
 impl UploadProgressDialog {
@@ -336,11 +333,8 @@ impl UploadProgressDialog {
             show: true,
             cancel,
             current_file: String::new(),
-            current_index: 0,
             total_files,
-            progress: 0.0,
-            speed: 0.0,
-            completed_files: Vec::new(),
+            finished_files: Vec::new(),
         }
     }
 
@@ -358,21 +352,19 @@ impl UploadProgressDialog {
                     // 进度条（蓝色主题）
                     let progress_color = crate::ui::theme::accent_color(ctx);
                     ui.add(
-                        egui::ProgressBar::new(self.progress)
-                            .fill(progress_color)
-                            .show_percentage()
-                            .animate(true),
+                        egui::ProgressBar::new(
+                            self.finished_files.len() as f32 / self.total_files.max(1) as f32,
+                        )
+                        .fill(progress_color)
+                        .show_percentage()
+                        .animate(true),
                     );
 
                     ui.add_space(10.0);
 
                     // 当前文件
                     ui.label(i18n.uploading_file(&self.current_file));
-                    ui.label(i18n.upload_progress(self.current_index, self.total_files));
-
-                    if self.speed > 0.0 {
-                        ui.label(i18n.speed(&format_size(self.speed as u64)));
-                    }
+                    ui.label(i18n.upload_progress(self.finished_files.len(), self.total_files));
 
                     ui.add_space(10.0);
 
@@ -380,8 +372,13 @@ impl UploadProgressDialog {
                     egui::ScrollArea::vertical()
                         .max_height(150.0)
                         .show(ui, |ui| {
-                            for file in &self.completed_files {
-                                ui.label(format!("{} {}", icons::CHECK, file));
+                            for (file, uploaded) in &self.finished_files {
+                                let icon = if *uploaded {
+                                    icons::CHECK
+                                } else {
+                                    icons::CLOSE
+                                };
+                                ui.label(format!("{} {}", icon, file));
                             }
                             if !self.current_file.is_empty() {
                                 ui.label(format!("{} {}", icons::HOURGLASS, self.current_file));
@@ -447,6 +444,8 @@ impl UploadCompleteDialog {
 
         let title = if self.cancelled_count > 0 {
             i18n.upload_cancelled_title().to_string()
+        } else if self.failed_count > 0 {
+            i18n.upload_incomplete_title().to_string()
         } else {
             i18n.upload_complete()
         };
@@ -480,10 +479,12 @@ impl UploadCompleteDialog {
 
                     ui.add_space(10.0);
 
-                    ui.label(i18n.total_size_label(&format_size(self.total_size)));
-                    ui.label(i18n.elapsed_time(self.elapsed_secs));
+                    if self.success_count > 0 {
+                        ui.label(i18n.total_size_label(&format_size(self.total_size)));
+                        ui.label(i18n.elapsed_time(self.elapsed_secs));
+                    }
 
-                    if self.elapsed_secs > 0 {
+                    if self.success_count > 0 && self.elapsed_secs > 0 {
                         let speed = self.total_size as f64 / self.elapsed_secs as f64;
                         ui.label(i18n.avg_speed(&format_size(speed as u64)));
                     }

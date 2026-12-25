@@ -876,13 +876,6 @@ impl I18n {
         }
     }
 
-    pub fn speed(&self, speed: &str) -> String {
-        match self.lang {
-            Language::English => en::speed(speed),
-            Language::Chinese => zh::speed(speed),
-        }
-    }
-
     pub fn upload_complete(&self) -> String {
         match self.lang {
             Language::English => en::upload_complete(),
@@ -1234,6 +1227,20 @@ impl I18n {
         match self.lang {
             Language::English => en::cloud_changes_after_disconnect(),
             Language::Chinese => zh::cloud_changes_after_disconnect(),
+        }
+    }
+
+    pub fn upload_incomplete_title(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::upload_incomplete_title(),
+            Language::Chinese => zh::upload_incomplete_title(),
+        }
+    }
+
+    pub fn error_system_app_read_only(&self) -> &'static str {
+        match self.lang {
+            Language::English => en::error_system_app_read_only(),
+            Language::Chinese => zh::error_system_app_read_only(),
         }
     }
 

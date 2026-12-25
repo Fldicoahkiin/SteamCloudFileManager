@@ -1325,8 +1325,15 @@ impl Default for UploadRetryConfig {
     }
 }
 
+// 上传进度
+#[derive(Debug, Clone)]
+pub enum UploadEvent {
+    Started { file: String },
+    Finished { file: String, uploaded: bool },
+}
+
 // 进度回调类型
-pub type ProgressCallback = Box<dyn Fn(usize, usize, &str) + Send>;
+pub type ProgressCallback = Box<dyn Fn(UploadEvent) + Send>;
 
 // 上传执行器
 pub struct UploadExecutor {
@@ -1351,7 +1358,7 @@ impl UploadExecutor {
 
     pub fn with_progress_callback<F>(mut self, callback: F) -> Self
     where
-        F: Fn(usize, usize, &str) + Send + 'static,
+        F: Fn(UploadEvent) + Send + 'static,
     {
         self.progress_callback = Some(Box::new(callback));
         self
@@ -1379,10 +1386,19 @@ impl UploadExecutor {
 
             // 发送进度更新
             if let Some(ref callback) = self.progress_callback {
-                callback(index + 1, total_files, &task.cloud_path);
+                callback(UploadEvent::Started {
+                    file: task.cloud_path.clone(),
+                });
             }
 
-            match self.upload_task_with_retry(task) {
+            let result = self.upload_task_with_retry(task);
+            if let Some(ref callback) = self.progress_callback {
+                callback(UploadEvent::Finished {
+                    file: task.cloud_path.clone(),
+                    uploaded: result.is_ok(),
+                });
+            }
+            match result {
                 Ok(_) => {
                     task.status = TaskStatus::Success;
                     success_count += 1;

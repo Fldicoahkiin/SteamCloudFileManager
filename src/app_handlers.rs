@@ -38,6 +38,10 @@ impl AppHandlers {
 
     // 列表显示的是 app_id 的文件，云端操作却作用在实际连上的游戏；两者不同时什么都不做
     fn is_connected_to(&self, app_id: u32, misc: &MiscState, dialogs: &mut DialogState) -> bool {
+        if is_system_app_id(app_id) {
+            dialogs.show_error(misc.i18n.error_system_app_read_only());
+            return false;
+        }
         let connected = match self.steam_manager.try_lock() {
             Ok(manager) => manager.is_connected() && manager.get_app_id() == app_id,
             Err(TryLockError::WouldBlock) => {
@@ -292,6 +296,10 @@ impl AppHandlers {
             dialogs.show_error(i18n.error_not_connected());
             return;
         }
+        if is_system_app_id(connection.app_id_input.trim().parse().unwrap_or(0)) {
+            dialogs.show_error(i18n.error_system_app_read_only());
+            return;
+        }
 
         // 直接打开空的上传准备对话框，用户在对话框中添加文件
         let queue = crate::file_manager::UploadQueue::new();
@@ -321,8 +329,8 @@ impl AppHandlers {
         std::thread::spawn(move || {
             let mut queue = queue;
             let executor = crate::file_manager::UploadExecutor::new(app_id, steam_manager)
-                .with_progress_callback(move |current, total, filename| {
-                    let _ = progress_tx.send((current, total, filename.to_string()));
+                .with_progress_callback(move |event| {
+                    let _ = progress_tx.send(event);
                 });
 
             match executor.execute(&mut queue, &cancel) {
@@ -711,18 +719,17 @@ impl AppHandlers {
 
     pub fn handle_upload_progress(
         &self,
-        progress_data: (usize, usize, String),
+        event: crate::file_manager::UploadEvent,
         dialogs: &mut DialogState,
     ) {
-        let (current, total, filename) = progress_data;
+        use crate::file_manager::UploadEvent;
         if let Some(progress) = &mut dialogs.upload_progress {
-            progress.current_index = current;
-            progress.total_files = total;
-            progress.current_file = filename.clone();
-            progress.progress = current as f32 / total as f32;
-
-            if current > progress.completed_files.len() {
-                progress.completed_files.push(filename);
+            match event {
+                UploadEvent::Started { file } => progress.current_file = file,
+                UploadEvent::Finished { file, uploaded } => {
+                    progress.current_file.clear();
+                    progress.finished_files.push((file, uploaded));
+                }
             }
         }
     }
