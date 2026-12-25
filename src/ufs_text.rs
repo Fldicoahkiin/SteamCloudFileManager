@@ -108,13 +108,7 @@ fn parse_savefiles_section(
             return i + 1; // 跳过 savefiles 的闭合 }
         }
 
-        // 数字索引行，如 "0"
-        if trimmed.starts_with('"')
-            && trimmed.ends_with('"')
-            && trimmed[1..trimmed.len() - 1]
-                .chars()
-                .all(|c| c.is_ascii_digit())
-        {
+        if is_index_key(trimmed) {
             i += 1; // skip "{"
             if i < lines.len() && lines[i].trim() == "{" {
                 i += 1;
@@ -174,12 +168,7 @@ fn parse_overrides_section(
             return i + 1;
         }
 
-        if trimmed.starts_with('"')
-            && trimmed.ends_with('"')
-            && trimmed[1..trimmed.len() - 1]
-                .chars()
-                .all(|c| c.is_ascii_digit())
-        {
+        if is_index_key(trimmed) {
             i += 1;
             if i < lines.len() && lines[i].trim() == "{" {
                 i += 1;
@@ -246,13 +235,7 @@ fn parse_pathtransforms(
             return i + 1;
         }
 
-        // 数字索引
-        if trimmed.starts_with('"')
-            && trimmed.ends_with('"')
-            && trimmed[1..trimmed.len() - 1]
-                .chars()
-                .all(|c| c.is_ascii_digit())
-        {
+        if is_index_key(trimmed) {
             i += 1;
             if i < lines.len() && lines[i].trim() == "{" {
                 i += 1;
@@ -279,6 +262,13 @@ fn parse_pathtransforms(
         i += 1;
     }
     i
+}
+
+// 数字索引行，如 "0"。输入到一半时可能只有一个引号
+fn is_index_key(line: &str) -> bool {
+    line.strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .is_some_and(|index| index.chars().all(|c| c.is_ascii_digit()))
 }
 
 // 提取 "key" "value" 对
@@ -318,6 +308,13 @@ fn oslist_to_platforms(oslist: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_with_a_single_quote_is_skipped() {
+        let text = "\"savefiles\"\n{\n\"\n}\n\"rootoverrides\"\n{\n\"\n}";
+        let (savefiles, overrides) = parse_ufs_text(text);
+        assert!(savefiles.is_empty() && overrides.is_empty());
+    }
 
     #[test]
     fn roundtrip_basic() {
