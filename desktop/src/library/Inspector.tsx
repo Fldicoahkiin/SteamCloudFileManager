@@ -3,7 +3,7 @@ import { Collapsible } from "nsh/base";
 import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { History, type CloudFile, type Game, type OperationKind, type SyncAction, type Version } from "engine-bridge";
-import { applies } from "../operations/plan";
+import { applies, wording } from "../operations/plan";
 import { operations, preferences, review } from "../state";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
@@ -64,10 +64,10 @@ function NextSteps(props: { game: Game; file: CloudFile }) {
       {upload() || download() ? (
         <View class="gap-2">
           {download() ? (
-            <Button icon="arrow-down" label={t("action.download")} onPress={() => review(props.game, { kind: "download", files: [props.file] })} />
+            <Button icon="arrow-down" label={t(`action.${wording("download", [props.file])}`)} onPress={() => review(props.game, { kind: "download", files: [props.file] })} />
           ) : null}
           {upload() ? (
-            <Button icon="arrow-up" label={t("action.upload")} onPress={() => review(props.game, { kind: "upload", files: [props.file] })} />
+            <Button icon="arrow-up" label={t(`action.${wording("upload", [props.file])}`)} onPress={() => review(props.game, { kind: "upload", files: [props.file] })} />
           ) : null}
         </View>
       ) : null}

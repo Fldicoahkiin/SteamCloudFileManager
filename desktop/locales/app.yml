@@ -712,8 +712,8 @@ change.howText:
   en: "They go through your running Steam client. Your sign-in never leaves Steam."
   zh: "请求由正在运行的 Steam 客户端转发，登录信息不会离开 Steam。"
 change.verified:
-  en: "Tested on macOS with the Steam beta client, with test files in App 480 and 241100. Not yet tested on Windows and Linux."
-  zh: "在 macOS 的 Steam 测试版客户端上，用 App 480 和 241100 里的测试文件验证过；Windows 和 Linux 上还没有验证。"
+  en: "Tested on macOS with the Steam beta client, with test files in App 480, 7 and 241100. Not yet tested on Windows and Linux."
+  zh: "在 macOS 的 Steam 测试版客户端上，用 App 480、7 和 241100 里的测试文件验证过；Windows 和 Linux 上还没有验证。"
 step.save:
   en: "Save the copies"
   zh: "保存副本"
@@ -1203,6 +1203,15 @@ links.nothingNew:
 links.exported:
   en: "Rules saved. Anyone with this game can import them."
   zh: "规则已保存，有这个游戏的人都可以导入。"
+links.make:
+  en: "Link…"
+  zh: "建立链接…"
+links.effectHere:
+  en: "“%{cloud}” in Steam's cloud folder becomes a link to %{folder}. The files stay where they are and can then be uploaded to the cloud."
+  zh: "Steam 的云端文件夹里会多出“%{cloud}”，指向 %{folder}。文件留在原处，之后可以上传到云端。"
+links.effectSteam:
+  en: "%{folder} becomes a link to “%{cloud}” in Steam's cloud folder, and what is saved there goes into Steam's folder. This only works while it is empty or does not exist."
+  zh: "%{folder} 会变成链接，指向 Steam 云端文件夹里的“%{cloud}”，存到这里的文件会进 Steam 的文件夹。只有它是空的或还不存在时才能建立。"
 outcome.cloudNotRead:
   en: ". The cloud could not be read, so newer versions there are not included."
   zh: "。没能读取云端，那边如果有更新的版本，不在其中"
@@ -1230,15 +1239,42 @@ outcome.failedAt.verify:
 settings.backups:
   en: "Backups"
   zh: "备份"
-links.make:
-  en: "Link…"
-  zh: "建立链接…"
-links.effectHere:
-  en: "“%{cloud}” in Steam's cloud folder becomes a link to %{folder}. The files stay where they are and can then be uploaded to the cloud."
-  zh: "Steam 的云端文件夹里会多出“%{cloud}”，指向 %{folder}。文件留在原处，之后可以上传到云端。"
-links.effectSteam:
-  en: "%{folder} becomes a link to “%{cloud}” in Steam's cloud folder, and what is saved there goes into Steam's folder. This only works while it is empty or does not exist."
-  zh: "%{folder} 会变成链接，指向 Steam 云端文件夹里的“%{cloud}”，存到这里的文件会进 Steam 的文件夹。只有它是空的或还不存在时才能建立。"
+action.uploadNew:
+  en: "Upload to the Cloud…"
+  zh: "上传到云端…"
+action.downloadNew:
+  en: "Download to This Computer…"
+  zh: "下载到本地…"
+change.uploadNew.name:
+  en: "Upload to Steam Cloud"
+  zh: "上传到 Steam 云端"
+change.uploadNew.cloud:
+  en: "Adds %{count} files (%{size})."
+  zh: "新增 %{count} 个文件（%{size}）。"
+change.uploadNew.cloud.one:
+  en: "Adds 1 file (%{size})."
+  zh: "新增 1 个文件（%{size}）。"
+change.uploadNew.local:
+  en: "Not touched. Other computers get the files at their next sync."
+  zh: "不改动。其他电脑下次同步时会得到这些文件。"
+change.uploadNew.confirm:
+  en: "Upload"
+  zh: "上传"
+change.downloadNew.name:
+  en: "Download to This Computer"
+  zh: "下载到本地"
+change.downloadNew.cloud:
+  en: "Not touched."
+  zh: "不改动。"
+change.downloadNew.cloud.one:
+  en: "Not touched."
+  zh: "不改动。"
+change.downloadNew.local:
+  en: "Adds the files to the game's save folder."
+  zh: "把文件放进游戏的存档目录。"
+change.downloadNew.confirm:
+  en: "Download"
+  zh: "下载"
 outcome.backup.running:
   en: "Backing up…"
   zh: "正在备份…"

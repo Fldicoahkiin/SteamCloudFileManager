@@ -44,6 +44,13 @@ export function applies(kind: SelectionKind, file: CloudFile): boolean {
   }
 }
 
+/** How to word `kind`: nothing is replaced when no file is on the side it changes. */
+export function wording(kind: SelectionKind, files: CloudFile[]): SelectionKind | "uploadNew" | "downloadNew" {
+  if (kind === "upload" && files.every((file) => !file.cloud)) return "uploadNew";
+  if (kind === "download" && files.every((file) => !file.local)) return "downloadNew";
+  return kind;
+}
+
 export function planSelection(kind: SelectionKind, files: CloudFile[], trashLocal: boolean): PlannedFile[] {
   return files.map((file) => {
     const change = base(file);

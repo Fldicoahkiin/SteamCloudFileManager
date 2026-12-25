@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { Dialogs, Library, type CloudFile, type Game } from "engine-bridge";
 import { SnapshotList } from "../history/SnapshotList";
 import { SyncHistory } from "../history/SyncHistory";
-import { applies, type SelectionKind } from "../operations/plan";
+import { applies, wording, type SelectionKind } from "../operations/plan";
 import { backUp, dialog, gameTitle, operations, pickAndUpload, preferences, review, saveCopies, steam } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading, SearchField, Segments } from "../ui/controls";
@@ -91,7 +91,7 @@ function Files(props: { game: Game }) {
   const suited = (kind: SelectionKind, files: CloudFile[]) => files.filter((file) => applies(kind, file));
   const ask = (kind: SelectionKind, files: CloudFile[]) => review(props.game, { kind, files: suited(kind, files) });
   const changeItem = (kind: SelectionKind, files: CloudFile[]) => ({
-    label: t(`action.${kind}`),
+    label: t(`action.${wording(kind, suited(kind, files))}`),
     disabled: suited(kind, files).length === 0,
     onSelect: () => ask(kind, files),
   });

@@ -283,6 +283,15 @@ test("an open dialog has the keys to itself", async () => {
   expect(app.shows("1 file selected · 25 B")).toBe(false);
 });
 
+test("a file that is only on this computer is added to the cloud, not put over anything", async () => {
+  const { app, asked } = await openGame({ files: { files: [cloudFile("a.sav", { status: "localOnly", cloud: undefined })] } });
+  await app.press("a.sav");
+  await app.press("Upload to the Cloud…");
+  expect(app.shows("Adds 1 file (25 B).")).toBe(true);
+  await app.press("Upload");
+  expect(asked[0].changes).toMatchObject([{ cloudName: "a.sav", cloudSeen: null, cloud: "upload" }]);
+});
+
 test("files hidden by a search are not acted on", async () => {
   const { app, asked } = await openGame();
   await app.press("label:Select a.sav");

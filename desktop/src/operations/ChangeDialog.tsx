@@ -11,7 +11,7 @@ import { counted } from "../ui/counted";
 import { errorText, formatExactTime, formatSize } from "../ui/format";
 import { FailedFiles, OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline } from "./OperationTimeline";
-import { cloudFolder, compare, planRestore, planSelection, planUpload, requestsOf, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
+import { cloudFolder, compare, planRestore, planSelection, planUpload, requestsOf, wording, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
 
 /** Changing files in the cloud or on this computer, from the preview to the result, in one place. */
 export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
@@ -36,13 +36,17 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
   const added = () => ("picked" in props.request ? props.request : null);
   const snapshot = () => ("snapshot" in props.request ? props.request.snapshot : null);
   const selection = () => ("files" in props.request ? props.request : null);
+  const title = () => {
+    const chosen = selection();
+    return t(`change.${chosen ? wording(chosen.kind, chosen.files) : props.request.kind}.name`);
+  };
   const shared = { error: startError, onCancel: close, onConfirm: start };
   return (
     <Dialog
       open
       animation="fade"
       role="alertdialog"
-      accessibilityLabel={t(`change.${props.request.kind}.name`)}
+      accessibilityLabel={title()}
       closeOnBackdropPress={false}
       onOpenChange={close}
       backdropClass="bg-backdrop"
@@ -50,7 +54,7 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
     >
       <View class="gap-1 px-5 pt-5">
         <View class="flex-row items-center gap-2">
-          <Text role="header" class="flex-1 text-base font-semibold text-foreground">{t(`change.${props.request.kind}.name`)}</Text>
+          <Text role="header" class="flex-1 text-base font-semibold text-foreground">{title()}</Text>
           {props.request.kind === "download" || !preferences().cloudChanges ? null : <ExperimentTag />}
         </View>
         <Text class="text-sm text-muted-foreground">{`${gameTitle(props.game)} · App ${props.game.appId}`}</Text>
@@ -94,15 +98,21 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
   const trashLocal = signal(false);
   const plan = computed(() => planSelection(props.kind, props.files, trashLocal()));
   const hasLocal = () => props.kind === "cloudDelete" && props.files.some((file) => file.local);
-  const localText = () => (props.kind === "cloudDelete" && trashLocal() ? t("change.cloudDelete.trash") : t(`change.${props.kind}.local`));
+  const words = wording(props.kind, props.files);
+  const added = props.kind === "upload" ? props.files.filter((file) => !file.cloud).length : 0;
+  const cloudText = () =>
+    added > 0 && added < props.files.length
+      ? t("change.upload.adds", { added, replaced: props.files.length - added, size: totalSize(plan()) })
+      : counted(`change.${words}.cloud`, plan().length, { size: totalSize(plan()) });
+  const localText = () => (props.kind === "cloudDelete" && trashLocal() ? t("change.cloudDelete.trash") : t(`change.${words}.local`));
   return (
     <Preview
       {...props}
       plan={plan()}
       danger={props.kind === "cloudDelete"}
       icon={props.kind === "cloudDelete" ? "trash-2" : props.kind === "forget" ? "cloud-off" : props.kind === "upload" ? "arrow-up" : "arrow-down"}
-      confirm={t(`change.${props.kind}.confirm`)}
-      cloud={counted(`change.${props.kind}.cloud`, plan().length, { size: totalSize(plan()) })}
+      confirm={t(`change.${words}.confirm`)}
+      cloud={cloudText()}
       local={localText()}
       list={<FileNames files={plan()} />}
     >
