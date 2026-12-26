@@ -3,7 +3,8 @@ import { t } from "nsh/i18n";
 
 const units = ["B", "KB", "MB", "GB"];
 
-export function formatSize(bytes: number): string {
+export function formatSize(bytes: number | null | undefined): string {
+  if (bytes == null) return "–";
   let value = bytes;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {

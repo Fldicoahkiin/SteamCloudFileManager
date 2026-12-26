@@ -32,7 +32,7 @@ function row(file: CloudFile) {
     name: baseName(file.name),
     status: t(`status.${file.status}`),
     folder: folderOf(file.name),
-    size: version ? formatSize(version.size) : "–",
+    size: formatSize(version?.size),
     time: formatTime(version?.time),
   };
 }

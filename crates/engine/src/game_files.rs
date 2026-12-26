@@ -19,7 +19,8 @@ const CONTROLLER_LAYOUTS: u32 = 241_100;
 /// 文件在一侧的样子。
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileVersion {
-    pub size: u64,
+    /// Steam 的记录里没有写时为 `None`。
+    pub size: Option<u64>,
     /// Unix 秒；没有记录时为 `None`。
     pub time: Option<i64>,
     /// 小写十六进制；没有计算或没有记录时为 `None`。
@@ -79,14 +80,14 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
     let mut files: BTreeMap<String, GameFile> = BTreeMap::new();
     for record in records {
         let cloud = (live.is_none() && record.has_cloud_copy()).then(|| FileVersion {
-            size: record.size,
+            size: record.describes_cloud_copy().then_some(record.size),
             time: Some(if record.is_changed_locally() {
                 record.remote_time
             } else {
                 record.timestamp
             })
             .filter(|time| *time > 0),
-            sha1: known_sha(&record.sha).filter(|_| !record.is_changed_locally()),
+            sha1: known_sha(&record.sha).filter(|_| record.describes_cloud_copy()),
         });
         let cloud_name = cloud_name(record.root, &record.filename);
         files.insert(
@@ -108,7 +109,7 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
     }
     for remote in live.unwrap_or_default() {
         let version = FileVersion {
-            size: u64::from(remote.file_size),
+            size: Some(u64::from(remote.file_size)),
             time: i64::try_from(remote.timestamp)
                 .ok()
                 .filter(|time| *time > 0),
@@ -335,9 +336,9 @@ fn known_sha(sha: &str) -> Option<String> {
 // 大小和云端一样时才算 SHA-1，不一样已经能断定内容不同
 fn local_version(path: &Path, cloud: Option<&FileVersion>) -> Option<FileVersion> {
     let metadata = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
-    let same_size = cloud.is_some_and(|cloud| cloud.size == metadata.len());
+    let same_size = cloud.is_some_and(|cloud| cloud.size == Some(metadata.len()));
     Some(FileVersion {
-        size: metadata.len(),
+        size: Some(metadata.len()),
         time: metadata
             .modified()
             .ok()
@@ -383,7 +384,7 @@ mod tests {
 
     fn version(size: u64, time: i64, sha1: &str) -> FileVersion {
         FileVersion {
-            size,
+            size: Some(size),
             time: Some(time),
             sha1: Some(sha1.to_string()),
         }
@@ -478,6 +479,41 @@ mod tests {
             status(Some(&version(3, 99, "aa")), Some(&version(4, 10, "bb"))),
             FileStatus::CloudNewer
         );
+    }
+
+    // 没连上 Steam 时，本地有一个内容是 one 的 1.sav，Steam 的记录是这样
+    fn offline_file(size: u32, sha1: &str, times: u32, sync_state: u32) -> GameFile {
+        let steam = tempfile::tempdir().unwrap();
+        let app = steam.path().join("userdata/1/480");
+        std::fs::create_dir_all(app.join("remote")).unwrap();
+        std::fs::write(app.join("remote/1.sav"), "one").unwrap();
+        let record = format!(
+            "\"480\"\n{{\n\t\"1.sav\"\n\t{{\n\t\t\"root\"\t\t\"0\"\n\t\t\"size\"\t\t\"{size}\"\n\t\t\"time\"\t\t\"{times}\"\n\t\t\"remotetime\"\t\t\"{times}\"\n\t\t\"sha\"\t\t\"{sha1}\"\n\t\t\"syncstate\"\t\t\"{sync_state}\"\n\t\t\"persiststate\"\t\t\"0\"\n\t}}\n}}\n"
+        );
+        std::fs::write(app.join("remotecache.vdf"), record).unwrap();
+        load(&VdfParser::at(steam.path(), "1"), 480, None)
+            .unwrap()
+            .remove(0)
+    }
+
+    const ONE: &str = "fe05bcdcdc4928012781a5f1a2a77cbb5398e106";
+
+    #[test]
+    fn a_synced_record_describes_both_sides() {
+        assert_eq!(offline_file(3, ONE, 5, 1).status, FileStatus::Synced);
+    }
+
+    #[test]
+    fn a_conflict_is_not_taken_for_synced() {
+        let file = offline_file(3, ONE, 5, 4);
+        assert_eq!(file.status, FileStatus::LocalNewer);
+        assert_eq!(file.cloud.unwrap().size, None);
+    }
+
+    #[test]
+    fn a_cloud_file_not_downloaded_yet_is_not_taken_for_a_local_one() {
+        let file = offline_file(0, &"0".repeat(40), 0, 2);
+        assert_eq!(file.status, FileStatus::Different);
     }
 
     #[test]

@@ -26,26 +26,35 @@ pub struct VdfFileEntry {
     pub persist_state: i32,
 }
 
-// 本地改过、还没上传；这时 size 和 sha 是本地的
+// syncstate 的取值，见 docs/steam-cloud/file-formats.md
+const NOT_DOWNLOADED: i32 = 2;
 const CHANGED_LOCALLY: i32 = 3;
+const CONFLICT: i32 = 4;
 
 impl VdfFileEntry {
-    // 云端是否有这个文件。实测 syncstate=1 的条目带 size/sha/remotetime，
-    // syncstate=2 的条目是 size=0、sha 全零的占位。
-    // 判断偏向“有”：误判为已在云端最多跳过一次同步，误判为仅本地会诱导用户覆盖存档。
-    // persiststate 非 0（已移出或已删除）时云端没有。
+    /// 云端是否有这个文件。
+    /// 判断偏向“有”：误判为已在云端最多跳过一次同步，误判为仅本地会诱导用户覆盖存档。
     pub fn has_cloud_copy(&self) -> bool {
-        if self.is_changed_locally() && self.remote_time == 0 {
-            return false;
+        match self.sync_state {
+            // 云端有本地没有的新版本，本地删没删都一样
+            CONFLICT => true,
+            // persiststate 非 0：已移出或已删除
+            _ if self.persist_state != 0 => false,
+            NOT_DOWNLOADED => true,
+            CHANGED_LOCALLY => self.remote_time != 0,
+            1 => true,
+            _ => self.sha.chars().any(|c| c != '0'),
         }
-        self.persist_state == 0 && (self.sync_state == 1 || self.sha.chars().any(|c| c != '0'))
     }
-}
 
-impl VdfFileEntry {
-    /// 本地改过还没上传，记录里的大小和 SHA-1 说的是本地。
+    /// 本地改过还没上传。
     pub fn is_changed_locally(&self) -> bool {
-        self.sync_state == CHANGED_LOCALLY
+        matches!(self.sync_state, CHANGED_LOCALLY | CONFLICT)
+    }
+
+    /// 记录里的大小和 SHA-1 是不是云端那一份的。本地改过时说的是本地，没下载过时没有写。
+    pub fn describes_cloud_copy(&self) -> bool {
+        !self.is_changed_locally() && self.sync_state != NOT_DOWNLOADED
     }
 }
 
@@ -74,6 +83,14 @@ impl VdfParser {
             steam_path,
             user_id,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn at(steam_path: &Path, user_id: &str) -> Self {
+        Self {
+            steam_path: steam_path.to_path_buf(),
+            user_id: user_id.to_string(),
+        }
     }
 
     pub fn find_steam_path() -> Result<PathBuf> {
@@ -882,13 +899,20 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_entry_has_no_cloud_copy() {
-        assert!(!entry("0000000000000000000000000000000000000000", 2).has_cloud_copy());
+    fn a_file_steam_has_not_downloaded_has_a_cloud_copy() {
+        assert!(entry("0000000000000000000000000000000000000000", 2).has_cloud_copy());
     }
 
     #[test]
-    fn entry_with_sha_counts_regardless_of_syncstate() {
-        assert!(entry("da39a3ee5e6b4b0d3255bfef95601890afd80709", 2).has_cloud_copy());
+    fn a_conflict_has_a_cloud_copy_that_the_record_does_not_describe() {
+        let mut e = entry("8d4b0c4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c", 4);
+        e.remote_time = 5;
+        assert!(e.has_cloud_copy());
+        assert!(!e.describes_cloud_copy());
+
+        // 本地删掉了，云端又有了新版本
+        e.persist_state = 2;
+        assert!(e.has_cloud_copy());
     }
 
     #[test]

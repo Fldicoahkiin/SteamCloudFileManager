@@ -38,8 +38,8 @@ pub enum SyncStatus {
 /// A file as one side has it.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Version {
-    /// In bytes.
-    pub size: f64,
+    /// In bytes; `null` when Steam's record does not say.
+    pub size: Option<f64>,
     /// Unix time in milliseconds.
     pub time: Option<f64>,
     pub sha1: Option<String>,
@@ -156,7 +156,7 @@ fn read_files(app_id: u32) -> anyhow::Result<GameFiles> {
 fn version_at(path: &std::path::Path) -> Option<Version> {
     let seen = LocalSeen::at(path)?;
     Some(Version {
-        size: seen.size as f64,
+        size: Some(seen.size as f64),
         time: seen.time.map(|seconds| seconds as f64 * 1000.0),
         sha1: game_files::file_sha1(path).ok(),
     })
@@ -190,7 +190,7 @@ impl From<GameFile> for CloudFile {
 impl From<FileVersion> for Version {
     fn from(version: FileVersion) -> Self {
         Self {
-            size: version.size as f64,
+            size: version.size.map(|size| size as f64),
             time: version.time.map(|seconds| seconds as f64 * 1000.0),
             sha1: version.sha1,
         }

@@ -266,7 +266,7 @@ fn synced_copy(
             record.root == file.root
                 && record.filename == file.name
                 && record.has_cloud_copy()
-                && !record.is_changed_locally()
+                && record.describes_cloud_copy()
                 && record.sha.eq_ignore_ascii_case(&sha1)
         });
     recorded.then_some(data)

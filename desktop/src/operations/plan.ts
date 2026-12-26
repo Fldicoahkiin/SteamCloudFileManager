@@ -13,7 +13,7 @@ export interface PlannedFile {
 }
 
 function seen(version: Version | null | undefined): SeenFile | null {
-  return version ? { size: version.size, time: version.time ?? null } : null;
+  return version?.size != null ? { size: version.size, time: version.time ?? null } : null;
 }
 
 function base(file: CloudFile): PlannedChange {

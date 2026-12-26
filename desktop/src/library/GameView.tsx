@@ -197,7 +197,7 @@ function Files(props: { game: Game }) {
         <View class="flex-row items-center gap-2 border-t border-border px-4 py-2">
           <Text class="flex-1 text-sm text-foreground">
             {counted("files.selected", picked().length, {
-              size: formatSize(picked().reduce((sum, file) => sum + (file.cloud ?? file.local)!.size, 0)),
+              size: formatSize(picked().reduce((sum, file) => sum + ((file.cloud ?? file.local)?.size ?? 0), 0)),
             })}
           </Text>
           <Button variant="ghost" label={t("action.uncheck")} onPress={() => checked.set(new Set())} />

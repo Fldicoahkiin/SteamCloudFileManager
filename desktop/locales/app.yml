@@ -148,8 +148,8 @@ statusMeaning.localOnly:
     en: "The file is on this computer but not in the cloud."
     zh: "文件在这台电脑上，云端没有。"
 statusMeaning.recordOnly:
-    en: "Steam's record lists this file without its content. Connect to Steam to see whether the cloud still has it."
-    zh: "Steam 的记录里有这个文件，但没有写内容。连接 Steam 后才能确定云端还有没有。"
+    en: "Steam's record still lists this file, but marks it as gone from both sides. Connect to Steam to make sure."
+    zh: "Steam 的记录里还有这个文件，但按记录看，云端和本地都没有。连接 Steam 后可以确认。"
 source.live:
     en: "Cloud files read from Steam's servers"
     zh: "云端内容来自 Steam 服务器"

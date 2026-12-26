@@ -63,12 +63,12 @@ impl Computer {
                 root: 0,
                 name: remote.filename.clone(),
                 cloud: Some(FileVersion {
-                    size: u64::from(remote.file_size),
+                    size: Some(u64::from(remote.file_size)),
                     time: Some(5),
                     sha1: Some(remote.file_sha.clone()),
                 }),
                 local: is_played.then_some(FileVersion {
-                    size: 0,
+                    size: Some(0),
                     time: Some(9),
                     sha1: None,
                 }),
@@ -86,7 +86,7 @@ impl Computer {
     fn recorded(&self, name: &str) -> GameFile {
         let path = self.local(name);
         let local = LocalSeen::at(&path).map(|seen| FileVersion {
-            size: seen.size,
+            size: Some(seen.size),
             time: seen.time,
             sha1: None,
         });

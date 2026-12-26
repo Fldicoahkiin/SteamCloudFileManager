@@ -20,7 +20,9 @@ struct Found {
 
 impl Found {
     fn size(&self) -> u64 {
-        self.version().map_or(0, |version| version.size)
+        self.version()
+            .and_then(|version| version.size)
+            .unwrap_or_default()
     }
 
     fn takes_local(&self) -> bool {

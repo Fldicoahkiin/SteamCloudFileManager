@@ -171,7 +171,7 @@
         "size"          "{字节}"
         "localtime"     "{时间戳}"
         "sha"           "{SHA-1}"
-        "syncstate"     "{1-3}"
+        "syncstate"     "{1-4}"
     }
 }
 ```
