@@ -571,8 +571,8 @@ change.forget.cloud.one:
     en: "Removes 1 file (%{size}). Other computers can no longer download it."
     zh: "移除 1 个文件（%{size}），其他电脑不能再下载。"
 change.forget.local:
-    en: "Not touched. If the game saves the file again, Steam may upload it again."
-    zh: "不改动。游戏再次写入这个文件时，Steam 可能会重新上传。"
+    en: "Not touched now, and backed up first. At its next sync Steam may delete the file here too, or upload it again after the game saves it."
+    zh: "现在不改动，动手前会先备份。Steam 下次同步时可能会把本地的也删掉；游戏再次写入后，也可能重新上传。"
 change.forget.confirm:
     en: "Back Up and Remove"
     zh: "备份并移出"

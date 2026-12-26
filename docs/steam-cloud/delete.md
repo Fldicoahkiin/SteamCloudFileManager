@@ -59,6 +59,6 @@
 | `(delta)` | 删除，日志里有 `Locally deleted file`             |
 | `(full)`  | 保留，记录从 `remotecache.vdf` 去掉，不会重新上传 |
 
-删除后重启 Steam、启动并退出游戏，看到的都是 `(full)`。Steam 按什么选择类型，以及自动云的文件会怎样，待测：[W6](to-verify.md#w6)。
+这里的 `(delta)` 是用删除测的，移出云端只遇到过 `(full)`。删除后重启 Steam、启动并退出游戏，看到的都是 `(full)`。Steam 按什么选择类型，以及自动云的文件会怎样，待测：[W6](to-verify.md#w6)。
 
 存在游戏服务器上的进度与 Steam 云无关，删除云文件不影响它。
