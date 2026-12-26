@@ -19,6 +19,7 @@ import type {
   SteamAccount,
   SteamStage,
   SteamStatus,
+  SyncSession,
 } from "engine-bridge";
 
 const game: Game = { appId: 480, name: "Spacewar", fileCount: 2, totalSize: 50, installed: true };
@@ -70,6 +71,7 @@ interface Setup {
   /** Why rules cannot be written for this Steam. */
   rulesProblem?: string;
   files?: Partial<GameFiles>;
+  syncs?: SyncSession[];
   state?: Partial<GameState>;
   places?: Place[];
   picked?: LocalFile[];
@@ -186,7 +188,7 @@ async function openApp(setup: Setup = {}) {
           return 1;
         },
         "Dialogs.pickFiles": async () => setup.picked ?? [],
-        "History.syncs": async () => [],
+        "History.syncs": async () => setup.syncs ?? [],
         "History.overview": async (ids: number[]) => ids.map((appId) => ({ appId, sync: "synchronized" as const, lastBackup: TIME, ...setup.state })),
         "History.snapshots": async () => [snapshot],
         "Operations.watch": async (revision: number | null) => {
@@ -431,6 +433,15 @@ test("the overview says which games have no backup and which sync failed, and op
   expect(app.shows("Spacewar: Sync failed")).toBe(true);
   await app.press("Why?");
   expect(app.shows("What Steam did, read from cloud_log.txt")).toBe(true);
+});
+
+test("a game with its cloud sync off says that nothing was synced", async () => {
+  const { app } = await openGame({
+    syncs: [{ startedAt: TIME, finishedAt: TIME, trigger: "AC Exit,Sync Disabled", outcome: "off", conflict: false, offline: false, events: [], lines: [] }],
+  });
+  await app.press("Sync history");
+  expect(app.shows("Not synced: Steam Cloud was off for this game")).toBe(true);
+  expect(app.shows("Steam's last sync went well")).toBe(false);
 });
 
 test("a sync state on the overview lists only the games in it", async () => {

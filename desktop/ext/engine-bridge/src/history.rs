@@ -19,6 +19,8 @@ pub enum SyncOutcome {
     Checked,
     Failed,
     /// The log ends before the sync does.
+    /// Steam Cloud was off for the game.
+    Off,
     Unfinished,
 }
 
@@ -355,6 +357,7 @@ impl From<Outcome> for SyncOutcome {
             Outcome::Synced => Self::Synced,
             Outcome::Checked => Self::Checked,
             Outcome::Failed => Self::Failed,
+            Outcome::Off => Self::Off,
             Outcome::Unfinished => Self::Unfinished,
         }
     }

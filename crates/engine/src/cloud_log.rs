@@ -12,6 +12,8 @@ pub enum SyncOutcome {
     /// 只比较了两边，没有传输。
     Checked,
     Failed,
+    /// 这个游戏的云同步关着，Steam 没有同步。
+    Off,
     /// 日志里没有写到结束。
     Unfinished,
 }
@@ -110,7 +112,12 @@ fn parse(text: &str, wanted: impl Fn(u32) -> bool) -> HashMap<u32, Vec<SyncSessi
                 to_change: None,
                 mode: None,
                 batch_id: None,
-                outcome: SyncOutcome::Unfinished,
+                // 云同步关着时，日志就到这一行为止
+                outcome: if trigger.contains("Sync Disabled") {
+                    SyncOutcome::Off
+                } else {
+                    SyncOutcome::Unfinished
+                },
                 conflict: false,
                 offline: false,
                 events: Vec::new(),
@@ -261,6 +268,21 @@ mod tests {
 [2026-12-25 01:16:53] [AppID 760] GetAppQuotaUsage - Success
 ";
         assert_eq!(parse(log, |_| true)[&760][0].outcome, SyncOutcome::Checked);
+    }
+
+    #[test]
+    fn a_game_with_its_cloud_off_is_not_syncing_after_it_quits() {
+        let log = "[2026-12-27 02:49:40] [AppID 480] Starting sync (AC Exit,Sync Disabled,)\n";
+        assert_eq!(parse(log, |_| true)[&480][0].outcome, SyncOutcome::Off);
+
+        let signed_out = format!(
+            "{log}[2026-12-27 02:49:40] [AppID 480] Failed sync for 'AC Exit,Sync Disabled,' [login=false][offlineMode=true]\n"
+        );
+        let session = &parse(&signed_out, |_| true)[&480][0];
+        assert_eq!(
+            (session.outcome, session.offline),
+            (SyncOutcome::Failed, true)
+        );
     }
 
     #[test]

@@ -34,6 +34,7 @@ function look(session: SyncSession): { name: IconName; tone: Tone } {
   }
   if (session.events.some((event) => event.action === "uploaded")) return { name: "arrow-up", tone: "local" };
   if (session.events.some((event) => event.action === "downloaded")) return { name: "arrow-down", tone: "cloud" };
+  if (session.outcome === "off") return { name: "cloud-off", tone: "muted-foreground" };
   if (session.outcome === "unfinished") return { name: "circle-dashed", tone: "muted-foreground" };
   return { name: "check", tone: "muted-foreground" };
 }
@@ -85,12 +86,14 @@ export function SyncHistory(props: { appId: number }) {
 
 function healthLook(session: SyncSession): { name: IconName; tone: Tone } {
   if (session.conflict || session.outcome === "failed") return { name: "triangle-alert", tone: "local" };
+  if (session.outcome === "off") return { name: "cloud-off", tone: "muted-foreground" };
   return { name: "shield-check", tone: "synced" };
 }
 
 function healthText(session: SyncSession): string {
   if (session.conflict) return t("health.conflict");
   if (session.outcome === "failed") return t(session.offline ? "health.offline" : "health.failed");
+  if (session.outcome === "off") return t("sync.off");
   return t("health.good");
 }
 

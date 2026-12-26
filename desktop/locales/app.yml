@@ -243,6 +243,9 @@ sync.synced:
 sync.checked:
     en: "Compared the two sides"
     zh: "只比较了两边"
+sync.off:
+    en: "Not synced: Steam Cloud was off for this game"
+    zh: "没有同步：这个游戏的云同步关着"
 sync.unfinished:
     en: "The log ends before this sync does"
     zh: "日志里没有写到这次同步结束"
