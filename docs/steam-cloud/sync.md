@@ -12,13 +12,15 @@
 
 自动云会在规则指定的每个目录里生成 `steam_autocloud.vdf`，由 Steam 使用，游戏可以忽略。（[官方文档](https://partner.steamgames.com/doc/features/cloud)）
 
-把文件直接复制进 `remote/` 不会让 Steam 同步它，要由 API 写入才算登记。待测：[W5](to-verify.md#w5)。
+把文件直接复制进 `remote/` 不会让 Steam 同步它，要由 API 写入才算登记，放在软链接文件夹里的也一样。登记过的文件可以用其他程序修改，下次退出游戏时 Steam 会发现并上传（Windows 11，Steam 测试版 1798075442，2026-12-27）。
 
 ## 什么时候同步
 
 Steam 在每次游戏会话前后同步：启动前下载，退出后上传。（[官方文档](https://partner.steamgames.com/doc/features/cloud)）
 
 支持动态同步（Dynamic Cloud Sync）的游戏，在 Steam Deck 挂起和唤醒时也会同步。（同一页）
+
+游戏装在本机、Steam 在线时，不启动游戏也会同步：云端有新文件，几秒内就下载；离线时的改动，联网后几秒内上传（Windows 11，Steam 测试版 1798075442，2026-12-27）。
 
 `FileWrite` 成功只表示写进了本地，上传在之后进行。要确认已经传到云端，看[云存储页面](https://store.steampowered.com/account/remotestorage)或下面的日志。
 
@@ -38,28 +40,30 @@ Steam 在每次游戏会话前后同步：启动前下载，退出后上传。�
 
 `{Steam}/logs/cloud_log.txt` 按 App ID 记录每次同步，更早的内容在同一目录的 `cloud_log.previous.txt`。排查同步问题先看这里，搜索 `[AppID 游戏编号]`：
 
-| 日志内容                                                                  | 含义                                                                          |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `Starting sync (up,…)` / `(down,…)`                                       | 开始上传 / 下载                                                               |
-| `… sync from local change number 'A' to global change number 'B' (delta)` | 从变更号 A 同步到 B；末尾是 `(full)` 或 `(delta)`                             |
-| `Upload OK for file …`                                                    | 上传了一个文件                                                                |
-| `Download OK for file …`                                                  | 下载了一个文件                                                                |
-| `Delete OK for file …`                                                    | 从云端删除了一个文件                                                          |
-| `Locally deleted file …`                                                  | 云端已经没有，Steam 删除了本地副本                                            |
-| `Need to forget file …`                                                   | 移出云端                                                                      |
-| `Successfully synced to ChangeNumber …`                                   | 同步完成；变更号每改动一次就增加                                              |
-| `Upload complete, result OK`                                              | 上传完成                                                                      |
-| `Currently already synced…`                                               | 两边本来就一致                                                                |
-| `Starting sync (eval,…)`、`Eval complete`                                 | 只比较两边，没有传输                                                          |
-| `… due to conflict…`                                                      | 两边都改过，同步因冲突停下                                                    |
-| `Failed sync …`                                                           | 同步失败，带 `[login=false]` 时是没有连上服务器                               |
-| `Starting sync (AC Exit,Sync Disabled,)`                                  | 游戏退出时账号没有登录，这次不同步；随后是带 `[login=false]` 的 `Failed sync` |
+| 日志内容                                                                  | 含义                                                                                                                              |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `Starting sync (up,…)` / `(down,…)`                                       | 开始上传 / 下载                                                                                                                   |
+| `… sync from local change number 'A' to global change number 'B' (delta)` | 从变更号 A 同步到 B；末尾是 `(full)` 或 `(delta)`                                                                                 |
+| `Upload OK for file …`                                                    | 上传了一个文件                                                                                                                    |
+| `Download OK for file …`                                                  | 下载了一个文件                                                                                                                    |
+| `Delete OK for file …`                                                    | 从云端删除了一个文件                                                                                                              |
+| `Need to locally delete file …`、`Locally deleted file …`                 | 云端已经没有，Steam 删除了本地副本                                                                                                |
+| `Need to forget file …`                                                   | 移出云端                                                                                                                          |
+| `Successfully synced to ChangeNumber …`                                   | 同步完成；变更号每改动一次就增加                                                                                                  |
+| `Upload complete, result OK`                                              | 上传完成                                                                                                                          |
+| `Currently already synced…`                                               | 两边本来就一致                                                                                                                    |
+| `Starting sync (eval,…)`、`Eval complete`                                 | 只比较两边，没有传输                                                                                                              |
+| `… creating a conflict …`、`Sync conflict for file …`                     | 这个文件两边都改过                                                                                                                |
+| `Download failed due to conflicts…`、`Upload failed due to conflicts…`    | 同步因冲突停下                                                                                                                    |
+| `Starting sync (down,resolve,)`                                           | 选择保留云端后重新同步                                                                                                            |
+| `Failed sync …`                                                           | 同步失败，带 `[login=false]` 时是没有连上服务器                                                                                   |
+| `Starting sync (AC Exit,Sync Disabled,)`、`(AC Launch,Sync Disabled,)`    | 游戏退出、启动时没有同步。没有登录或处于离线模式时，随后有带 `[login=false]` 的 `Failed sync`；关闭了这个游戏的云同步时没有这一行 |
 
 掉线的原因在同一目录的 `connection_log.txt`，它记录客户端什么时候断开、为什么断开、怎么重新连上。`Log session ended` 和 `Log session started` 是 Steam 退出和启动：前面的断开是退出造成的，不是掉线；Steam 被强制结束时没有 `ended` 这一行。
 
 游戏的启动和退出记在 `gameprocess_log.txt`，不需要调试模式。`Remove <AppID> from running list` 是游戏退出，旧版 Steam 在末尾多写 `(pid)`。同一秒或下一秒，`cloud_log.txt` 出现 `Starting sync (up,AC Exit,)`；在那次同步结束之前，云端还是旧存档。Windows 上核对了日志里的 101 次退出同步，每次都有对应的一行，时间最多差一秒（Windows 11，日志跨多个 Steam 版本，最新为测试版 1797376590，2026-12-27）。SteamOS 上的写法待测：[S3](to-verify.md#s3)。
 
-各平台、各种失败情况下的完整写法待测：[W8](to-verify.md#w8)。
+联网、离线和冲突时的写法在 Windows 上测过（Windows 11，Steam 测试版 1798075442，2026-12-27）。超出空间时的写法待测：[W8](to-verify.md#w8)；SteamOS 上的写法待测：[S4](to-verify.md#s4)。
 
 开发者可以在 Steam 控制台（`steam://open/console`）里用 `testappcloudpaths <AppId>` 和 `set_spew_level 4 4` 观察自动云的活动，测完用 `testappcloudpaths 0` 和 `set_spew_level 0 0` 关闭。（[官方文档](https://partner.steamgames.com/doc/features/cloud)）
 

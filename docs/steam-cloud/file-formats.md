@@ -33,13 +33,14 @@
 | `persiststate`            | 0 在云端，1 已移出，2 已删除（[`ECloudStoragePersistState`](https://github.com/SteamDatabase/Protobufs/blob/master/steam/enums.proto)） |
 | `platformstosync2`        | 同步到哪些平台的位掩码，`-1` 是全部                                                                                                     |
 
-`syncstate` 没有公开定义。观察到的规律如下，待测：[W1](to-verify.md#w1)。
+`syncstate` 没有公开定义，观察到的规律如下（Windows 11，Steam 测试版 1798075442，2026-12-27）。
 
-| 值 | 条目的样子                                    |
-| -- | --------------------------------------------- |
-| 1  | 有大小、SHA-1 和云端时间，本地与云端一致      |
-| 2  | 大小为 0、SHA-1 全是 0 的占位条目             |
-| 3  | 本地改过、还没上传；大小和 SHA-1 是本地文件的 |
+| 值 | 含义                                                             | 条目的样子                                                                                                |
+| -- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 1  | 本地与云端一致                                                   | 有大小、SHA-1 和云端时间                                                                                  |
+| 2  | 云端有，这台电脑没有下载，例如游戏没安装，或路径不适用于这个系统 | 大小为 0、SHA-1 全是 0                                                                                    |
+| 3  | 本地有改动，还没同步到云端                                       | 大小和 SHA-1 是本地文件的；新文件的 `remotetime` 是 0。等待删除时 `persiststate` 是 2，等待移出云端时是 1 |
+| 4  | 冲突，本地和云端都改过                                           | 大小和 SHA-1 是本地文件的，`remotetime` 是云端新版本的                                                    |
 
 不要手动编辑这个文件。记录和实际文件对不上时，Steam 可能重新下载或提示冲突。
 
@@ -59,11 +60,11 @@
 | `conflictingchanges`       | 有冲突，要选择保留哪一边 |
 | `disabled`                 | 这个游戏关闭了云同步     |
 
-Steam 隔一段时间才写入这个文件，刚结束的同步以 [`cloud_log.txt`](sync.md) 为准。
+测试时同步结束后 1 到 14 秒写入这个文件，刚结束的同步以 [`cloud_log.txt`](sync.md) 为准。断开连接时改过存档是 `changeslocally`，联网并上传后变回 `synchronized`；两边都改过是 `conflictingchanges`（Windows 11，Steam 测试版 1798075442，2026-12-27）。
 
 单个游戏的云同步开关在 `{Steam}/userdata/{uid}/7/remote/sharedconfig.vdf` 的 `apps/{appid}/cloudenabled`，`0` 是关闭，`1` 是打开，切换后立刻写入。这时 `localconfig.vdf` 不会马上更新，`last_sync_state` 还是原来的值（Windows 11，Steam 测试版 1798075442，2026-12-27）。
 
-这两处都没有公开文档。`last_sync_state` 在断网和关闭云同步后怎么变，待测：[W11](to-verify.md#w11)。
+这两处都没有公开文档。关闭云同步后改动存档，`last_sync_state` 是 `changeslocally`，没有变成 `disabled`；什么时候出现 `disabled`，待测：[W11](to-verify.md#w11)。
 
 ## appinfo.vdf
 
