@@ -468,7 +468,7 @@ test("deleting a save from the overview asks for the switch and the game, then s
   const { app, saved } = await openApp({ preferences: { cloudChanges: false } });
   await app.press("Delete a broken or unwanted save");
   expect(app.shows("label:Which game? Search by name or App ID")).toBe(false);
-  await app.press("label:Change files in Steam Cloud");
+  await app.press("label:Allow changes to Steam Cloud");
   expect(saved[saved.length - 1].cloudChanges).toBe(true);
   await app.press("2 files");
   expect(app.shows("Tick the files, then press “Delete from Cloud” below. You see what changes on each side before anything happens.")).toBe(true);
@@ -509,7 +509,7 @@ test("a port that belongs to another program leads to the port setting", async (
   await app.press("Change Port…");
   await app.type("label:Debugging port", "80");
   await app.keyboard.press("tab");
-  expect(app.shows("Enter a number from 1024 to 65535.")).toBe(true);
+  expect(app.shows("Enter a whole number from 1024 to 65535.")).toBe(true);
   expect(saved).toEqual([]);
 });
 
@@ -530,7 +530,7 @@ test("a new debugging port says that it waits for a restart and offers one", asy
   await app.type("label:Debugging port", "8090");
   await app.keyboard.press("tab");
   expect(saved[0].debugPort).toBe(8090);
-  expect(app.shows("Steam still uses port 8080. It moves to 8090 after a restart.")).toBe(true);
+  expect(app.shows("Steam still uses port 8080. It changes to 8090 after a restart.")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(true);
 });
 
@@ -538,12 +538,13 @@ test("automatic backups say that the app has to go on without its window", async
   const { app, saved } = await openApp();
   await app.keyboard.press("mod+,");
   await app.press("Backups");
-  expect(app.shows("Backups are only made while the app runs")).toBe(false);
+  expect(app.shows("Automatic backups need this app to be running")).toBe(false);
   await app.press("label:Back up after playing");
   expect(saved[0].backUpAfterPlaying).toBe(true);
-  await app.press("Keep running without a window");
+  expect(app.shows("Automatic backups need this app to be running")).toBe(true);
+  await app.press("Keep running after the window closes");
   expect(saved[1].keepRunning).toBe(true);
-  expect(app.shows("Backups are only made while the app runs")).toBe(false);
+  expect(app.shows("Automatic backups need this app to be running")).toBe(false);
 });
 
 test("a rule the user adds to a game is kept and waits for Steam to be restarted", async () => {

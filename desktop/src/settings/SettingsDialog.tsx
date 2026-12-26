@@ -9,6 +9,7 @@ import { Button, IconButton, Segments, Switch } from "../ui/controls";
 import { Accounts } from "./Accounts";
 import { useRestart } from "../connection/Lifecycle";
 import { errorText } from "../ui/format";
+import { trashName } from "../ui/platform";
 
 const REPOSITORY = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
 
@@ -34,7 +35,7 @@ export function SettingsDialog(props: { section: SettingsSection }) {
         onChange={(next) => section.set(next)}
         items={(["general", "steam", "backups", "experiments", "about"] as const).map((id) => ({ id, label: t(`settings.${id}`) }))}
       />
-      <Scroll class="h-[340px]">
+      <Scroll class="h-[420px]">
         <View class="gap-5 pr-1">
           {section() === "general" ? <General /> : null}
           {section() === "steam" ? <SteamSettings /> : null}
@@ -211,21 +212,23 @@ function BackupSettings() {
   };
   return (
     <>
-      <Row title={t("settings.backupFolder")} text={folders()?.backups}>
-        <View class="flex-row gap-2">
-          {folders()?.customBackups ? <Button variant="ghost" label={t("settings.usual")} onPress={() => void use(null)} /> : null}
-          <IconButton icon="folder-open" label={t("action.open")} disabled={!folders()} onPress={() => void openPath(folders()!.backups)} />
-          <Button
-            label={t("action.choose")}
-            onPress={async () => {
-              const folder = await Dialogs.pickFolder(t("settings.backupFolder"));
-              if (folder) await use(folder);
-            }}
-          />
-        </View>
-      </Row>
-      {error() ? <Text class="select-text text-sm text-destructive">{error()!}</Text> : null}
-      <Text class="text-xs text-muted-foreground">{t("settings.backupFolderText")}</Text>
+      <View class="gap-1.5">
+        <Row title={t("settings.backupFolder")} text={folders()?.backups}>
+          <View class="flex-row gap-2">
+            {folders()?.customBackups ? <Button variant="ghost" label={t("settings.usual")} onPress={() => void use(null)} /> : null}
+            <IconButton icon="folder-open" label={t("action.open")} disabled={!folders()} onPress={() => void openPath(folders()!.backups)} />
+            <Button
+              label={t("action.choose")}
+              onPress={async () => {
+                const folder = await Dialogs.pickFolder(t("settings.backupFolder"));
+                if (folder) await use(folder);
+              }}
+            />
+          </View>
+        </Row>
+        {error() ? <Text class="select-text text-sm text-destructive">{error()!}</Text> : null}
+        <Text class="text-xs text-muted-foreground">{t("settings.backupFolderText")}</Text>
+      </View>
       <Row title={t("settings.afterPlaying")} text={t("settings.afterPlayingText")}>
         <Switch checked={preferences().backUpAfterPlaying} label={t("settings.afterPlaying")} onChange={(backUpAfterPlaying) => void savePreferences({ backUpAfterPlaying })} />
       </Row>
@@ -237,7 +240,7 @@ function BackupSettings() {
           <Button label={t("settings.keepRunning")} onPress={() => void savePreferences({ keepRunning: true })} />
         </Row>
       ) : null}
-      <Row title={t("settings.keep")} text={t("settings.keepText")}>
+      <Row title={t("settings.keep")} text={t("settings.keepText", { bin: trashName() })}>
         <Segments
           label={t("settings.keep")}
           value={String(preferences().keepAutomatic ?? "all")}
@@ -338,14 +341,18 @@ function Ludusavi() {
 function Experiments() {
   return (
     <>
-      <Row title={t("settings.cloudChanges")} text={t("settings.cloudChangesText")}>
-        <CloudChangesSwitch />
-      </Row>
-      <Text class="text-xs text-muted-foreground">{t("change.verified")}</Text>
-      <Row title={t("settings.ownRules")} text={t("settings.ownRulesText")}>
-        <Switch checked={preferences().ownRules} label={t("settings.ownRules")} onChange={(ownRules) => void savePreferences({ ownRules })} />
-      </Row>
-      {preferences().ownRules ? <GamesWithRules /> : null}
+      <View class="gap-1.5">
+        <Row title={t("settings.cloudChanges")} text={t("settings.cloudChangesText")}>
+          <CloudChangesSwitch />
+        </Row>
+        <Text class="text-xs text-muted-foreground">{t("change.verified")}</Text>
+      </View>
+      <View class="gap-1.5">
+        <Row title={t("settings.ownRules")} text={t("settings.ownRulesText")}>
+          <Switch checked={preferences().ownRules} label={t("settings.ownRules")} onChange={(ownRules) => void savePreferences({ ownRules })} />
+        </Row>
+        {preferences().ownRules ? <GamesWithRules /> : null}
+      </View>
     </>
   );
 }

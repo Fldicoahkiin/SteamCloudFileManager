@@ -685,8 +685,8 @@ change.howText:
     en: "They go through your running Steam client. Your sign-in never leaves Steam."
     zh: "请求由正在运行的 Steam 客户端转发，登录信息不会离开 Steam。"
 change.verified:
-    en: "Tested on macOS with the Steam beta client, with test files in App 480, 7 and 241100. Not yet tested on Windows and Linux."
-    zh: "在 macOS 的 Steam 测试版客户端上，用 App 480、7 和 241100 里的测试文件验证过；Windows 和 Linux 上还没有验证。"
+    en: "Uploading and deleting were tested on macOS with the Steam beta client and test files in App 480, 7 and 241100, deleting also on Windows. Linux is untested."
+    zh: "上传和删除在 macOS 的 Steam 测试版客户端上，用 App 480、7 和 241100 里的测试文件验证过；Windows 上只验证过删除；Linux 上还没有验证。"
 step.save:
     en: "Save the copies"
     zh: "保存副本"
@@ -796,14 +796,14 @@ settings.automatic:
     en: "Find Automatically"
     zh: "自动查找"
 settings.connectionText:
-    en: "Live cloud data needs Steam in debug mode."
-    zh: "读取云端的实时内容，需要 Steam 以调试模式运行。"
+    en: "Reading and changing the cloud needs Steam in debug mode. While it is on, other programs on this computer can control Steam too."
+    zh: "读取和改动云端，都需要 Steam 以调试模式运行。调试模式打开时，这台电脑上的其他程序也能控制 Steam。"
 settings.backupFolder:
     en: "Backup folder"
     zh: "备份文件夹"
 settings.backupFolderText:
-    en: "Backups are plain files, so a synced folder works too, such as OneDrive, iCloud Drive or Nutstore. Earlier backups stay where they are when you change the folder."
-    zh: "备份就是普通文件，可以放在网盘的同步文件夹里，例如 OneDrive、iCloud 云盘、坚果云。换文件夹后，以前的备份留在原处。"
+    en: "Backups are plain files, so the folder can be one that OneDrive, iCloud Drive or Nutstore syncs. Changing it moves nothing: earlier backups stay in the old folder and are listed again once you switch back."
+    zh: "备份是普通文件，可以放在 OneDrive、iCloud 云盘、坚果云等网盘的同步文件夹里。更换文件夹不会移动以前的备份，它们留在原处，换回去才会重新列出。"
 settings.backupFolderFailed:
     en: "This folder cannot be used: %{error}"
     zh: "这个文件夹不能用：%{error}"
@@ -811,74 +811,74 @@ settings.usual:
     en: "Use Default"
     zh: "用默认位置"
 settings.keepRunning:
-    en: "Keep running without a window"
-    zh: "关窗后继续运行"
+    en: "Keep running after the window closes"
+    zh: "关闭窗口后继续运行"
 settings.keepRunningText:
-    en: "Closing the window leaves an icon in the tray. Starting the app again opens the window."
-    zh: "关掉窗口后在托盘里留一个图标。再打开一次软件，窗口就会回来。"
+    en: "An icon stays in the tray and opens the window again."
+    zh: "托盘里会留一个图标，可以从那里重新打开窗口。"
 settings.keepRunningMac:
-    en: "An icon stays in the menu bar, also when the window is closed."
-    zh: "在菜单栏里留一个图标，关掉窗口也在。"
+    en: "An icon stays in the menu bar and opens the window again."
+    zh: "菜单栏里会留一个图标，可以从那里重新打开窗口。"
 settings.login:
     en: "Open at login"
-    zh: "开机时启动"
+    zh: "登录时打开"
 settings.loginText:
-    en: "Opens the app when you log in to this computer."
-    zh: "登录这台电脑时打开软件。"
+    en: "Opens this app when you log in to this computer."
+    zh: "登录这台电脑后，自动打开本软件。"
 settings.loginTray:
-    en: "Starts without a window when you log in to this computer. It does not start Steam then."
-    zh: "登录这台电脑时启动，不打开窗口，也不会顺便启动 Steam。"
+    en: "Starts in the background when you log in to this computer, without a window and without starting Steam."
+    zh: "登录这台电脑后在后台启动，不打开窗口，也不启动 Steam。"
 settings.afterPlaying:
     en: "Back up after playing"
-    zh: "玩完自动备份"
+    zh: "退出游戏后自动备份"
 settings.afterPlayingText:
-    en: "When a game quits and Steam has synced it. Nothing is kept when nothing changed."
-    zh: "游戏退出、Steam 同步完以后备份。没有变化就不留新的。"
+    en: "Backs up the game once Steam has synced it. An unchanged save makes no new backup."
+    zh: "等 Steam 同步完，再备份这个游戏。存档没有变化时，不会多出一份备份。"
 settings.daily:
     en: "Back up every game once a day"
-    zh: "每天备份全部游戏"
+    zh: "每天自动备份全部游戏"
 settings.dailyText:
-    en: "While Steam is connected. Games that did not change are not downloaded."
-    zh: "Steam 连着的时候进行。没有变化的游戏不会下载。"
+    en: "Needs the Steam connection. Files an earlier backup holds are not downloaded again, and unchanged games make no new backup."
+    zh: "需要连接 Steam。以前备份过的文件不会重新下载，没有变化的游戏不会多出一份备份。"
 settings.needsRunning:
-    en: "Backups are only made while the app runs"
-    zh: "软件开着时才会备份"
+    en: "Automatic backups need this app to be running"
+    zh: "自动备份只在本软件运行时进行"
 settings.needsRunningText:
-    en: "Let it go on after you close the window."
-    zh: "可以让它在关掉窗口后继续运行。"
+    en: "Turn this on to have them after you close the window too."
+    zh: "点右边的按钮，关掉窗口后也会备份。"
 settings.keep:
-    en: "Automatic backups to keep"
-    zh: "保留多少自动备份"
+    en: "Automatic backups to keep per game"
+    zh: "每个游戏保留几份自动备份"
 settings.keepText:
-    en: "For each game. Backups you made yourself are always kept."
-    zh: "按每个游戏计算。你手动做的备份始终保留。"
+    en: "Includes the backups made before each change. Older ones move to the %{bin}; backups you made or imported are always kept."
+    zh: "包括每次改动前自动做的备份。更早的会移到%{bin}；手动做的和导入的备份始终保留。"
 settings.keepAll:
     en: "All"
     zh: "全部"
 settings.ownRules:
-    en: "Add your own save rules"
-    zh: "给游戏加存档规则"
+    en: "Sync more folders with your own rules"
+    zh: "用自己的规则同步更多文件夹"
 settings.ownRulesText:
-    en: "Changes Steam's local list of where games save, so that Steam syncs more folders. Steam may drop the rules when it updates a game's data; they are added again each time this app starts Steam. It adds no cloud space."
-    zh: "改的是 Steam 本地的存档位置表，让它多同步一些文件夹。Steam 更新游戏信息时可能会去掉这些规则，每次由本软件启动 Steam 时会补上。不会增加云端空间。"
+    en: "Adds rules to the game data Steam keeps on this computer (appinfo.vdf), so that Steam syncs the folders you choose as well. They use the game's existing cloud space. Steam may drop them when it updates the data; this app adds them again whenever it starts Steam. Steam reads the rules on macOS; whether it uploads the files is not verified yet."
+    zh: "在 Steam 存在这台电脑上的游戏信息（appinfo.vdf）里加入规则，让 Steam 也同步你选的文件夹，占用的是这个游戏原有的云端空间。Steam 更新游戏信息时可能去掉规则，由本软件启动 Steam 时会重新加上。在 macOS 上确认过 Steam 能读到规则，会不会真的上传还没有验证。"
 settings.noOwnRules:
-    en: "Open a game, then Save Locations, to add rules."
-    zh: "打开一个游戏，在“存档位置”里可以加规则。"
+    en: "No rules yet. Open a game, then add them under Save Locations."
+    zh: "还没有规则。打开一个游戏，在“存档位置”里添加。"
 settings.cloudChanges:
-    en: "Change files in Steam Cloud"
-    zh: "直接改动 Steam 云端"
+    en: "Allow changes to Steam Cloud"
+    zh: "允许改动 Steam 云端"
 settings.cloudChangesText:
-    en: "Upload, delete and restore cloud files directly, including ones games do not let you delete, such as Steam Input layouts. Always makes a backup first."
-    zh: "可以上传、删除、恢复云端文件，包括游戏里删不掉的，例如 Steam 输入的手柄配置。每次都会先备份。"
+    en: "Upload, delete and restore files in the cloud, including ones games cannot delete, such as Steam Input layouts. Every change makes a backup first."
+    zh: "打开后可以上传、删除和恢复云端文件，包括游戏里删不掉的，例如 Steam 输入的手柄配置。每次改动前都会先备份。"
 settings.notifications:
-    en: "Notifications"
-    zh: "通知"
+    en: "Notify when an operation ends"
+    zh: "操作结束时通知"
 settings.notificationsText:
-    en: "Tell me when something ends while I use another app."
-    zh: "在用其他程序时，操作结束后通知我。"
+    en: "Only while you use another app. Automatic backups send none."
+    zh: "只在你使用其他程序时发送。自动备份不发通知。"
 settings.notificationsDenied:
-    en: "Notifications are off for this app in the system settings."
-    zh: "系统设置里关闭了这个程序的通知。"
+    en: "The system blocks notifications from this app. Allow them in the system settings first."
+    zh: "系统不允许本软件发通知，请先在系统设置里允许。"
 settings.version:
     en: "Version %{version}"
     zh: "版本 %{version}"
@@ -895,8 +895,8 @@ settings.updateFound:
     en: "Version %{version} is available."
     zh: "有新版本 %{version}。"
 settings.updateManaged:
-    en: "Version %{version} is available. Update it with your package manager."
-    zh: "有新版本 %{version}，请用包管理器更新。"
+    en: "Version %{version} is available. Update it with the package manager you installed it with."
+    zh: "有新版本 %{version}，请用当初安装它的包管理器更新。"
 settings.updateCommand:
     en: "Version %{version} is available. Update with: %{command}"
     zh: "有新版本 %{version}，更新命令：%{command}"
@@ -910,14 +910,14 @@ settings.report:
     en: "Diagnostic report"
     zh: "诊断报告"
 settings.reportText:
-    en: "Logs and settings for a bug report. Accounts, user folders and passwords are left out."
-    zh: "反馈问题用的日志和设置，已去掉账号、用户目录和密码。"
+    en: "Settings, logs and the activity, with names of games and files, for a bug report. Steam accounts, user folders and passwords are taken out."
+    zh: "反馈问题时附上。里面有设置、日志和操作记录，会出现游戏名和文件名；Steam 账号、用户目录和密码已经去掉。"
 settings.reportWhere:
     en: "Choose where to save the report"
     zh: "选择把报告存到哪里"
 settings.license:
     en: "Free software under GPL-3.0. Not affiliated with Valve."
-    zh: "自由软件，采用 GPL-3.0 许可证。与 Valve 无关。"
+    zh: "自由软件，采用 GPL-3.0 许可证，与 Valve 无关。"
 commands.saveCopies:
     en: "Save copies of %{name}"
     zh: "把 %{name} 的云文件另存到文件夹"
@@ -1027,17 +1027,17 @@ step.transfer:
     en: "Copy what is missing with rclone"
     zh: "用 rclone 补上缺的文件"
 action.sendBackups:
-    en: "Send Now"
-    zh: "立即同步"
+    en: "Copy Now"
+    zh: "立即复制"
 action.fetchBackups:
-    en: "Fetch"
-    zh: "取回"
+    en: "Get Backups"
+    zh: "取回备份"
 settings.remote:
-    en: "Second copy with rclone"
-    zh: "用 rclone 多存一份"
+    en: "Copy backups elsewhere with rclone"
+    zh: "用 rclone 把备份复制到别处"
 settings.remoteText:
-    en: "For WebDAV, S3, Google Drive and others. Set up a remote in rclone, then write it here, such as nas:steam-saves. New backups are sent there; nothing is replaced or deleted on either side."
-    zh: "支持 WebDAV、S3、Google Drive 等。先在 rclone 里配置好远端，再填在这里，例如 nas:steam-saves。之后的新备份会自动发过去；两边都只补缺，不覆盖、不删除。"
+    en: "To a NAS, WebDAV, S3, Google Drive and more. Install rclone and set up a remote in it, then enter the remote and folder here, such as nas:steam-saves. New backups are copied by themselves. Only missing files are added; nothing is replaced or deleted."
+    zh: "支持 NAS、WebDAV、S3、Google Drive 等。先安装 rclone，在里面配置好远端，再把远端名和文件夹填在这里，例如 nas:steam-saves。之后的新备份会自动复制过去。只补上缺少的文件，不覆盖，也不删除。"
 settings.remoteFailed:
     en: "The last copy did not succeed. See Activity."
     zh: "上次没有成功，详见操作记录。"
@@ -1045,8 +1045,8 @@ settings.ludusavi:
     en: "Ludusavi"
     zh: "Ludusavi"
 settings.ludusaviText:
-    en: "Take over backups made with Ludusavi, or write the latest backup of each game in its format."
-    zh: "导入 Ludusavi 做的备份，或把每个游戏最近的备份写成它的格式。"
+    en: "Another save backup tool. Import its backups, or export the latest backup of each game in its format. Its zip backups are not supported."
+    zh: "另一款存档备份工具。可以导入它的备份，也可以把每个游戏最近的一份备份导出成它的格式。不支持它的 zip 备份。"
 action.import:
     en: "Import…"
     zh: "导入…"
@@ -1078,8 +1078,8 @@ step.notDone:
     en: "Not done"
     zh: "没有执行"
 accounts.title:
-    en: "Accounts on this computer"
-    zh: "这台电脑上的账号"
+    en: "Steam accounts on this computer"
+    zh: "这台电脑上的 Steam 账号"
 accounts.current:
     en: "Signed in"
     zh: "当前账号"
@@ -1774,23 +1774,23 @@ settings.debugPort:
     en: "Debugging port"
     zh: "调试端口"
 settings.debugPortText:
-    en: "Empty means 8080. Change it when another program uses 8080."
-    zh: "留空就是 8080。被别的程序占用时换一个。"
+    en: "This app reaches Steam through it. Leave it empty for Steam's default, 8080; change it when another program uses that port."
+    zh: "本软件通过这个端口连接 Steam。留空时用 Steam 默认的 8080；8080 被其他程序占用时，换成别的端口。"
 settings.portWaits:
-    en: "Steam still uses port %{used}. It moves to %{chosen} after a restart."
-    zh: "Steam 还在用 %{used} 端口，重启后换到 %{chosen}。"
+    en: "Steam still uses port %{used}. It changes to %{chosen} after a restart."
+    zh: "Steam 现在用的是 %{used} 端口，重启后才会换成 %{chosen}。"
 settings.debugPortWrong:
-    en: "Enter a number from 1024 to 65535."
-    zh: "请填 1024 到 65535 之间的数字。"
+    en: "Enter a whole number from 1024 to 65535."
+    zh: "请填 1024 到 65535 之间的整数。"
 settings.startSteam:
-    en: "Start Steam with the app"
+    en: "Start Steam with this app"
     zh: "打开软件时启动 Steam"
 settings.startSteamText:
-    en: "In debug mode, and only when it is not running yet."
-    zh: "以调试模式启动，只在 Steam 没有运行时才做。"
+    en: "In debug mode. Steam is left alone when it is already running."
+    zh: "以调试模式启动。Steam 已经在运行时，不会重启它。"
 settings.logFiles:
-    en: "Write log files"
-    zh: "写日志文件"
+    en: "Save log files"
+    zh: "保存日志"
 settings.steamLogs:
     en: "Steam's logs"
     zh: "Steam 的日志"
@@ -1798,17 +1798,17 @@ settings.configFile:
     en: "Settings file"
     zh: "设置文件"
 settings.reset:
-    en: "Reset settings"
+    en: "Restore default settings"
     zh: "恢复默认设置"
 settings.resetText:
-    en: "Backups and folder links stay."
-    zh: "备份和软链接不受影响。"
+    en: "Also clears the Steam folder, the backup folder and the rclone remote you chose. Backups, save rules and folder links are not deleted."
+    zh: "你选的 Steam 文件夹、备份文件夹和 rclone 远端也会清除。备份、存档规则和软链接不会删除。"
 settings.resetAsk:
-    en: "Reset…"
+    en: "Restore…"
     zh: "恢复…"
 settings.resetNow:
-    en: "Reset Now"
-    zh: "确认恢复"
+    en: "Restore Defaults"
+    zh: "恢复默认设置"
 home.why:
     en: "Why?"
     zh: "查看原因"
