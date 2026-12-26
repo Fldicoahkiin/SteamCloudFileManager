@@ -2046,3 +2046,75 @@ home.noRecord:
 home.noRecordText:
   en: "Steam writes one the first time a game syncs on this computer."
   zh: "游戏在这台电脑上第一次同步后，Steam 才会记下状态。"
+progress.files:
+  en: "%{done} of %{total} files"
+  zh: "%{done} / %{total} 个文件"
+progress.games:
+  en: "Listing files, %{done} of %{total} games"
+  zh: "正在列出文件，%{done} / %{total} 个游戏"
+progress.size:
+  en: "%{done} of %{total}"
+  zh: "%{done} / %{total}"
+progress.left:
+  en: "about %{time} left"
+  zh: "大约还要 %{time}"
+progress.lastMinute:
+  en: "less than a minute left"
+  zh: "不到 1 分钟"
+fileState.waiting:
+  en: "Waiting"
+  zh: "等待中"
+fileState.listing:
+  en: "Listing files…"
+  zh: "正在列出文件…"
+fileState.running:
+  en: "Working…"
+  zh: "处理中…"
+fileState.failed:
+  en: "Failed"
+  zh: "没有成功"
+fileState.left:
+  en: "Not done"
+  zh: "没有处理"
+fileState.empty:
+  en: "No files"
+  zh: "没有文件"
+origin.local:
+  en: "Read here"
+  zh: "读取本地"
+origin.downloaded:
+  en: "Downloaded"
+  zh: "已下载"
+origin.kept:
+  en: "Already backed up"
+  zh: "以前备份过"
+origin.misrecorded:
+  en: "Kept, but Steam's SHA-1 differs"
+  zh: "已保存，与 Steam 记录的 SHA-1 不符"
+origin.bothSides:
+  en: "both versions"
+  zh: "两边各存一份"
+step.latestRequests:
+  en: "The latest %{count}"
+  zh: "最近 %{count} 次"
+action.stopping:
+  en: "Stopping…"
+  zh: "正在停止…"
+outcome.backup.cancelled:
+  en: "Stopped. No backup was made."
+  zh: "已停止，没有留下这次的备份"
+backups.missing:
+  en: "%{count} files missing"
+  zh: "缺 %{count} 个文件"
+backups.missing.one:
+  en: "1 file missing"
+  zh: "缺 1 个文件"
+home.showBackup:
+  en: "Show Progress"
+  zh: "查看过程"
+backups.notRead:
+  en: "Could not be read"
+  zh: "没读到"
+step.list:
+  en: "List each game's files"
+  zh: "列出每个游戏的文件"

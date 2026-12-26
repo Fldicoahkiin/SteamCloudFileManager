@@ -73,6 +73,9 @@ pub struct Manifest {
     pub created_at: DateTime<Utc>,
     pub reason: SnapshotReason,
     pub files: Vec<SnapshotFile>,
+    /// 该备份但没读到的文件，用云服务里的名字。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -236,6 +239,7 @@ impl Snapshots {
                 created_at,
                 reason,
                 files: Vec::new(),
+                missing: Vec::new(),
             },
             path,
         })
@@ -319,6 +323,7 @@ fn read_earlier_format(path: &Path) -> Option<Snapshot> {
                     time: None,
                 })
                 .collect(),
+            missing: Vec::new(),
         },
     })
 }
@@ -335,6 +340,17 @@ pub struct SnapshotWriter {
 impl SnapshotWriter {
     pub fn is_empty(&self) -> bool {
         self.manifest.files.is_empty()
+    }
+
+    /// 以前的快照里有这份内容时读出来，内容核对过。
+    pub fn kept(&self, sha1: &str) -> Option<Vec<u8>> {
+        let data = std::fs::read(self.known.get(sha1)?).ok()?;
+        (hex(&Sha1::digest(&data)) == sha1).then_some(data)
+    }
+
+    /// 记下一个没读到的文件。
+    pub fn miss(&mut self, cloud_name: &str) {
+        self.manifest.missing.push(cloud_name.to_string());
     }
 
     /// 和另一个快照的文件和内容都一样。

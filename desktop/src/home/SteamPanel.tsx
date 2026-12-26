@@ -1,9 +1,9 @@
-import { Text, View, resource } from "nsh";
+import { Text, View, computed, createMotion, resource, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { Steam, type StageState, type SteamStage } from "engine-bridge";
+import { Steam, type OperationKind, type StageState, type SteamStage } from "engine-bridge";
 import { Remedy } from "../connection/Lifecycle";
 import { steamStateText } from "../library/Sidebar";
-import { page, steam } from "../state";
+import { page, running, steam } from "../state";
 import { Icon, type IconName } from "../ui/Icon";
 import { Button } from "../ui/controls";
 import { Group } from "./Group";
@@ -85,12 +85,15 @@ function Stop(props: { icon: IconName; size: number; name: string; broken?: bool
 
 function Link(props: { state: StageState; name: string; address: string; problem: string }) {
   const broken = () => props.problem !== "";
-  const line = () => (broken() ? "border-t border-dashed border-t-local" : `h-px ${props.state === "ready" ? "bg-synced" : "bg-border"}`);
+  const width = signal(0);
+  const moving = computed(() => (props.state === "ready" && width() > 0 ? flow() : null));
+  const line = () => (broken() ? "border-t border-dashed border-t-local" : `h-px ${props.state !== "ready" ? "bg-border" : moving() ? "bg-synced/40" : "bg-synced"}`);
   return (
     <View class="-mx-2 h-12 flex-1 justify-center gap-1" accessibilityLabel={[props.name, props.address, props.problem].filter(Boolean).join(", ")}>
       <Text class="h-4 truncate text-center text-xs text-muted-foreground">{props.name}</Text>
-      <View class="h-3 flex-row items-center gap-1.5">
+      <View class="h-3 flex-row items-center gap-1.5" onLayout={({ bounds }) => width.set(bounds.size.width)}>
         <View class={`flex-1 ${line()}`} />
+        {moving() ? <Travelling along={width()} back={moving() === "in"} /> : null}
         {broken() ? <Icon name="x" size={12} tone="local" /> : null}
         {broken() ? <View class={`flex-1 ${line()}`} /> : null}
       </View>
@@ -101,4 +104,25 @@ function Link(props: { state: StageState; name: string; address: string; problem
       )}
     </View>
   );
+}
+
+const outgoing: OperationKind[] = ["upload", "cloudDelete", "forget", "restore"];
+const throughSteam: OperationKind[] = ["backup", "accountBackup", "export", "download", ...outgoing];
+
+/** Which way files go between this app and the cloud right now; `null` while nothing is under way. */
+function flow(): "in" | "out" | null {
+  const operation = running().find((item) => throughSteam.includes(item.kind));
+  if (!operation) return null;
+  return outgoing.includes(operation.kind) ? "out" : "in";
+}
+
+const LENGTH = 28;
+
+/** A bright stretch that moves along a link while files go over it. */
+function Travelling(props: { along: number; back: boolean }) {
+  const ends = [0, props.along - LENGTH];
+  const motion = createMotion({
+    enter: { keyframes: { translateX: props.back ? ends.reverse() : ends, opacity: [0, 1, 1, 0] }, duration: 1600, easing: "easeInOut", iterations: "infinite" },
+  });
+  return <View class="absolute left-0 h-[3px] rounded-full bg-synced" style={{ width: LENGTH, ...motion.style }} />;
 }

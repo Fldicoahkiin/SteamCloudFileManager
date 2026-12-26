@@ -160,6 +160,14 @@ export async function backUpAccount() {
   followedOperation.set(await Operations.backupAccount(all));
 }
 
+/** The operation the user asked to stop; it still ends the request it is waiting for. */
+export const stopping = signal<number | null>(null);
+
+export async function stop(operation: Operation) {
+  stopping.set(operation.id);
+  await Operations.cancel(operation.id);
+}
+
 export async function copyBackups(fetch: boolean) {
   followedOperation.set(await Operations.copyBackups(fetch));
 }

@@ -11,14 +11,16 @@ use crate::snapshot::Snapshots;
 use crate::vdf_parser::VdfParser;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // 启动时最多读回这么多条历史
 const HISTORY: usize = 200;
+const SAVE_PROGRESS_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -91,8 +93,22 @@ pub enum OperationState {
 #[serde(rename_all = "snake_case")]
 pub enum FileState {
     Pending,
+    Running,
     Done,
     Failed,
+}
+
+/// 备份里的内容是从哪里来的。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// 从这台电脑读的，没有下载。
+    Local,
+    Downloaded,
+    /// 以前的备份里已经有同样的内容，没有再下载。
+    Kept,
+    /// 下载是完整的，但和 Steam 记录的 SHA-1 不一致。
+    Misrecorded,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,6 +133,32 @@ pub struct OperationFile {
     pub size: u64,
     pub state: FileState,
     pub error: Option<String>,
+    /// 已经拿到的字节数。
+    #[serde(default)]
+    pub received: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+    /// 云端和这台电脑上的内容不同，两份都存了。
+    #[serde(default)]
+    pub both_sides: bool,
+    /// 账号备份里，这个应用的每个文件。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<OperationFile>,
+}
+
+impl OperationFile {
+    fn pending(name: &str, size: u64) -> Self {
+        Self {
+            cloud_name: name.to_string(),
+            size,
+            state: FileState::Pending,
+            error: None,
+            received: 0,
+            origin: None,
+            both_sides: false,
+            parts: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,13 +328,23 @@ impl Operations {
 
     /// 等到版本号超过 `after` 或超时，返回当前版本号和全部操作。
     pub fn wait_for_change(&self, after: Option<u64>, timeout: Duration) -> (u64, Vec<Operation>) {
+        self.watch(after, timeout, <[_]>::to_vec)
+    }
+
+    /// 同 [`Operations::wait_for_change`]，只取 `view` 要的部分，不用复制全部记录。
+    pub fn watch<T>(
+        &self,
+        after: Option<u64>,
+        timeout: Duration,
+        view: impl FnOnce(&[Operation]) -> T,
+    ) -> (u64, T) {
         let board = self.shared.lock();
         let (board, _) = self
             .shared
             .changed
             .wait_timeout_while(board, timeout, |board| Some(board.revision) == after)
             .unwrap_or_else(PoisonError::into_inner);
-        (board.revision, board.operations.clone())
+        (board.revision, view(&board.operations))
     }
 
     /// 请求停下。正在执行的那次调用会先完成。
@@ -389,6 +441,7 @@ impl Operations {
             shared: self.shared.clone(),
             id,
             cancelled,
+            saved_at: Cell::new(None),
         };
         recorder.update(|_| {});
         std::thread::spawn(move || {
@@ -466,11 +519,8 @@ impl Operation {
             }
         };
         match self.task.clone() {
-            Task::Backup { files, automatic } => Task::Backup {
-                files: names(&files),
-                automatic,
-            },
-            task @ Task::CopyBackups { .. } => task,
+            // 备份要完整；已经存过的内容不会再下载
+            task @ (Task::Backup { .. } | Task::CopyBackups { .. }) => task,
             Task::Export { files, folder } => Task::Export {
                 files: names(&files),
                 folder,
@@ -536,16 +586,30 @@ struct Recorder {
     shared: Arc<Shared>,
     id: i64,
     cancelled: Arc<AtomicBool>,
+    saved_at: Cell<Option<Instant>>,
 }
 
 impl Recorder {
     fn update(&self, change: impl FnOnce(&mut Operation)) {
+        self.record(change, true);
+    }
+
+    // 进度变得很快，界面马上能看到，存盘最多每秒一次
+    fn show(&self, change: impl FnOnce(&mut Operation)) {
+        let is_due = |saved: Instant| saved.elapsed() >= SAVE_PROGRESS_EVERY;
+        self.record(change, self.saved_at.get().is_none_or(is_due));
+    }
+
+    fn record(&self, change: impl FnOnce(&mut Operation), save: bool) {
         let mut board = self.shared.lock();
         board.revision += 1;
         if let Some(operation) = board.operations.iter_mut().find(|o| o.id == self.id) {
             change(operation);
-            if let Err(e) = self.shared.save(operation) {
-                tracing::warn!("无法保存操作记录: {e:#}");
+            if save {
+                self.saved_at.set(Some(Instant::now()));
+                if let Err(e) = self.shared.save(operation) {
+                    tracing::warn!("无法保存操作记录: {e:#}");
+                }
             }
         }
         drop(board);
@@ -604,10 +668,24 @@ impl Recorder {
         });
     }
 
-    fn set_size(&self, name: &str, size: u64) {
-        self.update(|operation| {
-            if let Some(file) = operation.files.iter_mut().find(|f| f.cloud_name == name) {
-                file.size = size;
+    // `app` 是账号备份里文件所属的应用
+    fn show_file(&self, app: Option<&str>, name: &str, change: impl FnOnce(&mut OperationFile)) {
+        self.show(|operation| {
+            let named = |files: &mut Vec<OperationFile>, name: &str| {
+                files.iter().position(|file| file.cloud_name == name)
+            };
+            let Some(app) = app else {
+                if let Some(index) = named(&mut operation.files, name) {
+                    change(&mut operation.files[index]);
+                }
+                return;
+            };
+            if let Some(index) = named(&mut operation.files, app) {
+                let app = &mut operation.files[index];
+                if let Some(index) = named(&mut app.parts, name) {
+                    change(&mut app.parts[index]);
+                }
+                app.received = app.parts.iter().map(|part| part.received).sum();
             }
         });
     }
@@ -640,11 +718,23 @@ impl StepRecorder<'_> {
         });
     }
 
+    fn show(&self, change: impl FnOnce(&mut Step)) {
+        self.recorder.show(|operation| {
+            if let Some(step) = operation.steps.iter_mut().find(|s| s.kind == self.kind) {
+                change(step);
+            }
+        });
+    }
+
     fn progress(&self, done: usize, total: usize) {
-        self.update(|step| {
+        self.show(|step| {
             step.done = done as u32;
             step.total = total as u32;
         });
+    }
+
+    fn advance(&self) {
+        self.show(|step| step.done += 1);
     }
 
     fn fact(&self, name: &str, value: impl ToString) {
@@ -661,7 +751,7 @@ impl StepRecorder<'_> {
     fn take_calls<S: SteamService>(&self, service: Option<&CloudService<S>>) {
         let calls = service.map(CloudService::take_calls).unwrap_or_default();
         if !calls.is_empty() {
-            self.update(|step| step.calls.extend(calls));
+            self.show(|step| step.calls.extend(calls));
         }
     }
 }

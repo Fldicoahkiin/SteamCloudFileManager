@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
-import { Button as BaseButton, Checkbox as BaseCheckbox, Input, Switch as BaseSwitch, Tab, Tabs, Tooltip } from "nsh/base";
+import { Button as BaseButton, Checkbox as BaseCheckbox, Input, Progress, Switch as BaseSwitch, Tab, Tabs, Tooltip } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Icon, type IconName, type Tone } from "./Icon";
 
@@ -131,6 +131,18 @@ export function Segments<Id extends string>(props: {
         </Tab>
       ))}
     </Tabs>
+  );
+}
+
+export function ProgressBar(props: { value: number; label: string; class?: string }) {
+  return (
+    <Progress
+      value={props.value}
+      accessibilityLabel={props.label}
+      class={props.class ?? ""}
+      trackClass="h-1 overflow-hidden rounded-full bg-accent"
+      indicatorClass="h-1 rounded-full bg-primary transition-all duration-300 ease-out"
+    />
   );
 }
 

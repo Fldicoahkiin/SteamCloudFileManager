@@ -25,11 +25,12 @@ Files with the same content in backups of the same app are hard links where the 
 | `created_at` | RFC 3339, UTC |
 | `reason` | `manual`, `before_delete`, `before_restore`, `before_upload`, `before_download`, `automatic` or `imported` |
 | `files[].cloud_name` | The name in Steam's cloud service, such as `%GameInstall%Saves/1.sav` |
-| `files[].side` | `cloud` or `local`: which side the content came from. One file can appear with both |
+| `files[].side` | `cloud` or `local`: which side the content came from. One file can appear with both, when the two sides differed |
 | `files[].path` | Its place under `files/`, with `/` |
 | `files[].size` | Bytes |
 | `files[].sha1` | Lowercase hex, checked again before a restore |
 | `files[].time` | Modification time, Unix seconds, or `null` |
+| `missing` | The cloud names of files that could not be read when the backup was made; left out when there are none |
 
 `manual` and `imported` backups are kept until you delete them. The others count towards the number of automatic backups to keep.
 

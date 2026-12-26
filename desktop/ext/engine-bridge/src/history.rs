@@ -103,6 +103,8 @@ pub struct Snapshot {
     pub created_at: f64,
     pub reason: SnapshotReason,
     pub files: Vec<SnapshotFile>,
+    /// The files that could not be read when it was made.
+    pub missing: Vec<String>,
 }
 
 /// Where a game's saves stand between this computer and the cloud, as Steam sees it.
@@ -330,6 +332,7 @@ fn read_snapshots(app_id: u32) -> anyhow::Result<Vec<Snapshot>> {
                     })
                 })
                 .collect(),
+            missing: snapshot.manifest.missing,
         })
         .collect())
 }

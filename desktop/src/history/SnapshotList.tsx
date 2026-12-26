@@ -56,7 +56,7 @@ function difference(snapshot: Snapshot, earlier: Snapshot): Difference {
   return {
     added: [...now.keys()].filter((name) => !before.has(name)).length,
     changed: [...now].filter(([name, sha1]) => before.has(name) && before.get(name) !== sha1).length,
-    removed: [...before.keys()].filter((name) => !now.has(name)).length,
+    removed: [...before.keys()].filter((name) => !now.has(name) && !snapshot.missing.includes(name)).length,
   };
 }
 
@@ -103,6 +103,12 @@ function SnapshotRow(props: { game: Game; snapshot: Snapshot; earlier: Snapshot 
                 <Text class="w-20 text-right text-xs text-muted-foreground">{formatSize(file.size)}</Text>
               </View>
             ))}
+            {props.snapshot.missing.map((name) => (
+              <View class="flex-row gap-3">
+                <Text class="flex-1 select-text truncate font-mono text-xs text-muted-foreground">{name}</Text>
+                <Text class="text-xs text-local">{t("backups.notRead")}</Text>
+              </View>
+            ))}
           </View>
         }
       >
@@ -114,6 +120,7 @@ function SnapshotRow(props: { game: Game; snapshot: Snapshot; earlier: Snapshot 
               {[
                 t(`backupReason.${props.snapshot.reason}`),
                 counted("files.checked", props.snapshot.files.length, { size: formatSize(size()) }),
+                props.snapshot.missing.length > 0 ? counted("backups.missing", props.snapshot.missing.length) : null,
                 differenceText(props.snapshot, props.earlier),
               ]
                 .filter(Boolean)

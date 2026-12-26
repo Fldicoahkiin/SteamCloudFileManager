@@ -1,7 +1,8 @@
-import { Clipboard, Text, View, signal } from "nsh";
+import { Clipboard, View, signal } from "nsh";
 import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Operations, type Operation } from "engine-bridge";
+import { stop, stopping } from "../state";
 import { Button } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { operationReport } from "./OperationTimeline";
@@ -20,6 +21,7 @@ export function outcomeText(operation: Operation): string {
     case "partial":
       return t(`outcome.${operation.kind}.partial`, { count: done, total });
     case "cancelled":
+      if (operation.kind === "backup") return t("outcome.backup.cancelled");
       return done > 0 ? t(`outcome.${operation.kind}.partial`, { count: done, total }) : t("outcome.cancelled");
     case "interrupted":
       return t("outcome.interrupted");
@@ -61,7 +63,11 @@ export function OperationActions(props: { operation: Operation; onRetry?: () => 
   return (
     <View class="flex-row gap-2">
       {props.operation.state === "running" ? (
-        <Button label={t("action.stop")} onPress={() => void Operations.cancel(props.operation.id)} />
+        <Button
+          busy={stopping() === props.operation.id}
+          label={t(stopping() === props.operation.id ? "action.stopping" : "action.stop")}
+          onPress={() => void stop(props.operation)}
+        />
       ) : null}
       {canRetry() ? (
         <Button icon="refresh-cw" busy={retrying()} label={t("action.retryRest")} onPress={() => void retry()} />
@@ -79,27 +85,9 @@ export function OperationActions(props: { operation: Operation; onRetry?: () => 
           icon="copy"
           variant="ghost"
           label={t("action.copyReport")}
-          onPress={() => void Clipboard.writeText(operationReport(props.operation))}
+          onPress={async () => Clipboard.writeText(await operationReport(props.operation))}
         />
       )}
     </View>
-  );
-}
-
-export function FailedFiles(props: { operation: Operation }) {
-  const failed = () => props.operation.files.filter((file) => file.state === "failed");
-  return (
-    <>
-      {failed().length > 0 ? (
-        <View class="gap-1">
-          {failed().map((file) => (
-            <View>
-              <Text class="select-text text-sm text-foreground">{file.cloudName}</Text>
-              <Text class="select-text text-xs text-destructive">{file.error ?? ""}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-    </>
   );
 }

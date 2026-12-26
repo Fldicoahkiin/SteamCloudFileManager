@@ -234,8 +234,14 @@ pub(crate) struct CompleteBatchRequest {
 pub trait SteamService {
     /// 调用一个服务接口，收发 protobuf 消息体。
     fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>>;
-    /// 从 Steam 给出的地址下载，最多 `limit` 字节。
-    fn get(&self, url: &str, headers: &[HttpHeader], limit: u64) -> Result<Vec<u8>>;
+    /// 从 Steam 给出的地址下载，最多 `limit` 字节；`received` 随时得知已经收到多少字节。
+    fn get(
+        &self,
+        url: &str,
+        headers: &[HttpHeader],
+        limit: u64,
+        received: &dyn Fn(u64),
+    ) -> Result<Vec<u8>>;
     /// 发送文件的一段。
     fn send(&self, block: &UploadBlock, body: &[u8]) -> Result<()>;
 }
@@ -287,6 +293,25 @@ impl std::fmt::Display for Refused {
             ),
         };
         f.write_str(&text)
+    }
+}
+
+/// 下载的内容和 Steam 记录的 SHA-1 不一致。
+#[derive(Debug)]
+pub(crate) struct WrongSha1 {
+    pub(crate) data: Vec<u8>,
+    /// 两个下载地址给出同样的内容，大小也和记录一致：文件是完整的，错的是记录。
+    pub(crate) is_complete: bool,
+}
+
+impl std::error::Error for WrongSha1 {}
+
+impl std::fmt::Display for WrongSha1 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&say!(
+            "下载的内容和 Steam 记录的 SHA-1 不一致",
+            "The downloaded content does not match the SHA-1 Steam recorded"
+        ))
     }
 }
 
@@ -352,7 +377,13 @@ impl SteamService for SteamClientConnection {
         unpack(method, &BASE64_STANDARD.decode(reply)?)
     }
 
-    fn get(&self, url: &str, headers: &[HttpHeader], limit: u64) -> Result<Vec<u8>> {
+    fn get(
+        &self,
+        url: &str,
+        headers: &[HttpHeader],
+        limit: u64,
+        received: &dyn Fn(u64),
+    ) -> Result<Vec<u8>> {
         let mut request = self.agent.get(url);
         for header in headers {
             if !header.name.eq_ignore_ascii_case("host") {
@@ -363,12 +394,16 @@ impl SteamService for SteamClientConnection {
         let mut response = request.call().with_context(failed)?;
         let status = response.status();
         ensure!(status.is_success(), "{}: HTTP {status}", failed());
-        response
-            .body_mut()
-            .with_config()
-            .limit(limit)
-            .read_to_vec()
-            .with_context(failed)
+        let mut body = response.body_mut().with_config().limit(limit).reader();
+        let mut data = Vec::new();
+        let mut part = vec![0; 64 * 1024];
+        loop {
+            match body.read(&mut part).with_context(failed)? {
+                0 => return Ok(data),
+                length => data.extend(&part[..length]),
+            }
+            received(data.len() as u64);
+        }
     }
 
     fn send(&self, block: &UploadBlock, body: &[u8]) -> Result<()> {
@@ -504,13 +539,43 @@ impl<S: SteamService> CloudService<S> {
 
     /// 下载一个文件，内容和 Steam 记录的 SHA-1 一致才算成功。
     pub fn download(&self, app_id: u32, file: &RemoteFile) -> Result<Vec<u8>> {
+        self.download_with(app_id, file, &|_| {})
+    }
+
+    /// 同 [`CloudService::download`]，`received` 随时得知已经收到多少字节。
+    pub(crate) fn download_with(
+        &self,
+        app_id: u32,
+        file: &RemoteFile,
+        received: &dyn Fn(u64),
+    ) -> Result<Vec<u8>> {
         // 文件列表里的地址少一次请求，但刚上传的文件在那里可能是 404
+        let mut listed = None;
         if !file.url.is_empty() {
             let size = u64::from(file.file_size);
-            if let Ok(data) = self.fetch(file, &file.url, &[], size, Ok) {
-                return Ok(data);
+            match self.fetch(file, &file.url, &[], size, received, Ok) {
+                Ok(data) => return Ok(data),
+                Err(e) => listed = e.downcast::<WrongSha1>().ok(),
             }
         }
+        self.download_as_steam_does(app_id, file, received)
+            .map_err(|e| match e.downcast::<WrongSha1>() {
+                Ok(wrong) => WrongSha1 {
+                    is_complete: wrong.data.len() as u64 == u64::from(file.file_size)
+                        && listed.is_some_and(|listed| listed.data == wrong.data),
+                    ..wrong
+                }
+                .into(),
+                Err(e) => e,
+            })
+    }
+
+    fn download_as_steam_does(
+        &self,
+        app_id: u32,
+        file: &RemoteFile,
+        received: &dyn Fn(u64),
+    ) -> Result<Vec<u8>> {
         let place: DownloadResponse = self.call(
             "Cloud.ClientFileDownload#1",
             DownloadRequest {
@@ -529,7 +594,8 @@ impl<S: SteamService> CloudService<S> {
         let url = format!("https://{}{}", place.url_host, place.url_path);
         let size = u64::from(place.file_size);
         let is_compressed = place.file_size != place.raw_file_size;
-        self.fetch(file, &url, &place.request_headers, size, |data| {
+        let headers = &place.request_headers;
+        self.fetch(file, &url, headers, size, received, |data| {
             if is_compressed {
                 unzip(&data, u64::from(place.raw_file_size))
             } else {
@@ -544,18 +610,20 @@ impl<S: SteamService> CloudService<S> {
         url: &str,
         headers: &[HttpHeader],
         size: u64,
+        received: &dyn Fn(u64),
         unpack: impl FnOnce(Vec<u8>) -> Result<Vec<u8>>,
     ) -> Result<Vec<u8>> {
         self.recorded("HTTPS GET", || {
-            let data = unpack(self.steam.get(url, headers, size * 2 + 1024 * 1024)?)?;
-            ensure!(
-                hex(&Sha1::digest(&data)) == file.file_sha.to_lowercase(),
-                say!(
-                    "下载的内容和 Steam 记录的 SHA-1 不一致",
-                    "The downloaded content does not match the SHA-1 Steam recorded"
-                )
-            );
-            Ok(data)
+            let limit = size * 2 + 1024 * 1024;
+            let data = unpack(self.steam.get(url, headers, limit, received)?)?;
+            if hex(&Sha1::digest(&data)) == file.file_sha.to_lowercase() {
+                return Ok(data);
+            }
+            Err(WrongSha1 {
+                data,
+                is_complete: false,
+            }
+            .into())
         })
     }
 
@@ -767,7 +835,8 @@ pub(crate) mod tests {
 
     // 记录调用的假 Steam；`refused` 里的文件拒绝改动，`stuck` 里的答应了但不改，
     // `silent` 里的改了但没有回应，`unreadable` 里的下载不了，
-    // `replaced_after_download` 里的一下载完就被别的电脑换成新版本
+    // `replaced_after_download` 里的一下载完就被别的电脑换成新版本，
+    // `replaced_after_listing` 里的一列出来就被换成新版本，`misrecorded` 里的记录的 SHA-1 不对
     #[derive(Default)]
     pub(crate) struct FakeSteam {
         pub(crate) files: RefCell<BTreeMap<String, Vec<u8>>>,
@@ -776,6 +845,8 @@ pub(crate) mod tests {
         pub(crate) silent: Vec<&'static str>,
         pub(crate) unreadable: Vec<&'static str>,
         pub(crate) replaced_after_download: Vec<&'static str>,
+        pub(crate) replaced_after_listing: RefCell<Vec<&'static str>>,
+        pub(crate) misrecorded: Vec<&'static str>,
         /// 列表里的下载地址还取不到内容。
         pub(crate) just_uploaded: bool,
         pub(crate) lists_without_reply: RefCell<usize>,
@@ -800,17 +871,24 @@ pub(crate) mod tests {
                 *without_reply -= 1;
                 bail!("no reply");
             }
-            let all = self.files.borrow();
-            Ok(ListResponse {
-                files: all
-                    .iter()
-                    .skip(request.start_index as usize)
-                    .take(2)
-                    .map(|(name, data)| remote(name, data))
-                    .collect(),
+            let mut all = self.files.borrow_mut();
+            let files = all.iter().skip(request.start_index as usize).take(2);
+            let files = files.map(|(name, data)| RemoteFile {
+                file_sha: if self.misrecorded.contains(&name.as_str()) {
+                    sha1(b"something else")
+                } else {
+                    sha1(data)
+                },
+                ..remote(name, data)
+            });
+            let page = ListResponse {
+                files: files.collect(),
                 total_files: all.len() as u32,
+            };
+            for name in self.replaced_after_listing.take() {
+                all.insert(name.to_string(), b"newer".to_vec());
             }
-            .encode_to_vec())
+            Ok(page.encode_to_vec())
         }
 
         fn edit(
@@ -832,7 +910,13 @@ pub(crate) mod tests {
     }
 
     impl SteamService for FakeSteam {
-        fn get(&self, url: &str, _: &[HttpHeader], _: u64) -> Result<Vec<u8>> {
+        fn get(
+            &self,
+            url: &str,
+            _: &[HttpHeader],
+            _: u64,
+            received: &dyn Fn(u64),
+        ) -> Result<Vec<u8>> {
             let (place, name) = url
                 .strip_prefix("https://")
                 .and_then(|rest| rest.split_once('/'))
@@ -842,6 +926,7 @@ pub(crate) mod tests {
             }
             let mut files = self.files.borrow_mut();
             let data = files.get(name).cloned().context("no such file")?;
+            received(data.len() as u64);
             if self.replaced_after_download.contains(&name) {
                 files.insert(name.to_string(), b"newer".to_vec());
             }

@@ -10,7 +10,8 @@ import { Button, Checkbox, ExperimentTag, Loading, Segments } from "../ui/contro
 import { counted } from "../ui/counted";
 import { errorText, formatExactTime, formatSize } from "../ui/format";
 import { trashName } from "../ui/platform";
-import { FailedFiles, OperationActions, outcomeText } from "./OperationResult";
+import { FileProgress } from "./FileProgress";
+import { OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline } from "./OperationTimeline";
 import { cloudFolder, compare, planRestore, planSelection, planUpload, requestsOf, wording, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
 
@@ -19,6 +20,8 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
   const id = signal<number | null>(null);
   const startError = signal<string | null>(null);
   const operation = computed(() => operations().find((item) => item.id === id()) ?? null);
+  // The operation is a new object at every bit of progress; the view stays.
+  const isStarted = computed(() => operation() !== null);
   const close = () => dialog.set(null);
   const start = async (files: PlannedFile[]) => {
     startError.set(null);
@@ -60,12 +63,12 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
         </View>
         <Text class="text-sm text-muted-foreground">{`${gameTitle(props.game)} · App ${props.game.appId}`}</Text>
       </View>
-      {operation() ? (
+      {isStarted() ? (
         <View class="gap-4 px-5 py-4">
           <Text class="text-sm text-foreground" accessibilityLiveRegion="polite">{outcomeText(operation()!)}</Text>
           <Scroll class="max-h-[400px]">
             <OperationTimeline operation={operation()!} />
-            <FailedFiles operation={operation()!} />
+            <FileProgress operation={operation()!} />
           </Scroll>
           <View class="flex-row items-center justify-between">
             <OperationActions operation={operation()!} onRetry={retry} />

@@ -67,12 +67,7 @@ impl<S: SteamService> Runner<'_, S> {
         self.recorder.set_files(
             changes
                 .iter()
-                .map(|change| OperationFile {
-                    cloud_name: change.cloud_name.clone(),
-                    size: 0,
-                    state: FileState::Pending,
-                    error: None,
-                })
+                .map(|change| OperationFile::pending(&change.cloud_name, 0))
                 .collect(),
         );
         let files = self.recorder.step(StepKind::Check, |step| {
@@ -86,7 +81,9 @@ impl<S: SteamService> Runner<'_, S> {
                 .as_ref()
                 .map(|remote| u64::from(remote.file_size));
             let size = size.or(file.change.local_seen.as_ref().map(|seen| seen.size));
-            self.recorder.set_size(file.name(), size.unwrap_or(0));
+            self.recorder.show_file(None, file.name(), |file| {
+                file.size = size.unwrap_or_default();
+            });
         }
         self.recorder
             .step(StepKind::Backup, |step| self.back_up_before(step, &files))?;

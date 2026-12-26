@@ -4,7 +4,9 @@ import { Button as BaseButton, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Support } from "engine-bridge";
 import { syncText } from "../history/SyncHistory";
-import { backUpAccount, dialog, gameStates, gameTitle, games, openGame, running } from "../state";
+import { outcomeText } from "../operations/OperationResult";
+import { progressText } from "../operations/progress";
+import { backUpAccount, dialog, followedOperation, gameStates, gameTitle, games, openGame, running } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button } from "../ui/controls";
 import { counted } from "../ui/counted";
@@ -60,7 +62,8 @@ function Identity() {
 function Backups(props: { known: Known[] }) {
   const unsaved = () => props.known.filter(({ game, state }) => game.fileCount > 0 && state.lastBackup == null).length;
   const latest = () => Math.max(0, ...props.known.map(({ state }) => state.lastBackup ?? 0));
-  const backingUp = () => running().some((operation) => operation.kind === "accountBackup");
+  const current = computed(() => running().find((operation) => operation.kind === "accountBackup") ?? null);
+  const isBackingUp = computed(() => current() !== null);
   const title = () => {
     if (games()?.length === 0) return t("games.empty");
     if (!gameStates()) return t("backups.loading");
@@ -68,9 +71,15 @@ function Backups(props: { known: Known[] }) {
   };
   return (
     <Group title={t("section.backups")}>
-      <Line first icon={unsaved() > 0 ? "archive" : "shield-check"} tone={unsaved() > 0 ? "local" : "synced"} title={title()} text={t("home.backupText")}>
-        <Button icon="archive" label={t("action.backupAccount")} busy={backingUp()} disabled={!games()?.length} onPress={() => void backUpAccount()} />
-      </Line>
+      {isBackingUp() ? (
+        <Line first icon="loader-circle" spin tone="foreground" title={outcomeText(current()!)} text={progressText(current()!, Date.now())}>
+          <Button label={t("home.showBackup")} onPress={() => followedOperation.set(current()!.id)} />
+        </Line>
+      ) : (
+        <Line first icon={unsaved() > 0 ? "archive" : "shield-check"} tone={unsaved() > 0 ? "local" : "synced"} title={title()} text={t("home.backupText")}>
+          <Button icon="archive" label={t("action.backupAccount")} disabled={!games()?.length} onPress={() => void backUpAccount()} />
+        </Line>
+      )}
     </Group>
   );
 }

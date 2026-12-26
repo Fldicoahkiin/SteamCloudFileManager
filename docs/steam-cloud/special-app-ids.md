@@ -19,6 +19,10 @@ Steam 自己的功能也用 App ID 存云文件。它们不在游戏库里，但
 
 **里面出现了游戏存档。** #14 和 #34 的 App 7 里都有《赛博朋克 2077》的存档，文件夹显示为 `WinSavedGames`；#14 还有《漫威蜘蛛侠：重制版》的存档。这些文件不属于 App 7，原因没有查明。
 
+## App 744350：Steam Chat Images
+
+`Cloud.EnumerateUserFiles` 给出的 SHA-1 可能和文件内容不一致。查过的一张图片，两个下载地址给出同样的内容，大小和列表一致，MD5 也和存储服务器返回的 `Content-MD5` 一致，只有 SHA-1 对不上（macOS，2026-12-26）。本工具备份时会保存这样的文件并注明；改动云端前的备份仍然要求 SHA-1 一致。待测：[W7](to-verify.md#w7)。
+
 ## App 241100：Steam Input Configs
 
 也叫 Steam Controller Configs。存每个账号的手柄配置和自己保存的模板。Valve 自带的模板随客户端安装，不在这里。

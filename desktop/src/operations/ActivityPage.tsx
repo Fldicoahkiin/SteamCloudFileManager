@@ -7,8 +7,10 @@ import { DisclosureRow } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Button, Empty } from "../ui/controls";
 import { formatTime } from "../ui/format";
-import { FailedFiles, OperationActions, outcomeText } from "./OperationResult";
+import { FileProgress } from "./FileProgress";
+import { OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline, operationIcons } from "./OperationTimeline";
+import { progressText } from "./progress";
 
 /** Everything the app did for the user, the latest first. */
 export function ActivityPage() {
@@ -40,10 +42,10 @@ function OperationCard(props: { operation: Operation }) {
         open={open()}
         reveal
         content={
-          <View class="gap-3 pb-3 pl-10 pr-3 pt-2">
-            <OperationTimeline operation={props.operation} />
-            <FailedFiles operation={props.operation} />
+          <View class="gap-3 pb-4 pl-10 pr-3 pt-2">
             <OperationActions operation={props.operation} />
+            <OperationTimeline operation={props.operation} />
+            <FileProgress operation={props.operation} />
           </View>
         }
       >
@@ -55,8 +57,8 @@ function OperationCard(props: { operation: Operation }) {
           />
           <View class="flex-1 gap-0.5">
             <Text class="text-sm text-foreground">{outcomeText(props.operation)}</Text>
-            <Text class="text-xs text-muted-foreground">
-              {[props.operation.appName, formatTime(props.operation.id)].filter(Boolean).join(" · ")}
+            <Text class="text-xs tabular-nums text-muted-foreground">
+              {[props.operation.appName, formatTime(props.operation.id), progressText(props.operation, Date.now())].filter(Boolean).join(" · ")}
             </Text>
           </View>
         </DisclosureRow>

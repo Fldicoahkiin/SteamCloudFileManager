@@ -133,6 +133,7 @@ impl Computer {
             shared: self.operations.shared.clone(),
             id: 1,
             cancelled: Arc::new(AtomicBool::new(self.cancelled)),
+            saved_at: Cell::new(None),
         };
         let state = Runner {
             recorder: &recorder,
@@ -654,6 +655,141 @@ fn an_offline_backup_keeps_local_files_and_names_the_ones_it_could_not_get() {
     assert_eq!(backup.facts[0].0, "cloud_not_read");
     let snapshot = &computer.snapshots().list(7)[0];
     assert_eq!(snapshot.manifest.files[0].side, Side::Local);
+}
+
+fn back_up_all(automatic: bool) -> Task {
+    Task::Backup {
+        files: Vec::new(),
+        automatic,
+    }
+}
+
+#[test]
+fn content_an_earlier_backup_holds_is_not_downloaded_again() {
+    let computer = Computer::new(FakeSteam::with(&["a", "b"]));
+    computer.perform(OperationKind::Backup, back_up_all(false));
+    let files = &computer.steam.steam().files;
+    files.borrow_mut().insert("b".to_string(), b"new".to_vec());
+
+    let operation = computer.perform(OperationKind::Backup, back_up_all(false));
+
+    let origins: Vec<_> = operation.files.iter().map(|file| file.origin).collect();
+    assert_eq!(origins, [Some(Origin::Kept), Some(Origin::Downloaded)]);
+    let calls = &operation.step(StepKind::Backup).calls;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(computer.snapshots().list(7)[0].manifest.files.len(), 2);
+}
+
+#[test]
+fn a_backup_holds_both_versions_when_the_two_sides_differ() {
+    let computer = Computer {
+        just_played: vec!["a"],
+        ..Computer::new(FakeSteam::with(&["a"]))
+    };
+    computer.save("a", b"just played");
+
+    let operation = computer.perform(OperationKind::Backup, back_up_all(false));
+
+    assert!(operation.files[0].both_sides);
+    let snapshot = &computer.snapshots().list(7)[0];
+    let kept: Vec<_> = snapshot
+        .manifest
+        .files
+        .iter()
+        .map(|file| (file.side, snapshot.read(file).unwrap()))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (Side::Cloud, content("a")),
+            (Side::Local, b"just played".to_vec())
+        ]
+    );
+}
+
+#[test]
+fn a_file_steam_recorded_wrongly_is_backed_up_and_marked() {
+    let computer = Computer::new(FakeSteam {
+        misrecorded: vec!["a"],
+        ..FakeSteam::with(&["a"])
+    });
+
+    let operation = computer.perform(OperationKind::Backup, back_up_all(false));
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert_eq!(operation.files[0].origin, Some(Origin::Misrecorded));
+    let snapshot = &computer.snapshots().list(7)[0];
+    let kept = snapshot.read(&snapshot.manifest.files[0]).unwrap();
+    assert_eq!(kept, content("a"));
+}
+
+#[test]
+fn a_version_uploaded_after_the_files_were_listed_is_the_one_backed_up() {
+    let computer = Computer::new(FakeSteam {
+        replaced_after_listing: vec!["a"].into(),
+        ..FakeSteam::with(&["a"])
+    });
+
+    let operation = computer.perform(OperationKind::Backup, back_up_all(false));
+
+    assert_eq!(operation.state, OperationState::Done);
+    let snapshot = &computer.snapshots().list(7)[0];
+    let kept = snapshot.read(&snapshot.manifest.files[0]).unwrap();
+    assert_eq!(kept, b"newer");
+}
+
+#[test]
+fn a_backup_names_the_files_it_misses() {
+    let computer = Computer::new(FakeSteam {
+        unreadable: vec!["a"],
+        ..FakeSteam::with(&["a", "b"])
+    });
+
+    let operation = computer.perform(OperationKind::Backup, back_up_all(false));
+
+    assert_eq!(operation.state, OperationState::Partial);
+    assert_eq!(computer.snapshots().list(7)[0].manifest.missing, ["a"]);
+}
+
+#[test]
+fn a_stopped_backup_leaves_nothing_behind() {
+    let computer = Computer {
+        cancelled: true,
+        ..Computer::new(FakeSteam::with(&["a"]))
+    };
+
+    let operation = computer.perform(OperationKind::Backup, back_up_all(false));
+
+    assert_eq!(operation.state, OperationState::Cancelled);
+    assert_eq!(operation.output, None);
+    assert!(computer.snapshots().list(7).is_empty());
+}
+
+#[test]
+fn an_account_backup_records_every_file_of_each_app() {
+    let computer = Computer::new(FakeSteam {
+        unreadable: vec!["b"],
+        ..FakeSteam::with(&["a", "b"])
+    });
+    let app = App {
+        id: 7,
+        name: "app".to_string(),
+    };
+
+    let operation = computer.perform(
+        OperationKind::AccountBackup,
+        Task::AccountBackup {
+            apps: vec![app],
+            automatic: false,
+        },
+    );
+
+    let row = &operation.files[0];
+    assert_eq!(row.state, FileState::Failed);
+    let states: Vec<_> = row.parts.iter().map(|part| part.state).collect();
+    assert_eq!(states, [FileState::Done, FileState::Failed]);
+    assert_eq!(row.received, content("a").len() as u64);
+    assert_eq!(operation.step(StepKind::Backup).total, 2);
 }
 
 #[test]

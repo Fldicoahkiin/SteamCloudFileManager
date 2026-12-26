@@ -8,6 +8,7 @@ import type {
   LinkHistory,
   LocalFile,
   Operation,
+  OperationFile,
   OwnRule,
   OperationKind,
   OperationList,
@@ -46,6 +47,7 @@ const snapshot: Snapshot = {
   path: "/backups/480/1",
   createdAt: TIME,
   reason: "manual",
+  missing: [],
   files: [{ cloudName: "a.sav", path: "/backups/480/1/files/Default/a.sav", wasLocal: false, size: 20, sha1: "old", time: TIME }],
 };
 
@@ -58,6 +60,10 @@ function stages(blocked?: Pick<StageStatus, "stage" | "state">): StageStatus[] {
     state: index < at ? "ready" : index === at ? blocked!.state : "pending",
     checkedInMs: 2,
   }));
+}
+
+function operationFile(name: string, change: Partial<OperationFile> = {}): OperationFile {
+  return { cloudName: name, size: 25, received: 0, state: "pending", bothSides: false, parts: 0, partsEnded: 0, ...change };
 }
 
 interface Setup {
@@ -80,6 +86,10 @@ interface Setup {
   folder?: LocalFile[];
   /** The operation a change turns into. */
   result?: Partial<Operation>;
+  /** The backup of every game, as it is when the user asks for it. */
+  accountBackup?: Partial<Operation>;
+  /** The files of each game in it, by App ID. */
+  parts?: Record<string, OperationFile[]>;
 }
 
 interface Asked {
@@ -94,6 +104,7 @@ async function openApp(setup: Setup = {}) {
   const switched: string[] = [];
   const imported: string[] = [];
   const linked: string[] = [];
+  const cancelled: number[] = [];
   let userId = "1";
   let ownRules: OwnRule[] = [];
   let list: OperationList = {
@@ -206,12 +217,19 @@ async function openApp(setup: Setup = {}) {
             state: "done",
             automatic: false,
             steps: [],
-            files: changes.map((change) => ({ cloudName: change.cloudName, size: 25, state: "done" })),
+            files: changes.map((change) => operationFile(change.cloudName, { state: "done" })),
             ...setup.result,
           };
           list = { revision: 1, operations: [operation] };
           return 1;
         },
+        "Operations.backupAccount": async () => {
+          const operation: Operation = { id: 2, kind: "accountBackup", appId: 0, appName: "", state: "running", automatic: false, steps: [], files: [], ...setup.accountBackup };
+          list = { revision: 2, operations: [operation] };
+          return 2;
+        },
+        "Operations.parts": async (_id: number, name: string) => setup.parts?.[name] ?? [],
+        "Operations.cancel": async (id: number) => void cancelled.push(id),
         "Operations.retry": async (id: number) => {
           retried.push(id);
           return id;
@@ -219,7 +237,11 @@ async function openApp(setup: Setup = {}) {
       },
     },
   });
-  return { app, asked, retried, saved, switched, imported, linked };
+  /** Moves the operation on, as the engine does while it works. */
+  const advance = (change: Partial<Operation>) => {
+    list = { revision: list.revision + 1, operations: list.operations.map((operation) => ({ ...operation, ...change })) };
+  };
+  return { app, asked, retried, saved, switched, imported, linked, cancelled, advance };
 }
 
 async function openGame(setup: Setup = {}) {
@@ -265,11 +287,11 @@ test("a failed backup is reported as nothing changed and can be tried again", as
   const { app, retried } = await openGame({
     result: {
       state: "failed",
-      files: [{ cloudName: "b.sav", size: 25, state: "pending" }],
+      files: [operationFile("b.sav")],
       steps: [
-        { kind: "check", state: "done", done: 0, total: 0, calls: [], facts: [] },
-        { kind: "backup", state: "failed", done: 0, total: 1, calls: [], facts: [], error: "disk full" },
-        { kind: "delete", state: "skipped", done: 0, total: 0, calls: [], facts: [] },
+        { kind: "check", state: "done", done: 0, total: 0, calls: 0, facts: [] },
+        { kind: "backup", state: "failed", done: 0, total: 1, calls: 0, facts: [], error: "disk full" },
+        { kind: "delete", state: "skipped", done: 0, total: 0, calls: 0, facts: [] },
       ],
     },
   });
@@ -363,6 +385,55 @@ test("files hidden by a search are not acted on", async () => {
   await app.press("Delete from Cloud…");
   await app.press("Back Up and Delete");
   expect(asked[0].changes.map((change) => change.cloudName)).toEqual(["b.sav"]);
+});
+
+test("a backup of every game shows each game, and each file of a game one level down", async () => {
+  const { app, cancelled, advance } = await openApp({
+    accountBackup: {
+      steps: [
+        { kind: "check", state: "done", startedAt: TIME, finishedAt: TIME, done: 2, total: 2, calls: 0, facts: [] },
+        { kind: "backup", state: "running", done: 1, total: 3, calls: 0, facts: [] },
+      ],
+      files: [
+        operationFile("480", { appName: "Spacewar", size: 100, received: 60, state: "running", parts: 2, partsEnded: 1 }),
+        operationFile("730", { appName: "Counter-Strike 2", size: 100, parts: 1 }),
+      ],
+    },
+    parts: {
+      "480": [
+        operationFile("done.sav", { size: 50, received: 50, state: "done", origin: "kept" }),
+        operationFile("large.sav", { size: 50, received: 10, state: "running" }),
+      ],
+    },
+  });
+  await app.press("Back Up All Games");
+  await app.clock!.runFor(4000);
+  await app.waitFor("text:Backing up all games…");
+  expect(app.shows("1 of 3 files · 60 B of 200 B")).toBe(true);
+  expect(app.shows("Counter-Strike 2")).toBe(false);
+
+  await app.press("text:Backing up all games…");
+  await app.waitFor("Counter-Strike 2");
+  expect(app.shows("1 of 2 files")).toBe(true);
+  await app.press("text:1 of 2 files");
+  await app.waitFor("large.sav");
+  expect(app.shows("Already backed up · 50 B")).toBe(true);
+  expect(app.shows("10 B of 50 B")).toBe(true);
+
+  // What the user opened stays open while the backup goes on.
+  advance({
+    files: [
+      operationFile("480", { appName: "Spacewar", size: 100, received: 80, state: "running", parts: 2, partsEnded: 1 }),
+      operationFile("730", { appName: "Counter-Strike 2", size: 100, parts: 1 }),
+    ],
+  });
+  await app.clock!.runFor(5000);
+  await app.waitFor("1 of 3 files · 80 B of 200 B");
+  expect(app.shows("large.sav")).toBe(true);
+
+  await app.press("Stop");
+  expect(cancelled).toEqual([2]);
+  expect(app.shows("Stopping…")).toBe(true);
 });
 
 test("a backup is restored to both sides as they were seen", async () => {

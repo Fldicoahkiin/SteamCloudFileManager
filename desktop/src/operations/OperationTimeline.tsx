@@ -1,12 +1,15 @@
-import { Text, View, signal } from "nsh";
-import { Collapsible, Progress } from "nsh/base";
+import { Text, View, computed, resource, signal } from "nsh";
+import { Collapsible } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Call, Operation, OperationState, Step, StepState } from "engine-bridge";
+import { Operations, type Call, type Operation, type OperationFile, type OperationState, type Step, type StepState } from "engine-bridge";
 import { trashName } from "../ui/platform";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Disclosure } from "../ui/Disclosure";
+import { Rows } from "../ui/Rows";
+import { ProgressBar } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatClock, formatDuration } from "../ui/format";
+import { percent } from "./progress";
 
 const stepIcons: Record<StepState, { name: IconName; tone: Tone }> = {
   pending: { name: "circle-dashed", tone: "muted-foreground" },
@@ -29,20 +32,29 @@ export const operationIcons: Record<OperationState, { name: IconName; tone: Tone
 export function OperationTimeline(props: { operation: Operation }) {
   return (
     <View>
-      {props.operation.steps.map((step, index) => (
-        <StepRow
-          skippedText={t(props.operation.state === "done" ? "step.notNeeded" : "step.notDone")}
-          step={step}
-          last={index === props.operation.steps.length - 1}
-        />
-      ))}
+      <Rows each={props.operation.steps}>
+        {(step, index) => (
+          <StepRow
+            operation={props.operation}
+            skippedText={t(props.operation.state === "done" ? "step.notNeeded" : "step.notDone")}
+            step={step()}
+            last={index === props.operation.steps.length - 1}
+          />
+        )}
+      </Rows>
     </View>
   );
 }
 
-function StepRow(props: { step: Step; skippedText: string; last: boolean }) {
+export function stepName(operation: Operation, step: Step): string {
+  if (step.kind === "check" && operation.kind === "accountBackup") return t("step.list");
+  return t(`step.${step.kind}`, { bin: trashName() });
+}
+
+function StepRow(props: { operation: Operation; step: Step; skippedText: string; last: boolean }) {
   const open = signal(false);
-  const hasDetails = () => props.step.calls.length > 0 || props.step.facts.length > 0;
+  const hasDetails = computed(() => props.step.calls > 0 || props.step.facts.length > 0);
+  const isRunning = computed(() => props.step.state === "running" && props.step.total > 0);
   const elapsed = () =>
     props.step.startedAt != null && props.step.finishedAt != null
       ? formatDuration(props.step.finishedAt - props.step.startedAt)
@@ -65,25 +77,19 @@ function StepRow(props: { step: Step; skippedText: string; last: boolean }) {
         <Collapsible
           open={open()}
           reveal
-          content={<StepDetails step={props.step} />}
+          content={<StepDetails operation={props.operation} step={props.step} wanted={open()} />}
         >
           <View class="min-h-6 flex-row items-center gap-2">
             <Text class={`flex-1 text-sm ${props.step.state === "pending" || props.step.state === "skipped" ? "text-muted-foreground" : "text-foreground"}`}>
-              {t(`step.${props.step.kind}`, { bin: trashName() })}
+              {stepName(props.operation, props.step)}
             </Text>
             {props.step.total > 0 ? (
-              <Text class="text-xs text-muted-foreground">{`${props.step.done} / ${props.step.total}`}</Text>
+              <Text class="text-xs tabular-nums text-muted-foreground">{`${props.step.done} / ${props.step.total}`}</Text>
             ) : null}
             <Text class="min-w-16 text-right font-mono text-xs text-muted-foreground">{elapsed()}</Text>
           </View>
-          {props.step.state === "running" && props.step.total > 0 ? (
-            <Progress
-              value={(props.step.done / props.step.total) * 100}
-              accessibilityLabel={t(`step.${props.step.kind}`, { bin: trashName() })}
-              class="mt-1"
-              trackClass="h-1 overflow-hidden rounded-full bg-muted"
-              indicatorClass="h-1 rounded-full bg-primary transition-all"
-            />
+          {isRunning() ? (
+            <ProgressBar value={percent(props.step)} label={stepName(props.operation, props.step)} class="mt-1" />
           ) : null}
           {props.step.error ? (
             <Text class="mt-1 select-text text-xs text-destructive">{props.step.error}</Text>
@@ -92,7 +98,7 @@ function StepRow(props: { step: Step; skippedText: string; last: boolean }) {
             <Disclosure
               open={open()}
               onChange={(next) => open.set(next)}
-              label={props.step.calls.length > 0 ? counted("step.requests", props.step.calls.length) : t("action.details")}
+              label={props.step.calls > 0 ? counted("step.requests", props.step.calls) : t("action.details")}
             />
           ) : null}
         </Collapsible>
@@ -101,18 +107,27 @@ function StepRow(props: { step: Step; skippedText: string; last: boolean }) {
   );
 }
 
-function StepDetails(props: { step: Step }) {
+function StepDetails(props: { operation: Operation; step: Step; wanted: boolean }) {
+  const calls = resource(
+    () => props.wanted && `${props.operation.id} ${props.step.kind} ${props.step.calls}`,
+    () => Operations.calls(props.operation.id, props.step.kind),
+  );
+  // A backup of every game sends more than a thousand; the latest are enough to look at, and the report has them all.
+  const shown = () => (calls() ?? []).slice(-CALLS_SHOWN);
   return (
     <View class="mt-2 gap-1 rounded-(--radius) bg-muted px-3 py-2">
       {props.step.facts.map((fact) => (
         <Text class="select-text font-mono text-xs text-foreground">{`${fact.name} = ${fact.value}`}</Text>
       ))}
-      {props.step.calls.map((call) => (
+      {shown().length < props.step.calls && calls() ? <Text class="text-xs text-muted-foreground">{t("step.latestRequests", { count: shown().length })}</Text> : null}
+      {shown().map((call) => (
         <CallRow call={call} />
       ))}
     </View>
   );
 }
+
+const CALLS_SHOWN = 50;
 
 function CallRow(props: { call: Call }) {
   return (
@@ -130,8 +145,12 @@ function CallRow(props: { call: Call }) {
   );
 }
 
+function fileLine(mark: string, file: OperationFile): string {
+  return `${mark} ${file.state}: ${file.cloudName}${file.origin ? ` (${file.origin})` : ""}${file.error ? ` · ${file.error}` : ""}`;
+}
+
 /** The whole record as text, for a bug report. */
-export function operationReport(operation: Operation): string {
+export async function operationReport(operation: Operation): Promise<string> {
   const lines = [
     `${operation.kind} · App ${operation.appId} · ${operation.state} · ${new Date(operation.id).toISOString()}`,
   ];
@@ -139,12 +158,15 @@ export function operationReport(operation: Operation): string {
     const elapsed = step.startedAt != null && step.finishedAt != null ? ` ${step.finishedAt - step.startedAt}ms` : "";
     lines.push(`- ${step.kind}: ${step.state}${elapsed}${step.error ? ` · ${step.error}` : ""}`);
     for (const fact of step.facts) lines.push(`    ${fact.name} = ${fact.value}`);
-    for (const call of step.calls) {
+    for (const call of step.calls > 0 ? await Operations.calls(operation.id, step.kind) : []) {
       lines.push(`    ${formatClock(call.startedAt)} ${call.method} ${call.error ?? "OK"} ${call.elapsedMs}ms`);
     }
   }
   for (const file of operation.files) {
-    lines.push(`* ${file.state}: ${file.cloudName}${file.error ? ` · ${file.error}` : ""}`);
+    lines.push(fileLine("*", file));
+    // Of a game that went well, the files say nothing new.
+    if (file.state !== "failed" || file.parts === 0) continue;
+    for (const part of await Operations.parts(operation.id, file.cloudName)) lines.push(fileLine("  -", part));
   }
   return lines.join("\n");
 }
