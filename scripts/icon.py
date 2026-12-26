@@ -30,9 +30,9 @@ RINGS = {FAR: (39.8, 51.7), JOINT: (49.8, 64.7), BIG: (87, 103)}
 # How far down both sit on the plate, so that they look centered.
 DOWN = 32
 
-PLATE = ["srgb:0.27,0.28,0.31,1", "srgb:0.12,0.12,0.14,1"]
-CLOUD = ["srgb:1,1,1,1", "srgb:0.86,0.87,0.89,1"]
-LINKAGE = "srgb:0.13,0.14,0.16,1"
+# The app's own window in its dark theme: `background` and `foreground` of desktop/theme.json.
+PLATE = "#1b1c1e"
+CLOUD = "#ececee"
 
 
 def circle(x, y, r, hole=False):
@@ -103,44 +103,36 @@ def mark():
 """
 
 
-def gradient(colors):
-    return {"linear-gradient": colors, "orientation": {"start": {"x": 0.5, "y": 0}, "stop": {"x": 0.5, "y": 1}}}
+def solid(color):
+    channels = [int(color[start:start + 2], 16) / 255 for start in (1, 3, 5)]
+    return {"solid": "srgb:" + ",".join(f"{channel:.5f}" for channel in channels) + ",1.00000"}
 
 
-def always(fill):
-    """The same fill in the dark appearance, where the system would otherwise darken it."""
-    return [{"value": fill}, {"appearance": "dark", "value": fill}]
+def always(color):
+    """The same color in the dark appearance, where the system would otherwise darken it."""
+    return [{"value": solid(color)}, {"appearance": "dark", "value": solid(color)}]
 
 
 def document(scale=1):
     position = {"scale": scale, "translation-in-points": [0, DOWN]}
-    flat = {
-        "fill-specializations": always({"solid": LINKAGE}),
-        "glass": False,
-        "image-name": "steam.svg",
-        "name": "steam",
-        "position": position,
-    }
-    glass = {
-        "fill-specializations": always(gradient(CLOUD)),
-        "glass": True,
-        "image-name": "cloud.svg",
-        "name": "cloud",
-        "position": position,
-    }
+
+    def flat(name, color):
+        return {
+            "fill-specializations": always(color),
+            "glass": False,
+            "image-name": f"{name}.svg",
+            "name": name,
+            "position": position,
+        }
+
     return {
-        "fill": gradient(PLATE),
+        "fill": solid(PLATE),
         "groups": [
             {
-                "layers": [flat],
+                # The linkage has the plate's color, so that it looks cut out of the cloud.
+                "layers": [flat("steam", PLATE), flat("cloud", CLOUD)],
                 "shadow": {"kind": "none", "opacity": 0},
-                "translucency": {"enabled": False, "value": 0.5},
-            },
-            {
-                "layers": [glass],
-                "lighting": "combined",
-                "shadow": {"kind": "neutral", "opacity": 0.5},
-                "specular": True,
+                "specular": False,
                 "translucency": {"enabled": False, "value": 0.5},
             },
         ],
@@ -172,7 +164,7 @@ def write_ico(pictures, out):
 
 
 def main():
-    shapes = {"cloud": f'<path fill="#fff" d="{cloud()}"/>', "steam": f'<path fill="#212328" d="{linkage()}"/>'}
+    shapes = {"cloud": f'<path fill="{CLOUD}" d="{cloud()}"/>', "steam": f'<path fill="{PLATE}" d="{linkage()}"/>'}
     for name, shape in shapes.items():
         (ASSETS / f"{name}.svg").write_text(svg(shape))
         (DOCUMENT / "Assets" / f"{name}.svg").write_text(svg(shape))
