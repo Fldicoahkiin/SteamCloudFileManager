@@ -1,7 +1,7 @@
 //! 只读云端的操作：备份、备份整个账号、导出到文件夹。
 
 use super::*;
-use crate::cloud_service::{RemoteFile, WrongSha1};
+use crate::cloud_service::{Refused, RemoteFile, WrongSha1};
 use crate::game_files::{FileStatus, GameFile};
 use crate::snapshot::{Side, SnapshotReason, SnapshotWriter, save_new};
 use anyhow::bail;
@@ -410,7 +410,13 @@ impl<S: SteamService> Runner<'_, S> {
             self.recorder
                 .show_file(row, &remote.filename, |file| file.received = bytes);
         };
-        let wrong = match service.download_with(app_id, remote, &received) {
+        let download = || service.download_with(app_id, remote, &received);
+        // 几百个文件里总会有一两次连接中断
+        let result = download().or_else(|e| match e.is::<WrongSha1>() || e.is::<Refused>() {
+            true => Err(e),
+            false => download(),
+        });
+        let wrong = match result {
             Ok(data) => return Ok(downloaded(data, time, Origin::Downloaded)),
             Err(e) => e.downcast::<WrongSha1>()?,
         };

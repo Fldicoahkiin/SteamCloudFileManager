@@ -739,6 +739,19 @@ fn a_version_uploaded_after_the_files_were_listed_is_the_one_backed_up() {
 }
 
 #[test]
+fn a_download_that_is_cut_off_is_tried_again() {
+    let computer = Computer::new(FakeSteam {
+        // 两个下载地址各断一次
+        interrupted: 2.into(),
+        ..FakeSteam::with(&["a"])
+    });
+
+    let operation = computer.perform(OperationKind::Backup, back_up_all(false));
+
+    assert_eq!(operation.state, OperationState::Done);
+}
+
+#[test]
 fn a_backup_names_the_files_it_misses() {
     let computer = Computer::new(FakeSteam {
         unreadable: vec!["a"],

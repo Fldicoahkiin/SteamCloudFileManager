@@ -835,6 +835,7 @@ pub(crate) mod tests {
 
     // 记录调用的假 Steam；`refused` 里的文件拒绝改动，`stuck` 里的答应了但不改，
     // `silent` 里的改了但没有回应，`unreadable` 里的下载不了，
+    // 接下来的 `interrupted` 次下载会断开，
     // `replaced_after_download` 里的一下载完就被别的电脑换成新版本，
     // `replaced_after_listing` 里的一列出来就被换成新版本，`misrecorded` 里的记录的 SHA-1 不对
     #[derive(Default)]
@@ -844,6 +845,7 @@ pub(crate) mod tests {
         pub(crate) stuck: Vec<&'static str>,
         pub(crate) silent: Vec<&'static str>,
         pub(crate) unreadable: Vec<&'static str>,
+        pub(crate) interrupted: RefCell<usize>,
         pub(crate) replaced_after_download: Vec<&'static str>,
         pub(crate) replaced_after_listing: RefCell<Vec<&'static str>>,
         pub(crate) misrecorded: Vec<&'static str>,
@@ -917,6 +919,11 @@ pub(crate) mod tests {
             _: u64,
             received: &dyn Fn(u64),
         ) -> Result<Vec<u8>> {
+            let mut interrupted = self.interrupted.borrow_mut();
+            if *interrupted > 0 {
+                *interrupted -= 1;
+                bail!("connection closed");
+            }
             let (place, name) = url
                 .strip_prefix("https://")
                 .and_then(|rest| rest.split_once('/'))
