@@ -7,7 +7,7 @@ Steam 客户端的界面由内置的 Chromium（CEF）显示，启动时可以�
 - **Windows、Linux：** 启动 Steam 时加参数 `-cef-enable-debugging`。
 - **SteamOS：** 设置 → 系统 → 开启开发者模式，再到“开发者”里打开“CEF 远程调试”，然后重启 Steam（菜单在游戏模式里）。Decky Loader 的[安装脚本](https://github.com/SteamDeckHomebrew/decky-installer/blob/main/cli/install_release.sh)用另一种方式：创建空文件 `~/.steam/steam/.cef-enable-remote-debugging`。
 
-默认地址是 `http://127.0.0.1:8080`，端口可以用启动参数 `-devtools-port <端口>` 改，重启 Steam 后才生效。打开 `http://127.0.0.1:8080/json/version` 能看到回应，且 `User-Agent` 带有 `Valve`，说明接口可用。端口被其他程序占用时接口打不开。SteamOS 上 Decky Loader 可能占用 8081，本工具也会试这个端口。待测：[S1](to-verify.md#s1)。
+默认地址是 `http://127.0.0.1:8080`，端口可以用启动参数 `-devtools-port <端口>` 改，重启 Steam 后才生效。Steam 自己的重启（`SteamClient.User.StartRestart`）会丢掉 `-cef-enable-debugging`，要退出后带参数重新启动（Windows 11，Steam 测试版 1798075442，2026-12-27）。打开 `http://127.0.0.1:8080/json/version` 能看到回应，且 `User-Agent` 带有 `Valve`，说明接口可用。端口被其他程序占用时接口打不开。SteamOS 上 Decky Loader 可能占用 8081，本工具也会试这个端口。待测：[S1](to-verify.md#s1)。
 
 调试接口能控制整个 Steam 界面，本机上的任何程序都能连接。不用时关掉它：去掉启动参数后重启 Steam；SteamOS 上关闭“CEF 远程调试”，用空文件开启的就删掉那个文件。
 

@@ -29,7 +29,7 @@
 2. 用 Steamworks API 删除一个不要的配置，看云端和本地。
 3. 用云服务接口删除另一个，重启 Steam，看它会不会回来。
 
-App 7 也按第 3 步测一次，但只删 `serverbrowser_hist.vdf`，不要动 `sharedconfig.vdf`；需要能单独删除一个文件的工具。SteamOS 上同样要测。
+SteamOS 上同样要测。
 
 <a id="w3"></a>
 
@@ -55,7 +55,7 @@ App 7 也按第 3 步测一次，但只删 `serverbrowser_hist.vdf`，不要动 
 
 ### W6 云端删除后，本地副本会怎样
 
-用云服务接口删除一个文件，保留本地副本，然后同步。`remote/` 里的文件和自动云的文件各测一次，看本地副本是被删除、保留，还是重新上传。记下日志里是 `(full)` 还是 `(delta)`。
+用云服务接口删除一个游戏的文件，保留本地副本，然后启动并退出游戏。`remote/` 里的文件和自动云的文件各测一次，看本地副本是被删除、保留，还是重新上传。记下日志里是 `(full)` 还是 `(delta)`。
 
 再测一次软链接：链接指向一个专门建的测试文件夹，里面的文件另存一份，看真实文件会不会被删。
 
@@ -79,7 +79,7 @@ App 7 也按第 3 步测一次，但只删 `serverbrowser_hist.vdf`，不要动 
 
 ### W9 `appinfo.vdf` 的版本
 
-看正式版和测试版的 Steam 用的是 `appcache/appinfo.vdf` 还是 `appcache/appinfo/` 分片，并记录文件的前 4 个字节。字节是反序的，第 41 版显示为 `29 44 56 07`，第 42 版显示为 `2A 44 56 07`。
+看正式版的 Steam 用的是 `appcache/appinfo.vdf` 还是 `appcache/appinfo/` 分片，并记录文件的前 4 个字节。字节是反序的，第 41 版显示为 `29 44 56 07`，第 42 版显示为 `2A 44 56 07`。
 
 <a id="w10"></a>
 
@@ -99,7 +99,7 @@ App 7 也按第 3 步测一次，但只删 `serverbrowser_hist.vdf`，不要动 
 
 1. 选一个测试游戏，记录 `localconfig.vdf` 里它的 `last_sync_state`。
 2. 断网玩一次并退出，再看一次；联网同步完，再看一次。记下文件过多久才更新。
-3. 在游戏属性里关闭云同步，看 `last_sync_state` 和 `sharedconfig.vdf` 里的 `cloudenabled` 各怎么变，再重新打开。
+3. 在游戏属性里关闭云同步，启动并退出游戏，等 `localconfig.vdf` 更新后看 `last_sync_state` 是不是 `disabled`，再重新打开。
 
 <a id="w12"></a>
 

@@ -15,7 +15,7 @@ Steam 自己的功能也用 App ID 存云文件。它们不在游戏库里，但
 - `sharedconfig.vdf`：客户端在各设备间共享的设置
 - `serverbrowser_hist.vdf`：服务器浏览器的记录
 
-**删除。** Steamworks API 删不掉，云服务接口可以，见[删除云文件](delete.md)。全部删除会连同 `sharedconfig.vdf` 一起删掉，先下载备份。
+**删除。** Steamworks API 删不掉，云服务接口可以，重启 Steam 后不会自己回来，见[删除云文件](delete.md#文件为什么会回来)。全部删除会连同 `sharedconfig.vdf` 一起删掉，先下载备份。
 
 **里面出现了游戏存档。** #14 和 #34 的 App 7 里都有《赛博朋克 2077》的存档，文件夹显示为 `WinSavedGames`；#14 还有《漫威蜘蛛侠：重制版》的存档。这些文件不属于 App 7，原因没有查明。
 

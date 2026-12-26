@@ -61,9 +61,9 @@
 
 Steam 隔一段时间才写入这个文件，刚结束的同步以 [`cloud_log.txt`](sync.md) 为准。
 
-单个游戏的云同步开关在 `{Steam}/userdata/{uid}/7/remote/sharedconfig.vdf` 的 `apps/{appid}/cloudenabled`，`0` 是关闭。
+单个游戏的云同步开关在 `{Steam}/userdata/{uid}/7/remote/sharedconfig.vdf` 的 `apps/{appid}/cloudenabled`，`0` 是关闭，`1` 是打开，切换后立刻写入。这时 `localconfig.vdf` 不会马上更新，`last_sync_state` 还是原来的值（Windows 11，Steam 测试版 1798075442，2026-12-27）。
 
-这两处都没有公开文档，待测：[W11](to-verify.md#w11)。
+这两处都没有公开文档。`last_sync_state` 在断网和关闭云同步后怎么变，待测：[W11](to-verify.md#w11)。
 
 ## appinfo.vdf
 
@@ -76,7 +76,7 @@ Steam 隔一段时间才写入这个文件，刚结束的同步以 [`cloud_log.t
 | `0x07564429` | 41   | 键名移到文件末尾的字符串表                                                   |
 | `0x0756442A` | 42   | 拆成 256 个分片 `appcache/appinfo/appinfo_XX.vdf`，旧文件由 Steam 转换后删除 |
 
-版本号是文件头最低一个字节的十进制值。哪些 Steam 版本在用第 42 版，待测：[W9](to-verify.md#w9)。本工具能读取和修改第 41、42 版的规则。
+版本号是文件头最低一个字节的十进制值。Windows 上的 Steam 测试版 1797376590 和 1798075442 用第 42 版（2026-12-27）；正式版待测：[W9](to-verify.md#w9)。本工具能读取和修改第 41、42 版的规则。
 
 第 41 版每个应用条目的结构：
 
