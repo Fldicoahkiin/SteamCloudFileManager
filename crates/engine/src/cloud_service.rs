@@ -304,6 +304,8 @@ pub struct Call {
 /// 经调试端口，由 Steam 客户端转发请求。
 pub struct SteamClientConnection {
     ui: RefCell<CdpClient>,
+    // 同一个 agent 会复用连接，文件多时省下每次重新握手的时间
+    agent: ureq::Agent,
 }
 
 impl SteamService for SteamClientConnection {
@@ -351,7 +353,7 @@ impl SteamService for SteamClientConnection {
     }
 
     fn get(&self, url: &str, headers: &[HttpHeader], limit: u64) -> Result<Vec<u8>> {
-        let mut request = agent().get(url);
+        let mut request = self.agent.get(url);
         for header in headers {
             if !header.name.eq_ignore_ascii_case("host") {
                 request = request.header(&header.name, &header.value);
@@ -372,10 +374,9 @@ impl SteamService for SteamClientConnection {
     fn send(&self, block: &UploadBlock, body: &[u8]) -> Result<()> {
         // 地址和请求头都由 Steam 给出，请求头里有签名
         let url = format!("https://{}{}", block.url_host, block.url_path);
-        let agent = agent();
         let mut request = match block.http_method {
-            HTTP_POST => agent.post(&url),
-            HTTP_PUT => agent.put(&url),
+            HTTP_POST => self.agent.post(&url),
+            HTTP_PUT => self.agent.put(&url),
             method => bail!(say!(
                 "不认识的上传方式 {method}",
                 "Unknown upload method {method}"
@@ -465,6 +466,7 @@ impl CloudService<SteamClientConnection> {
     pub fn connect() -> Result<Self> {
         Ok(Self::over(SteamClientConnection {
             ui: RefCell::new(CdpClient::connect_to_client_ui()?),
+            agent: agent(),
         }))
     }
 }
