@@ -1,7 +1,8 @@
-import { Scroll, Text, View, computed } from "nsh";
+import { Scroll, Text, View, computed, resource } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button as BaseButton, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
+import { Support } from "engine-bridge";
 import { syncText } from "../history/SyncHistory";
 import { backUpAccount, dialog, gameStates, gameTitle, games, openGame, running } from "../state";
 import { Icon } from "../ui/Icon";
@@ -38,12 +39,16 @@ export function HomePage() {
 }
 
 function Identity() {
+  const about = resource(() => Support.about());
   const files = () => (games() ?? []).reduce((sum, game) => sum + game.fileCount, 0);
   return (
     <View class="flex-row items-center gap-3">
       <Icon name="mark" size={60} />
       <View class="flex-1 gap-0.5">
-        <Text class="text-lg font-semibold text-foreground">{t("app.name")}</Text>
+        <View class="flex-row items-baseline gap-2">
+          <Text class="text-lg font-semibold text-foreground">{t("app.name")}</Text>
+          <Text class="select-text text-sm tabular-nums text-muted-foreground">{about()?.version ?? ""}</Text>
+        </View>
         <Text class="text-sm text-muted-foreground">
           {games() ? `${counted("home.games", games()!.length)} · ${counted("game.count", files())}` : t("games.loading")}
         </Text>
