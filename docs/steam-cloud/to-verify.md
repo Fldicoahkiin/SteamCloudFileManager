@@ -1,6 +1,6 @@
 # 待测清单
 
-这些结论还没有在 Windows 或 Linux（SteamOS）上确认。每条写明怎么测、看什么。编号不重复使用，下一个是 W15 和 S5。
+这些结论还没有在 Windows 或 Linux（SteamOS）上确认。每条写明怎么测、看什么。编号不重复使用，下一个是 W16 和 S5。
 
 测之前：
 
@@ -96,6 +96,14 @@ App 480 的结果见[修改本地规则](file-formats.md#appinfovdf)。
 ### W13 Root 5 指向哪里
 
 在各个 `remotecache.vdf` 里找 `"root" "5"` 的条目，看 `cloud_log.txt` 和磁盘上对应的文件在哪个文件夹。
+
+<a id="w15"></a>
+
+### W15 用调试接口切换单个游戏的云同步
+
+在新界面里打开 App 480，把页面右上角的“云同步”关掉再打开。每次都看 Steam“属性 → 常规”里的开关有没有跟着变，`sharedconfig.vdf` 里 480 的 `cloudenabled` 是 `0` 还是 `1`。
+
+SteamOS 上同样要测。
 
 ## SteamOS
 

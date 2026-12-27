@@ -32,6 +32,7 @@ export function formatClock(milliseconds: number): string {
 }
 
 export function formatDuration(milliseconds: number): string {
+  if (milliseconds >= 60_000) return formatSpan(milliseconds);
   return milliseconds < 1000 ? `${Math.round(milliseconds)} ms` : `${(milliseconds / 1000).toFixed(1)} s`;
 }
 

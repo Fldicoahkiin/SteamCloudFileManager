@@ -53,6 +53,7 @@
 | `crates/engine/src/path_resolver.rs`     | `ROOT_PATH_MAPPING.md`                                                                        |
 | `crates/engine/src/game_files.rs`        | `docs/steam-cloud/delete.md` `docs/steam-cloud/special-app-ids.md` `docs/steam-cloud/sync.md` |
 | `crates/engine/src/cdp_client.rs`        | `docs/steam-cloud/debug-port.md`                                                              |
+| `crates/engine/src/game_cloud.rs`        | `docs/steam-cloud/debug-port.md` `docs/steam-cloud/file-formats.md`                           |
 | `crates/engine/src/steam_process.rs`     | `docs/steam-cloud/debug-port.md`                                                              |
 | `crates/engine/src/cloud_service.rs`     | `docs/steam-cloud/delete.md` `docs/steam-cloud/special-app-ids.md`                            |
 | `crates/engine/src/operations/change.rs` | `docs/steam-cloud/delete.md` `docs/steam-cloud/sync.md`                                       |

@@ -16,6 +16,15 @@ Steam 客户端的界面由内置的 Chromium（CEF）显示，启动时可以�
 - **调用云服务。** 名为 `SharedJSContext`、地址以 `https://steamloopback.host/` 开头的页面是 Steam 界面的后台页面。本工具在里面用 `SteamClient.SharedConnection` 借已登录的连接收发请求。1.3.x 之后的新界面和命令行用这种方式。
 - **读取网页。** 在商店页里读取云存储网页上的列表和下载链接。1.3.x 用这种方式。
 
+## 单个游戏的云同步开关
+
+在 `SharedJSContext` 里可以读取和切换，和 Steam“属性 → 常规”里的是同一个开关：
+
+- **读取。** `SteamClient.Apps.RegisterForAppDetails(appid, 回调)` 登记后马上回调一次。`bCloudAvailable` 是游戏有没有云存档，`bCloudEnabledForApp` 是开关，`strCloudBytesUsed` 和 `strCloudBytesAvailable` 是显示用的已用和可用空间。返回的对象有 `unregister()`。
+- **切换。** `SteamClient.Apps.ToggleAppSteamCloudEnabled(appid)` 只能切到另一种状态，不能指定开或关，也不返回结果，要先读再切，切完再读一次。
+
+切换后 [`sharedconfig.vdf`](file-formats.md) 里的 `cloudenabled` 立刻改变。关掉再打开以后，开关、`sharedconfig.vdf` 都和原来一样（macOS，App 480，2026-12-27）。Windows 和 SteamOS 上待测：[W15](to-verify.md#w15)。
+
 ## 读取的页面
 
 | 页面                                                                       | 内容                                                                |
