@@ -1,7 +1,6 @@
-use crate::update::InstallSource;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 // 全局配置实例
@@ -267,14 +266,21 @@ pub fn get_config_dir() -> Result<PathBuf> {
     Ok(config_dir)
 }
 
-/// Windows 上放设置、备份和日志的文件夹：程序旁边。商店版的安装目录不能写，用用户自己的目录。
+/// Windows 上放设置、备份和日志的文件夹。
 pub fn windows_data_dir() -> Result<PathBuf> {
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.to_path_buf()));
-    match beside {
-        Some(folder) if InstallSource::current() != InstallSource::MicrosoftStore => Ok(folder),
-        _ => Ok(PathBuf::from(std::env::var("LOCALAPPDATA")?).join("SteamCloudFileManager")),
+    let program = std::env::current_exe().unwrap_or_default();
+    let local = PathBuf::from(std::env::var("LOCALAPPDATA")?);
+    Ok(windows_data_dir_of(&program, &local))
+}
+
+// 用户自己的目录：更新会清空程序所在的文件夹，不能把备份放在那里。
+// 只有 1.3 的界面放在程序旁边，它的更新只换程序文件
+fn windows_data_dir_of(program: &Path, local: &Path) -> PathBuf {
+    match (program.parent(), program.file_name()) {
+        (Some(folder), Some(name)) if name.eq_ignore_ascii_case("SteamCloudFileManager.exe") => {
+            folder.to_path_buf()
+        }
+        _ => local.join("SteamCloudFileManager"),
     }
 }
 
@@ -518,7 +524,26 @@ pub fn remove_ufs_game_config(app_id: u32) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::AppConfig;
+    use super::{AppConfig, windows_data_dir_of};
+    use std::path::Path;
+
+    #[test]
+    fn on_windows_only_the_1_3_interface_keeps_its_data_beside_the_program() {
+        let local = Path::new("local");
+        for (program, folder) in [
+            (
+                "apps/Steam Cloud File Manager.exe",
+                "local/SteamCloudFileManager",
+            ),
+            ("tools/scfm.exe", "local/SteamCloudFileManager"),
+            ("old/SteamCloudFileManager.exe", "old"),
+        ] {
+            assert_eq!(
+                windows_data_dir_of(Path::new(program), local),
+                Path::new(folder)
+            );
+        }
+    }
 
     #[test]
     fn auto_open_cloud_page_defaults_on_for_old_configs() {
