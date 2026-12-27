@@ -175,8 +175,9 @@ async function openApp(setup: Setup = {}) {
         "Steam.check": async () => steamStatus(),
         "Steam.setSeen": () => {},
         "Steam.watch": async (revision: number | null) => {
-          if (revision === 1) throw new Error("no change");
-          return { revision: 1, status: steamStatus() };
+          const status = steamStatus();
+          if (revision === status.syncedAt) throw new Error("no change");
+          return { revision: status.syncedAt, status };
         },
         "Steam.linkHistory": async () => setup.link ?? { onlineSince: TIME, server: "cmp1.steamserver.net:443", transport: "WebSocket", outages: [] },
         "Steam.gameCloud": async () => ({ available: true, enabled: cloudOn }),
@@ -789,6 +790,17 @@ test("a backup is restored to both sides as they were seen", async () => {
       },
     ],
   });
+});
+
+test("the files are read again when Steam has moved some", async () => {
+  const setup: Setup = { files: { files: [cloudFile("a.sav", { status: "cloudOnly" })] } };
+  const { app } = await openGame(setup);
+  expect(app.shows("Cloud only")).toBe(true);
+  setup.files = { files: [cloudFile("a.sav")] };
+  setup.state = { lastChange: { time: TIME + 1000, outcome: "synced", conflict: false, offline: false, events: [] } };
+  setup.steam = { syncedAt: TIME + 1000 };
+  await app.clock!.runFor(4000);
+  expect(app.shows("Cloud only")).toBe(false);
 });
 
 test("while the experiment is off a backup is restored to this computer only", async () => {

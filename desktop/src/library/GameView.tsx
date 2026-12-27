@@ -22,10 +22,11 @@ import { hasFolders } from "./tree";
 import { statusIcons, statuses } from "./status";
 
 export function GameView(props: { game: Game }) {
-  // Read again when an operation on this game ends, and when Steam becomes reachable or goes away.
+  // Read again when an operation on this game ends, when Steam has moved its files, and when Steam becomes reachable or goes away.
   const source = computed(() => {
     const finished = operations().filter((item) => item.appId === props.game.appId && item.state !== "running").length;
-    return `${props.game.appId}:${finished}:${steam()?.online ?? "unknown"}`;
+    const moved = gameStates()?.get(props.game.appId)?.lastChange;
+    return `${props.game.appId}:${finished}:${moved?.time}:${moved?.outcome}:${steam()?.online ?? "unknown"}`;
   });
   const loaded = resource(source, () => Library.files(props.game.appId));
   const statesKnown = computed(() => gameStates() !== null);
