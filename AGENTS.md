@@ -37,29 +37,29 @@
 
 <!-- just docs 和 crates/engine/tests/docs.rs 读取这张表 -->
 
-| 代码                                     | 文档                                                                                   |
-| ---------------------------------------- | -------------------------------------------------------------------------------------- |
-| `crates/engine/src/cloud_log.rs`         | `docs/steam-cloud/sync.md`                                                             |
-| `crates/engine/src/connection_log.rs`    | `docs/steam-cloud/sync.md`                                                             |
-| `crates/engine/src/play_log.rs`          | `docs/steam-cloud/sync.md`                                                             |
-| `crates/engine/src/auto_backup.rs`       | `docs/steam-cloud/sync.md`                                                             |
-| `crates/engine/src/sync_state.rs`        | `docs/steam-cloud/file-formats.md` `docs/steam-cloud/sync.md`                          |
-| `crates/engine/src/vdf_parser.rs`        | `docs/steam-cloud/file-formats.md` `docs/steam-cloud/README.md` `ROOT_PATH_MAPPING.md` |
-| `crates/engine/src/game_scanner.rs`      | `docs/steam-cloud/file-formats.md`                                                     |
-| `crates/engine/src/appinfo.rs`           | `docs/steam-cloud/file-formats.md`                                                     |
-| `crates/engine/src/custom_rules.rs`      | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                              |
-| `crates/engine/src/appinfo_writer.rs`    | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                              |
-| `crates/engine/src/ufs_text.rs`          | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                              |
-| `crates/engine/src/path_resolver.rs`     | `ROOT_PATH_MAPPING.md`                                                                 |
-| `crates/engine/src/game_files.rs`        | `docs/steam-cloud/delete.md` `docs/steam-cloud/special-app-ids.md`                     |
-| `crates/engine/src/cdp_client.rs`        | `docs/steam-cloud/debug-port.md`                                                       |
-| `crates/engine/src/steam_process.rs`     | `docs/steam-cloud/debug-port.md`                                                       |
-| `crates/engine/src/cloud_service.rs`     | `docs/steam-cloud/delete.md` `docs/steam-cloud/special-app-ids.md`                     |
-| `crates/engine/src/operations/change.rs` | `docs/steam-cloud/delete.md` `docs/steam-cloud/sync.md`                                |
-| `crates/steam-worker/src/steam_api.rs`   | `docs/steam-cloud/delete.md` `docs/steam-cloud/sync.md`                                |
-| `crates/engine/src/symlink_manager.rs`   | `docs/steam-cloud/symlinks.md`                                                         |
-| `crates/engine/src/snapshot.rs`          | `BACKUP_FORMAT.md`                                                                     |
-| `src/i18n/`                              | `I18N_GUIDE.md`                                                                        |
+| 代码                                     | 文档                                                                                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `crates/engine/src/cloud_log.rs`         | `docs/steam-cloud/sync.md`                                                                    |
+| `crates/engine/src/connection_log.rs`    | `docs/steam-cloud/sync.md`                                                                    |
+| `crates/engine/src/play_log.rs`          | `docs/steam-cloud/sync.md`                                                                    |
+| `crates/engine/src/auto_backup.rs`       | `docs/steam-cloud/sync.md`                                                                    |
+| `crates/engine/src/sync_state.rs`        | `docs/steam-cloud/file-formats.md` `docs/steam-cloud/sync.md`                                 |
+| `crates/engine/src/vdf_parser.rs`        | `docs/steam-cloud/file-formats.md` `docs/steam-cloud/README.md` `ROOT_PATH_MAPPING.md`        |
+| `crates/engine/src/game_scanner.rs`      | `docs/steam-cloud/file-formats.md`                                                            |
+| `crates/engine/src/appinfo.rs`           | `docs/steam-cloud/file-formats.md`                                                            |
+| `crates/engine/src/custom_rules.rs`      | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                                     |
+| `crates/engine/src/appinfo_writer.rs`    | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                                     |
+| `crates/engine/src/ufs_text.rs`          | `docs/steam-cloud/file-formats.md` `ROOT_PATH_MAPPING.md`                                     |
+| `crates/engine/src/path_resolver.rs`     | `ROOT_PATH_MAPPING.md`                                                                        |
+| `crates/engine/src/game_files.rs`        | `docs/steam-cloud/delete.md` `docs/steam-cloud/special-app-ids.md` `docs/steam-cloud/sync.md` |
+| `crates/engine/src/cdp_client.rs`        | `docs/steam-cloud/debug-port.md`                                                              |
+| `crates/engine/src/steam_process.rs`     | `docs/steam-cloud/debug-port.md`                                                              |
+| `crates/engine/src/cloud_service.rs`     | `docs/steam-cloud/delete.md` `docs/steam-cloud/special-app-ids.md`                            |
+| `crates/engine/src/operations/change.rs` | `docs/steam-cloud/delete.md` `docs/steam-cloud/sync.md`                                       |
+| `crates/steam-worker/src/steam_api.rs`   | `docs/steam-cloud/delete.md` `docs/steam-cloud/sync.md`                                       |
+| `crates/engine/src/symlink_manager.rs`   | `docs/steam-cloud/symlinks.md`                                                                |
+| `crates/engine/src/snapshot.rs`          | `BACKUP_FORMAT.md`                                                                            |
+| `src/i18n/`                              | `I18N_GUIDE.md`                                                                               |
 
 - 改了标着「待测」的结论，也要改[待测清单](docs/steam-cloud/to-verify.md)里对应的步骤。
 - 新增的模块依赖 Steam 的某个行为或格式时，给这张表加一行。

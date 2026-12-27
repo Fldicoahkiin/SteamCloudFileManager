@@ -9,12 +9,18 @@ use crate::path_resolver::{
 use crate::vdf_parser::VdfParser;
 use anyhow::Result;
 use sha1::{Digest, Sha1};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 // Steam 输入把每个游戏的手柄配置存在这个应用里
 const CONTROLLER_LAYOUTS: u32 = 241_100;
+
+// Steam 在自动云的每个文件夹里放的标记，不是存档
+const AUTO_CLOUD_MARK: &str = "steam_autocloud.vdf";
+
+// 规则写得太宽时，不把整个磁盘翻一遍
+const MOST_ENTRIES: usize = 20_000;
 
 /// 文件在一侧的样子。
 #[derive(Debug, Clone, PartialEq)]
@@ -71,11 +77,15 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
         Err(_) if live.is_some() => Vec::new(),
         Err(e) => return Err(e),
     };
-    if let Ok(ufs) = steam.get_ufs_config(app_id)
-        && !ufs.rootoverrides.is_empty()
-    {
-        crate::path_resolver::set_root_overrides_cache(app_id, ufs.rootoverrides);
-    }
+    let rules = match steam.get_ufs_config(app_id) {
+        Ok(ufs) => {
+            if !ufs.rootoverrides.is_empty() {
+                crate::path_resolver::set_root_overrides_cache(app_id, ufs.rootoverrides);
+            }
+            ufs.savefiles
+        }
+        Err(_) => Vec::new(),
+    };
 
     let mut files: BTreeMap<String, GameFile> = BTreeMap::new();
     for record in records {
@@ -130,6 +140,23 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
             })
             .cloud = Some(version);
     }
+    // 还没同步过的存档，Steam 没有记录，云端也没有，只能按规则去文件夹里找
+    let known: BTreeSet<String> = files.keys().map(|name| same_name(name)).collect();
+    for (root, name) in saves_on_disk(steam, app_id, &rules) {
+        let cloud_name = cloud_name(root, &name);
+        if !known.contains(&same_name(&cloud_name)) {
+            files.entry(cloud_name.clone()).or_insert(GameFile {
+                cloud_name,
+                root,
+                name,
+                cloud: None,
+                local: None,
+                local_path: None,
+                record: None,
+                status: FileStatus::LocalOnly,
+            });
+        }
+    }
 
     Ok(files
         .into_values()
@@ -143,6 +170,65 @@ pub fn load(steam: &VdfParser, app_id: u32, live: Option<&[RemoteFile]>) -> Resu
             file
         })
         .collect())
+}
+
+// Steam 记录里的大小写和斜杠可能和规则、磁盘上的不同
+fn same_name(cloud_name: &str) -> String {
+    cloud_name.replace('\\', "/").to_lowercase()
+}
+
+// 这台电脑上符合存档规则的文件：Root 和不含 Root 的名字
+fn saves_on_disk(steam: &VdfParser, app_id: u32, rules: &[SaveFileConfig]) -> Vec<(u32, String)> {
+    let folders = save_rules(steam, app_id, rules);
+    rules
+        .iter()
+        .zip(folders)
+        .filter_map(|(rule, found)| Some((rule, rule.root_type?.to_u32(), found.folder?)))
+        .flat_map(|(rule, root, folder)| {
+            let path = rule_path(steam, &rule.path);
+            files_below(&folder, rule)
+                .into_iter()
+                .map(move |name| match path.as_str() {
+                    "" | "." => (root, name),
+                    _ => (root, format!("{path}/{name}")),
+                })
+        })
+        .collect()
+}
+
+// `folder` 里符合规则的文件，名字从 `folder` 算起，用 `/` 分隔。不跟着软链接走，免得绕圈
+fn files_below(folder: &Path, rule: &SaveFileConfig) -> Vec<String> {
+    let pattern = rule.pattern.to_lowercase();
+    let mut found = Vec::new();
+    let mut seen = 0;
+    let mut folders = vec![(folder.to_path_buf(), String::new())];
+    while let Some((folder, above)) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            seen += 1;
+            if seen > MOST_ENTRIES {
+                tracing::warn!("存档规则下的文件太多，只看了一部分: {}", folder.display());
+                return found;
+            }
+            // 云端的名字是 UTF-8
+            let Ok(file) = entry.file_name().into_string() else {
+                continue;
+            };
+            let name = format!("{above}{file}");
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() && rule.recursive => {
+                    folders.push((entry.path(), format!("{name}/")));
+                }
+                Ok(kind) if kind.is_file() => {
+                    let file = file.to_lowercase();
+                    if file != AUTO_CLOUD_MARK && matches_pattern(&pattern, &file) {
+                        found.push(name);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    found
 }
 
 /// 一个云文件在这台电脑上的位置，不管现在有没有。
@@ -205,24 +291,29 @@ pub struct SaveRule {
     pub folder: Option<PathBuf>,
 }
 
-pub fn save_rules(steam: &VdfParser, app_id: u32, rules: &[SaveFileConfig]) -> Vec<SaveRule> {
+// 规则里的文件夹：填好账号编号，用 `/` 分隔，两头没有 `/`
+fn rule_path(steam: &VdfParser, path: &str) -> String {
     let account = steam.get_user_id();
     let id64 = account
         .parse::<u64>()
         .map(|id| (id + crate::user_manager::STEAM_ID64_BASE).to_string())
         .unwrap_or_default();
+    path.replace("{64BitSteamID}", &id64)
+        .replace("{Steam3AccountID}", account)
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_matches('/')
+        .to_string()
+}
+
+pub fn save_rules(steam: &VdfParser, app_id: u32, rules: &[SaveFileConfig]) -> Vec<SaveRule> {
     rules
         .iter()
         .map(|rule| {
             let applies = platform_matches_current(&rule.platforms);
-            let path = rule
-                .path
-                .replace("{64BitSteamID}", &id64)
-                .replace("{Steam3AccountID}", account)
-                .replace('\\', "/");
-            let path = path.trim_start_matches("./").trim_matches('/');
+            let path = rule_path(steam, &rule.path);
             // 规则说的是文件夹；借一个文件名来找它
-            let file = match path {
+            let file = match path.as_str() {
                 "" | "." => "file".to_string(),
                 _ => format!("{path}/file"),
             };
@@ -467,6 +558,30 @@ mod tests {
             status(Some(&version(3, 10, "aa")), Some(&version(3, 99, "aa"))),
             FileStatus::Synced
         );
+    }
+
+    #[test]
+    fn saves_steam_has_not_recorded_are_found_by_the_rules() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["1.SAV", "slot/2.sav", "notes.txt", AUTO_CLOUD_MARK] {
+            let path = folder.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "one").unwrap();
+        }
+        let rule = |pattern: &str, recursive| SaveFileConfig {
+            pattern: pattern.to_string(),
+            recursive,
+            ..Default::default()
+        };
+        let found = |rule| {
+            let mut names = files_below(folder.path(), &rule);
+            names.sort();
+            names
+        };
+
+        assert_eq!(found(rule("*.sav", true)), ["1.SAV", "slot/2.sav"]);
+        assert_eq!(found(rule("*.sav", false)), ["1.SAV"]);
+        assert_eq!(found(rule("*", true)), ["1.SAV", "notes.txt", "slot/2.sav"]);
     }
 
     #[test]
