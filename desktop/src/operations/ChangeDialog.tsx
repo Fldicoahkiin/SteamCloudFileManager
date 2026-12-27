@@ -8,12 +8,13 @@ import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName } from "../ui/Icon";
 import { Button, Checkbox, ExperimentTag, IconButton, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { errorText, formatExactTime, formatSize } from "../ui/format";
+import { baseName, errorText, formatExactTime, formatSize } from "../ui/format";
 import { trashName } from "../ui/platform";
 import { Rows } from "../ui/Rows";
 import { FileProgress } from "./FileProgress";
 import { OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline } from "./OperationTimeline";
+import { uploadText } from "./progress";
 import { cloudFolder, compare, planRestore, planSelection, planUpload, requestsOf, wording, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
 
 /** Changing files in the cloud or on this computer, from the preview to the result, in one place. */
@@ -68,6 +69,7 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
       {isStarted() ? (
         <View class="gap-4 px-5 py-4">
           <Text class="text-sm text-foreground" accessibilityLiveRegion="polite">{outcomeText(operation()!)}</Text>
+          {uploadText(operation()!, Date.now()) ? <Text class="-mt-3 text-xs tabular-nums text-muted-foreground">{uploadText(operation()!, Date.now())}</Text> : null}
           <Scroll class="max-h-[400px]">
             <OperationTimeline operation={operation()!} />
             <FileProgress operation={operation()!} />
@@ -138,7 +140,7 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
 function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[]; folder: string | null }) {
   const now = resource(async () => {
     const [files, locations] = await Promise.all([Library.files(props.game.appId), Locations.read(props.game.appId).catch(() => null)]);
-    return { files: files.files, roots: new Set(locations?.rules.filter((rule) => rule.applies).map((rule) => rule.root)) };
+    return { files: files.files, quota: locations?.quota ?? null, roots: new Set(locations?.rules.filter((rule) => rule.applies).map((rule) => rule.root)) };
   });
   // Where this system's saves are comes first, then where most files are.
   const folders = computed(() => {
@@ -168,6 +170,16 @@ function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[]; 
   const addFolder = async () => {
     const chosen = await Dialogs.pickFolder(t("action.addFolder"));
     if (chosen) add(await Dialogs.filesAt([chosen]));
+  };
+  // Steam's documentation: 100 MB in one write.
+  const large = () => plan().filter((file) => file.size > LARGE);
+  const overQuota = () => {
+    const quota = now()?.quota;
+    if (!quota) return null;
+    const names = new Set(plan().map((file) => file.cloudName));
+    const kept = now()!.files.filter((file) => !names.has(file.cloudName)).reduce((sum, file) => sum + (file.cloud?.size ?? 0), 0);
+    const size = kept + plan().reduce((sum, file) => sum + file.size, 0);
+    return size > quota ? t("change.upload.overQuota", { size: formatSize(size), quota: formatSize(quota) }) : null;
   };
   const replaced = () => plan().filter((file) => file.replaces).length;
   return (
@@ -228,9 +240,24 @@ function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[]; 
             <Button icon="file" label={t("action.addFiles")} onPress={async () => add(await Dialogs.pickFiles(t("action.addFiles")))} />
             <Button icon="folder-open" label={t("action.addFolder")} onPress={() => void addFolder()} />
           </View>
+          {large().length > 0 ? <Warning text={t("change.upload.large", { names: large().map((file) => baseName(file.cloudName)).join(t("list.comma")) })} /> : null}
+          {overQuota() ? <Warning text={overQuota()!} /> : null}
         </Preview>
       )}
     </>
+  );
+}
+
+const LARGE = 100 * 1024 * 1024;
+
+function Warning(props: { text: string }) {
+  return (
+    <View class="flex-row gap-2">
+      <View class="h-5 justify-center">
+        <Icon name="triangle-alert" size={14} tone="local" />
+      </View>
+      <Text class="flex-1 select-text text-sm text-foreground">{props.text}</Text>
+    </View>
   );
 }
 

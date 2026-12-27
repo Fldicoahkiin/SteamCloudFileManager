@@ -2457,6 +2457,15 @@ outcome.localDelete.failed:
 fileMoment.localDelete:
     en: "Deleted from this computer with this app"
     zh: "用本程序删除了本地文件"
+change.upload.large:
+    en: "Larger than 100 MB: %{names}. Steam lets a game write at most 100 MB at once and may not take it."
+    zh: "超过 100 MB：%{names}。Steam 限制游戏一次最多写入 100 MB，可能不接受这么大的文件。"
+change.upload.overQuota:
+    en: "With these files the game would use %{size} of its %{quota} in the cloud. Steam may refuse them."
+    zh: "加上这些文件，这个游戏会占用 %{size}，超过它的云端空间 %{quota}，Steam 可能会拒绝。"
+progress.speed:
+    en: "%{size}/s on average"
+    zh: "平均 %{size}/s"
 summary.unsynced:
     en: "Steam never synced this game on this computer. Its files are only in the cloud."
     zh: "Steam 没在这台电脑上同步过这个游戏，文件只在云端。"

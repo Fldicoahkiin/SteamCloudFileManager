@@ -46,6 +46,7 @@ function amounts(operation: Operation): { size: number; received: number } {
 export function progressText(operation: Operation, now: number): string {
   const step = currentStep(operation);
   if (!step) return "";
+  if (step.kind === "upload") return uploadText(operation, now);
   if (!isBackingUp(operation)) return t(operation.kind === "accountBackup" ? "progress.games" : "progress.files", { done: step.done, total: step.total });
   const { size, received } = amounts(operation);
   const left = timeLeft(operation, now);
@@ -58,8 +59,24 @@ export function progressText(operation: Operation, now: number): string {
     .join(" · ");
 }
 
+/** How much was sent to the cloud and how fast on average, such as `3 / 12 files · 4.1 / 20.0 MB · 1.3 MB/s`; empty while nothing was. */
+export function uploadText(operation: Operation, now: number): string {
+  const step = operation.steps.find((item) => item.kind === "upload");
+  if (!step?.startedAt || step.total === 0) return "";
+  const { size, received } = amounts(operation);
+  const elapsed = (step.finishedAt ?? now) - step.startedAt;
+  return [
+    t("progress.files", { done: step.done, total: step.total }),
+    size > 0 ? t("progress.size", { done: formatSize(received), total: formatSize(size) }) : null,
+    received > 0 && elapsed > 0 ? t("progress.speed", { size: formatSize(Math.round((received / elapsed) * 1000)) }) : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
 /** What a finished backup holds and how long it took, such as `1202 files · 1.2 GB · 37 s`. */
 export function resultText(operation: Operation): string {
+  if (operation.finishedAt != null && uploadText(operation, operation.finishedAt)) return uploadText(operation, operation.finishedAt);
   if (!isBackup(operation) || operation.finishedAt == null) return "";
   const files = operation.kind === "accountBackup" ? operation.files.reduce((sum, game) => sum + game.parts, 0) : operation.files.length;
   return [

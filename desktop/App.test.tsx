@@ -476,6 +476,28 @@ test("a link is taken away and stays in the list, and its command can be copied"
   expect(unlinked).toEqual([["1", false]]);
 });
 
+test("an upload warns about a large file and about more than the game's space", async () => {
+  const { app } = await openGame({ picked: [{ path: "/new/big.sav", name: "big.sav", size: 101 * 1024 * 1024 }] });
+  await app.press("label:Upload Files…");
+  expect(app.shows("Larger than 100 MB: big.sav. Steam lets a game write at most 100 MB at once and may not take it.")).toBe(true);
+  expect(app.shows("With these files the game would use 101.0 MB of its 1.0 MB in the cloud. Steam may refuse them.")).toBe(true);
+});
+
+test("an upload tells how fast it went", async () => {
+  const { app } = await openGame({
+    files: { files: [cloudFile("a.sav", { status: "localNewer" })] },
+    result: {
+      files: [operationFile("a.sav", { size: 4096, received: 4096, state: "done" })],
+      steps: [{ kind: "upload", state: "done", startedAt: TIME, finishedAt: TIME + 2000, done: 1, total: 1, calls: 0, facts: [] }],
+    },
+  });
+  await app.press("a.sav");
+  await app.press("Use the Local Version…");
+  await app.press("Back Up and Upload");
+  await app.clock!.runFor(4000);
+  expect(app.shows("1 of 1 files · 4.0 KB of 4.0 KB · 2.0 KB/s on average")).toBe(true);
+});
+
 test("a right click on one of the selected files offers what fits them, with how many", async () => {
   const { app, asked } = await openGame({
     files: { files: [cloudFile("a.sav"), cloudFile("b.sav", { status: "cloudOnly", local: undefined }), cloudFile("c.sav", { status: "localOnly", cloud: undefined })] },

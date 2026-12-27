@@ -264,6 +264,18 @@ fn a_local_file_is_kept_when_the_cloud_turns_out_to_have_it() {
 }
 
 #[test]
+fn an_upload_shows_how_much_was_sent() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+
+    let operation = computer.change(vec![computer.restore("a", b"restored")]);
+
+    assert_eq!(
+        (operation.files[0].received, operation.files[0].size),
+        (8, 8)
+    );
+}
+
+#[test]
 fn nothing_is_changed_when_a_file_cannot_be_backed_up() {
     let computer = Computer::new(FakeSteam {
         unreadable: vec!["b"],

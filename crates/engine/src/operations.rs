@@ -134,7 +134,7 @@ pub struct OperationFile {
     pub size: u64,
     pub state: FileState,
     pub error: Option<String>,
-    /// 已经拿到的字节数。
+    /// 已经收到或发出的字节数。
     #[serde(default)]
     pub received: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -700,6 +700,12 @@ impl Recorder {
         self.update(|operation| {
             operation.state = state;
             operation.finished_at = Some(now());
+            // 传到一半，或没能确认结果的文件
+            for file in &mut operation.files {
+                if file.state == FileState::Running {
+                    file.state = FileState::Failed;
+                }
+            }
             for step in &mut operation.steps {
                 if step.state == StepState::Pending {
                     step.state = StepState::Skipped;

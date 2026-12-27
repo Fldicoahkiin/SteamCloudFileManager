@@ -88,6 +88,11 @@ impl<S: SteamService> Runner<'_, S> {
                 .as_ref()
                 .map(|remote| u64::from(remote.file_size));
             let size = size.or(file.change.local_seen.as_ref().map(|seen| seen.size));
+            let uploaded = sources(file.change)
+                .next()
+                .and_then(|source| LocalSeen::at(&source.path))
+                .map(|seen| seen.size);
+            let size = uploaded.or(size);
             self.recorder.show_file(None, file.name(), |file| {
                 file.size = size.unwrap_or_default();
             });
@@ -324,7 +329,15 @@ impl<S: SteamService> Runner<'_, S> {
                     tried.insert(name);
                     let result = match file.cloud {
                         Some(CloudChange::Upload(source)) => source.read().and_then(|data| {
-                            service.upload(app_id, name, &data, source.time_or_now(), batch.id)
+                            let time = source.time_or_now();
+                            let show = |bytes| {
+                                self.recorder.show_file(None, name, |file| {
+                                    file.received = bytes;
+                                    file.state = FileState::Running;
+                                });
+                            };
+                            show(0);
+                            service.upload(app_id, name, &data, time, batch.id, &show)
                         }),
                         Some(CloudChange::Forget) => {
                             service.delete_file(app_id, name, false, batch.id)

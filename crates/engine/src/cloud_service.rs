@@ -708,6 +708,7 @@ impl<S: SteamService> CloudService<S> {
     }
 
     /// 上传一个文件，同名的会被替换。没成功时云端保留原来的内容。
+    /// `sent_bytes` 随时得知已经发出多少字节。
     pub(crate) fn upload(
         &self,
         app_id: u32,
@@ -715,6 +716,7 @@ impl<S: SteamService> CloudService<S> {
         data: &[u8],
         time: u64,
         batch_id: u64,
+        sent_bytes: &dyn Fn(u64),
     ) -> Result<()> {
         let size = u32::try_from(data.len()).with_context(|| {
             say!(
@@ -736,7 +738,7 @@ impl<S: SteamService> CloudService<S> {
                 upload_batch_id: batch_id,
             },
         )?;
-        let sent = self.send_blocks(&upload, data);
+        let sent = self.send_blocks(&upload, data, sent_bytes);
         let committed: Result<CommitUploadResponse> = self.call(
             "Cloud.ClientCommitFileUpload#1",
             CommitUploadRequest {
@@ -757,7 +759,13 @@ impl<S: SteamService> CloudService<S> {
         Ok(())
     }
 
-    fn send_blocks(&self, upload: &BeginUploadResponse, data: &[u8]) -> Result<()> {
+    fn send_blocks(
+        &self,
+        upload: &BeginUploadResponse,
+        data: &[u8],
+        sent_bytes: &dyn Fn(u64),
+    ) -> Result<()> {
+        let mut sent = 0;
         ensure!(
             !upload.encrypt_file,
             say!(
@@ -791,6 +799,8 @@ impl<S: SteamService> CloudService<S> {
                 );
                 self.steam.send(block, body)
             })?;
+            sent += body.len() as u64;
+            sent_bytes(sent);
         }
         Ok(())
     }
