@@ -504,6 +504,26 @@ test("an upload tells how fast it went", async () => {
   expect(app.shows("1 of 1 files · 4.0 KB of 4.0 KB · 2.0 KB/s on average")).toBe(true);
 });
 
+test("a newer version is downloaded, then installed when the user says so", async () => {
+  const { app, installed } = await openApp({ newer: "9.0.0" });
+  await app.press("Version 9.0.0 is available");
+  expect(app.shows("Version 9.0.0 is available.")).toBe(true);
+  await app.press("Download Update");
+  expect(app.shows("Version 9.0.0 is downloaded and checked.")).toBe(true);
+  expect(installed).toEqual([]);
+  await app.press("Restart and Install");
+  expect(installed).toEqual(["now"]);
+});
+
+test("an update does not restart the app in the middle of an operation", async () => {
+  const { app, installed } = await openApp({ newer: "9.0.0", running: true });
+  await app.press("Version 9.0.0 is available");
+  await app.press("Download Update");
+  await app.press("Install on Quit");
+  expect(installed).toEqual(["onQuit"]);
+  expect(app.shows("Version 9.0.0 is installed when you quit the app.")).toBe(true);
+});
+
 test("a right click on one of the selected files offers what fits them, with how many", async () => {
   const { app, asked } = await openGame({
     files: { files: [cloudFile("a.sav"), cloudFile("b.sav", { status: "cloudOnly", local: undefined }), cloudFile("c.sav", { status: "localOnly", cloud: undefined })] },

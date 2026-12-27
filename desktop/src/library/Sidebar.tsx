@@ -10,6 +10,7 @@ import { Button as ActionButton, Empty, IconButton, Loading, SearchField } from 
 import { counted } from "../ui/counted";
 import { formatSize } from "../ui/format";
 import { popUp } from "../ui/popup";
+import { updateText } from "../settings/UpdateRow";
 import { gameMenu } from "./gameMenu";
 import { needsUser, syncLooks } from "./syncState";
 
@@ -110,7 +111,7 @@ export function Sidebar() {
             class="h-8 flex-row items-center gap-2 rounded-(--radius) px-2 transition-colors hover:bg-accent/60"
           >
             <Icon name="download" tone="muted-foreground" />
-            <Text class="flex-1 truncate text-sm text-sidebar-foreground">{t("settings.newVersion", { version: release()!.version })}</Text>
+            <Text class="flex-1 truncate text-sm text-sidebar-foreground">{updateText()}</Text>
           </Button>
         ) : null}
         <View class="flex-row items-center gap-1">

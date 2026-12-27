@@ -4,10 +4,11 @@ import { Dialog, Input } from "nsh/base";
 import { Application, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Backups, Dialogs, Locations, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
-import { REPOSITORY, checkForRelease, copyBackups, dialog, gameTitle, games, loadGames, openRules, page, preferences, refreshSteam, release, resetPreferences, running, savePreferences, saveReport, steam, type SettingsSection } from "../state";
+import { REPOSITORY, copyBackups, dialog, gameTitle, games, loadGames, openRules, page, preferences, refreshSteam, resetPreferences, running, savePreferences, saveReport, steam, type SettingsSection } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button, IconButton, Segments, Switch } from "../ui/controls";
 import { Accounts } from "./Accounts";
+import { UpdateRow } from "./UpdateRow";
 import { useRestart } from "../connection/Lifecycle";
 import { errorText } from "../ui/format";
 import { trashName } from "../ui/platform";
@@ -384,30 +385,6 @@ export function CloudChangesSwitch() {
 function About() {
   const about = resource(() => Support.about());
   const folders = resource(() => Settings.folders());
-  const checking = signal(false);
-  const checked = signal(false);
-  const failure = signal<string | null>(null);
-  const check = async () => {
-    checking.set(true);
-    failure.set(null);
-    try {
-      await checkForRelease();
-      checked.set(true);
-    } catch (error) {
-      failure.set(errorText(error));
-    }
-    checking.set(false);
-  };
-  const updateText = () => {
-    if (failure()) return failure()!;
-    if (release()) {
-      const command = about()?.upgradeCommand;
-      const version = release()!.version;
-      if (command) return t("settings.updateCommand", { version, command });
-      return t(about()?.managed ? "settings.updateManaged" : "settings.updateFound", { version });
-    }
-    return checked() ? t("settings.upToDate") : undefined;
-  };
   return (
     <>
       <View class="flex-row items-center gap-4">
@@ -422,13 +399,7 @@ function About() {
         </View>
         <Button label="GitHub" onPress={() => void openUrl(REPOSITORY)} />
       </View>
-      <Row title={t("settings.updates")} text={updateText()}>
-        {release() ? (
-          <Button variant="primary" label={t("settings.releasePage")} onPress={() => void openUrl(release()!.url)} />
-        ) : (
-          <Button busy={checking()} label={t("settings.checkUpdates")} onPress={() => void check()} />
-        )}
-      </Row>
+      <UpdateRow />
       <Row title={t("settings.report")} text={t("settings.reportText")}>
         <Button
           label={t("action.save")}

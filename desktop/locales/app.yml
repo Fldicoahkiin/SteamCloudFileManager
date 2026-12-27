@@ -2511,3 +2511,39 @@ links.unlinkAndForget:
 links.forget:
     en: "Remove the Entry"
     zh: "删除记录"
+settings.updateLoad:
+    en: "Download Update"
+    zh: "下载更新"
+settings.updateStarting:
+    en: "Downloading version %{version}…"
+    zh: "正在下载 %{version}…"
+settings.updateLoading:
+    en: "Downloading version %{version}: %{done} of %{total}"
+    zh: "正在下载 %{version}：%{done} / %{total}"
+settings.updateLoadingShort:
+    en: "Downloading the update, %{percent}%"
+    zh: "正在下载更新 %{percent}%"
+settings.updateReady:
+    en: "Version %{version} is downloaded and checked."
+    zh: "%{version} 已下载，校验通过。"
+settings.updateReadyShort:
+    en: "Version %{version} is ready to install"
+    zh: "%{version} 可以安装了"
+settings.updateWaits:
+    en: "Version %{version} is downloaded. The app can restart once the running operation has ended."
+    zh: "%{version} 已下载。等正在进行的操作结束后，就可以重新启动。"
+settings.updateOnQuit:
+    en: "Version %{version} is installed when you quit the app."
+    zh: "退出程序时会安装 %{version}。"
+settings.updateOnQuitShort:
+    en: "Version %{version} installs on quit"
+    zh: "退出时安装 %{version}"
+settings.updateFailed:
+    en: "Version %{version} was not installed, and this copy is unchanged: %{error}"
+    zh: "没能安装 %{version}，现在的版本没有变：%{error}"
+settings.installNow:
+    en: "Restart and Install"
+    zh: "重新启动并安装"
+settings.installOnQuit:
+    en: "Install on Quit"
+    zh: "退出时安装"

@@ -150,6 +150,44 @@ jobs:
                   name: app-${{ runner.os }}
                   path: desktop/.nsh/out
                   include-hidden-files: true
+    manifest:
+        name: Update manifest
+        needs: app
+        runs-on: ubuntu-24.04
+        defaults:
+            run:
+                working-directory: desktop
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: app-*
+                  path: packages
+            - name: Install nsh
+              env:
+                  ARCHIVE: nsh-linux-x86_64.tar.gz
+                  SHA256: e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01
+              run: |
+                  cd "$RUNNER_TEMP"
+                  curl -fsSL -o "$ARCHIVE" "https://github.com/longbridge/nsh/releases/download/v$NSH_VERSION/$ARCHIVE"
+                  echo "$SHA256  $ARCHIVE" | sha256sum -c -
+                  mkdir nsh-install && tar -xzf "$ARCHIVE" -C nsh-install
+                  dirname "$PWD/$(find nsh-install -type f -name nsh | head -1)" >> "$GITHUB_PATH"
+            # The app reads latest.json from the latest release. The archives go into a prerelease of their own:
+            # 1.3 takes files with these names out of the latest release, and on macOS its updater then deletes the app.
+            - name: Write the manifest
+              run: |
+                  version=$(jq -r .version nsh.json)
+                  mapfile -t archives < <(find ../packages -name "*-$version-*-*.tar.gz" -o -name "*-$version-*-*.zip")
+                  test "${#archives[@]}" = 3
+                  mkdir ../manifest
+                  nsh update-manifest "${archives[@]}" --out ../manifest \
+                    --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version-packages"
+                  jq . ../manifest/latest.json
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: update-manifest
+                  path: manifest
     setup:
         name: Windows setup
         runs-on: windows-latest

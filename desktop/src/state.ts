@@ -25,6 +25,7 @@ import { syncByFiles } from "./library/syncState";
 import { outcomeText } from "./operations/OperationResult";
 import type { SelectionKind } from "./operations/plan";
 import { errorText } from "./ui/format";
+import { forgetUpdate } from "./updates";
 
 /** A change the user asked for, before they saw what it does. */
 export type ChangeRequest =
@@ -414,6 +415,7 @@ async function followReleases() {
 export async function checkForRelease() {
   const found = (await Support.newerRelease()) ?? null;
   release.set(found);
+  if (!found) forgetUpdate();
   await Storage.setItem("release", JSON.stringify({ at: Date.now(), found }));
 }
 

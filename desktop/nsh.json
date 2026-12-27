@@ -11,6 +11,9 @@
 	},
 	"theme": "theme.json",
 	"singleInstance": true,
+	"updater": {
+		"github": "Fldicoahkiin/SteamCloudFileManager"
+	},
 	"window": {
 		"title": "Steam Cloud File Manager",
 		"defaultSize": {
