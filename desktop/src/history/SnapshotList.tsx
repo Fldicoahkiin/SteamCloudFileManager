@@ -1,6 +1,6 @@
 import { List, Text, View, computed, resource, signal } from "nsh";
 import { AlertDialog, Collapsible } from "nsh/base";
-import { openPath, revealPath, type MenuItem } from "nsh/desktop";
+import { revealPath, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { History, type Game, type Snapshot, type SnapshotFile } from "engine-bridge";
 import { backUp, operations, review } from "../state";
@@ -101,7 +101,6 @@ function SnapshotRow(props: { game: Game; snapshot: Snapshot; earlier: Snapshot 
     grouped(
       [
         item("rotate-ccw", t("backups.restoreOne"), () => restore([file])),
-        item("file", t("backups.openFile"), () => openPath(file.path)),
         item("folder-open", t("action.reveal"), () => revealPath(file.path)),
       ],
       [
