@@ -2,14 +2,15 @@ import { Scroll, Text, View, computed, resource, signal } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Collapsible, Dialog, Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import { Library, Operations, Settings, type CloudFile, type Game, type LocalFile, type Snapshot, type SnapshotFile } from "engine-bridge";
+import { Dialogs, Library, Locations, Operations, Settings, type CloudFile, type Game, type LocalFile, type Snapshot, type SnapshotFile } from "engine-bridge";
 import { dialog, gameTitle, operations, preferences, type ChangeRequest } from "../state";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName } from "../ui/Icon";
-import { Button, Checkbox, ExperimentTag, Loading, Segments } from "../ui/controls";
+import { Button, Checkbox, ExperimentTag, IconButton, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { errorText, formatExactTime, formatSize } from "../ui/format";
 import { trashName } from "../ui/platform";
+import { Rows } from "../ui/Rows";
 import { FileProgress } from "./FileProgress";
 import { OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline } from "./OperationTimeline";
@@ -128,18 +129,39 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
 }
 
 function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[]; folder: string | null }) {
-  const now = resource(() => Library.files(props.game.appId));
+  const now = resource(async () => {
+    const [files, locations] = await Promise.all([Library.files(props.game.appId), Locations.read(props.game.appId).catch(() => null)]);
+    return { files: files.files, roots: new Set(locations?.rules.filter((rule) => rule.applies).map((rule) => rule.root)) };
+  });
+  // Where this system's saves are comes first, then where most files are.
   const folders = computed(() => {
-    const counts = new Map<string, number>();
+    const found = new Map<string, { count: number; isHere: boolean }>();
     for (const file of now()?.files ?? []) {
       const folder = cloudFolder(file.cloudName);
-      counts.set(folder, (counts.get(folder) ?? 0) + 1);
+      const count = (found.get(folder)?.count ?? 0) + 1;
+      found.set(folder, { count, isHere: now()!.roots.has(file.rootName) });
     }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([folder]) => folder);
+    return [...found].sort(([, a], [, b]) => Number(b.isHere) - Number(a.isHere) || b.count - a.count).map(([folder]) => folder);
   });
   const typed = signal<string | null>(props.folder);
   const folder = () => typed() ?? folders()[0] ?? "";
-  const plan = computed(() => planUpload(props.picked, folder(), now()?.files ?? []));
+  const picked = signal<LocalFile[]>(props.picked);
+  const renamed = signal<ReadonlyMap<string, string>>(new Map());
+  const editing = signal<string | null>(null);
+  const plan = computed(() => planUpload(picked(), folder(), now()?.files ?? [], renamed()));
+  const problem = () => {
+    const names = plan().map((file) => file.cloudName);
+    if (names.some((name) => name.trim() === "" || /[\\/]$/.test(name))) return t("change.upload.noName");
+    return new Set(names).size < names.length ? t("change.upload.sameName") : null;
+  };
+  const add = (more: LocalFile[]) => {
+    const known = new Set(picked().map((file) => file.path));
+    picked.set([...picked(), ...more.filter((file) => !known.has(file.path))]);
+  };
+  const addFolder = async () => {
+    const chosen = await Dialogs.pickFolder(t("action.addFolder"));
+    if (chosen) add(await Dialogs.filesAt([chosen]));
+  };
   const replaced = () => plan().filter((file) => file.replaces).length;
   return (
     <>
@@ -151,9 +173,29 @@ function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[]; 
           plan={plan()}
           icon="upload"
           confirm={t("change.upload.confirmAdd")}
-          cloud={t("change.upload.adds", { added: plan().length - replaced(), replaced: replaced(), size: totalSize(plan()) })}
+          cloud={
+            replaced() > 0
+              ? t("change.upload.adds", { added: plan().length - replaced(), replaced: replaced(), size: totalSize(plan()) })
+              : counted("change.uploadNew.cloud", plan().length, { size: totalSize(plan()) })
+          }
           local={t("change.upload.addsLocal")}
-          list={<FileNames files={plan()} />}
+          problem={problem()}
+          list={
+            <View class="gap-0.5 p-1.5">
+              <Rows each={plan()}>
+                {(file, index) => (
+                  <UploadRow
+                    file={file()}
+                    path={file().change.source ?? ""}
+                    editing={editing() === file().change.source}
+                    onEdit={(on) => editing.set(on ? (file().change.source ?? null) : null)}
+                    onRename={(name) => renamed.set(new Map(renamed()).set(file().change.source ?? "", name))}
+                    onRemove={() => picked.set(picked().filter((_, at) => at !== index))}
+                  />
+                )}
+              </Rows>
+            </View>
+          }
         >
           <View class="gap-2">
             <Text class="text-sm font-medium text-foreground">{t("change.upload.folder")}</Text>
@@ -164,17 +206,51 @@ function UploadPreview(props: PreviewProps & { game: Game; picked: LocalFile[]; 
               accessibilityLabel={t("change.upload.folder")}
               class="h-8 rounded-(--radius) border border-input bg-background px-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:border-ring"
             />
-            {folders().length > 1 ? (
+            {folders().some((item) => item !== folder()) ? (
               <View class="flex-row flex-wrap gap-1.5">
-                {folders().slice(0, 5).map((item) => (
-                  <Button variant="secondary" label={item || t("change.upload.folderRoot")} onPress={() => typed.set(item)} />
-                ))}
+                {folders()
+                  .filter((item) => item !== folder())
+                  .slice(0, 4)
+                  .map((item) => (
+                    <Button variant="secondary" label={item || t("change.upload.folderRoot")} onPress={() => typed.set(item)} />
+                  ))}
               </View>
             ) : null}
+          </View>
+          <View class="flex-row gap-2">
+            <Button icon="file" label={t("action.addFiles")} onPress={async () => add(await Dialogs.pickFiles(t("action.addFiles")))} />
+            <Button icon="folder-open" label={t("action.addFolder")} onPress={() => void addFolder()} />
           </View>
         </Preview>
       )}
     </>
+  );
+}
+
+/** One file to upload: where in the cloud it goes, which can be changed, and a way to leave it out. */
+function UploadRow(props: { file: PlannedFile; path: string; editing: boolean; onEdit: (on: boolean) => void; onRename: (name: string) => void; onRemove: () => void }) {
+  const isEditing = computed(() => props.editing);
+  return (
+    <View class="min-h-8 flex-row items-center gap-1.5 rounded-md pl-1.5 hover:bg-muted">
+      {isEditing() ? (
+        <Input
+          autoFocus
+          value={props.file.cloudName}
+          onChange={({ value }) => props.onRename(value)}
+          onSubmit={() => props.onEdit(false)}
+          accessibilityLabel={t("change.upload.cloudPath")}
+          class="h-7 flex-1 rounded-md border border-input bg-background px-1.5 font-mono text-xs text-foreground focus:border-ring"
+        />
+      ) : (
+        <Text class="flex-1 select-text truncate font-mono text-xs text-foreground" style={{ textOverflow: "ellipsis-start" }} tooltip={props.path}>
+          {props.file.cloudName}
+        </Text>
+      )}
+      {props.file.replaces ? <Text class="text-xs text-local">{t("change.replaces")}</Text> : null}
+      <Text class="text-xs tabular-nums text-muted-foreground">{formatSize(props.file.size)}</Text>
+      <IconButton icon={props.editing ? "check" : "pencil"} label={t(props.editing ? "action.done" : "change.upload.rename")} onPress={() => props.onEdit(!props.editing)} />
+      <IconButton icon="x" label={t("change.upload.leaveOut", { name: props.file.cloudName })} onPress={props.onRemove} />
+    </View>
   );
 }
 
@@ -324,6 +400,8 @@ function Preview(
     confirm: string;
     icon: IconName;
     danger?: boolean;
+    /** Why this cannot be done as it is. */
+    problem?: string | null;
     list: JSX.Element;
     children?: JSX.Element;
   },
@@ -362,14 +440,14 @@ function Preview(
           <Disclosure open={showsRequests()} onChange={(open) => showsRequests.set(open)} label={t("change.how")} />
         </Collapsible>
       ) : null}
-      {props.error() ? <Text class="select-text text-sm text-destructive">{props.error()!}</Text> : null}
+      {props.problem ?? props.error() ? <Text class="select-text text-sm text-destructive">{(props.problem ?? props.error())!}</Text> : null}
       <View class="flex-row justify-end gap-2">
         <Button label={t("action.cancel")} onPress={props.onCancel} />
         <Button
           variant={props.danger ? "danger" : "primary"}
           icon={props.icon}
           busy={busy()}
-          disabled={props.plan.length === 0}
+          disabled={props.plan.length === 0 || !!props.problem}
           label={props.confirm}
           onPress={async () => {
             busy.set(true);

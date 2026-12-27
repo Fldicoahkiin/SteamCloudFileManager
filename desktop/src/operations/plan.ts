@@ -81,12 +81,12 @@ export function planSelection(kind: SelectionKind, files: CloudFile[], trashLoca
   });
 }
 
-/** Files from this computer, put into the cloud under `folder`. */
-export function planUpload(files: LocalFile[], typed: string, existing: CloudFile[]): PlannedFile[] {
+/** Files from this computer, put into the cloud under `folder`; `renamed` has the whole cloud name of some, by their path here. */
+export function planUpload(files: LocalFile[], typed: string, existing: CloudFile[], renamed: ReadonlyMap<string, string> = new Map()): PlannedFile[] {
   // `%GameInstall%Saves` means the folder, with or without the slash; a bare root needs none.
   const folder = typed === "" || /([\\/]|^%[^%]+%)$/.test(typed) ? typed : `${typed}/`;
   return files.map((file) => {
-    const cloudName = folder + file.name;
+    const cloudName = renamed.get(file.path) ?? folder + file.name;
     const now = existing.find((item) => item.cloudName === cloudName);
     return {
       cloudName,

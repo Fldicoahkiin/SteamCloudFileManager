@@ -28,6 +28,7 @@ import loaderCircle from "./icons/loader-circle.svg";
 import mark from "./icons/mark.svg";
 import menu from "./icons/menu.svg";
 import minus from "./icons/minus.svg";
+import pencil from "./icons/pencil.svg";
 import refreshCw from "./icons/refresh-cw.svg";
 import rotateCcw from "./icons/rotate-ccw.svg";
 import search from "./icons/search.svg";
@@ -70,6 +71,7 @@ const icons = {
   mark: mark,
   menu: menu,
   minus: minus,
+  pencil: pencil,
   "refresh-cw": refreshCw,
   "rotate-ccw": rotateCcw,
   search: search,
