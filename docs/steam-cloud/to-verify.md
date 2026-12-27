@@ -1,6 +1,6 @@
 # 待测清单
 
-这些结论还没有在 Windows 或 Linux（SteamOS）上确认。每条写明怎么测、看什么。编号不重复使用，下一个是 W17 和 S5。
+这些结论还没有在 Windows 或 Linux（SteamOS）上确认。每条写明怎么测、看什么。编号不重复使用，下一个是 W18 和 S5。
 
 测之前：
 
@@ -113,9 +113,16 @@ SteamOS 上同样要测。
 2. 在新界面打开它，点“重新同步”。
 3. 看 `cloud_log.txt`：有没有新的 `Starting sync (up,…)` 或 `(down,…)`，文件有没有传输，还是只有 `(eval,)`。
 
-同时看 Steam 刚启动、停在游戏库页面时，左侧列表里有没有没在这台电脑上同步过的游戏；没有的话，打开一次商店页再刷新。
-
 SteamOS 上同样要测。
+
+<a id="w17"></a>
+
+### W17 列出没同步过的游戏
+
+1. 重启 Steam，停在游戏库页面，不打开商店页。打开新界面，和[云存储页面](https://store.steampowered.com/account/remotestorage)比较，看列表里少了哪些游戏。
+2. 在 Steam 里打开商店页，在新界面里刷新列表，再比较一次。
+
+SteamOS 的桌面模式和游戏模式各测一次。
 
 ## SteamOS
 
