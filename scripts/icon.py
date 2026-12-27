@@ -7,7 +7,6 @@ Usage: scripts/icon.py
 
 import json
 import math
-import shutil
 import struct
 import subprocess
 import tempfile
@@ -113,8 +112,8 @@ def always(color):
     return [{"value": solid(color)}, {"appearance": "dark", "value": solid(color)}]
 
 
-def document(scale=1):
-    position = {"scale": scale, "translation-in-points": [0, DOWN]}
+def document():
+    position = {"scale": 1, "translation-in-points": [0, DOWN]}
 
     def flat(name, color):
         return {
@@ -147,6 +146,16 @@ def run(*command):
 def render(source, platform, look, out):
     run(ICTOOL, source, "--export-image", "--output-file", out, "--platform", platform,
         "--rendition", look, "--width", 1024, "--height", 1024, "--scale", 1)
+
+
+def flat(shapes, outline, out, scale=1):
+    """The icon as the app draws it: one even plate in the outline of a system icon, without the light the system adds to its edge."""
+    place = f"translate(512 {512 + DOWN}) scale({scale}) translate(-512 -512)"
+    drawn = out.with_suffix(".svg")
+    body = "\n".join(shapes.values())
+    drawn.write_text(svg(f'<rect width="1024" height="1024" fill="{PLATE}"/>\n<g transform="{place}">{body}</g>'))
+    run("magick", "-background", "none", drawn, "-resize", "1024x1024!", "(", outline, "-alpha", "extract", ")",
+        "-alpha", "off", "-compose", "CopyOpacity", "-composite", "-strip", out)
 
 
 def resize(source, size, out):
@@ -182,8 +191,10 @@ def main():
                 if platform == "iOS":
                     resize(rendered, 1024, out)
                     continue
+                plate = work / f"flat-{look}.png"
+                flat(shapes, rendered, plate)
                 # The plate of a macOS icon is 824 of 1024 points, over a soft shadow.
-                run("magick", "-size", "1024x1024", "xc:none", "(", rendered, "-resize", "824x824", ")",
+                run("magick", "-size", "1024x1024", "xc:none", "(", plate, "-resize", "824x824", ")",
                     "-geometry", "+100+100", "-composite", "(", "+clone", "-background", "black",
                     "-shadow", "30x10+0+10", ")", "+swap", "-background", "none", "-layers", "merge",
                     "-gravity", "center", "-crop", "1024x1024+0-10", "+repage", "-strip", "-depth", 8, out)
@@ -196,18 +207,17 @@ def main():
             resize(master, points * 2, iconset / f"icon_{points}x{points}@2x.png")
         run("iconutil", "-c", "icns", iconset, "-o", ASSETS / "AppIcon.icns")
 
-        # Windows and the app's own title bar show the plate edge to edge.
+        # Windows, Linux and the app's own windows show the plate edge to edge.
         # Below 40 pixels the cloud fills more of it, to stay readable.
-        plate, tight = work / "macOS-Default.png", work / "tight.png"
-        shutil.copytree(DOCUMENT, work / "tight.icon")
-        (work / "tight.icon" / "icon.json").write_text(json.dumps(document(1.16)))
-        render(work / "tight.icon", "macOS", "Default", tight)
+        plate, tight = work / "flat-Default.png", work / "tight.png"
+        flat(shapes, work / "macOS-Default.png", tight, 1.16)
+        resize(plate, 1024, ASSETS / "steam_cloud-plate-1024x1024@1x.png")
         pictures = []
         for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):
             resize(tight if size < 40 else plate, size, work / f"{size}.png")
             pictures.append((size, (work / f"{size}.png").read_bytes()))
         write_ico(pictures, ASSETS / "app_icon.ico")
-        resize(plate, 128, ICONS / "app.png")
+        resize(plate, 256, ICONS / "app.png")
 
 
 if __name__ == "__main__":

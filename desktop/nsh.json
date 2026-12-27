@@ -4,7 +4,11 @@
 	"version": "1.3.10",
 	"build": 1,
 	"nsh": ">=0.10, <0.11",
-	"icon": "../assets/steam_cloud-macOS-Default-1024x1024@1x.png",
+	"icon": {
+		"macos": "../assets/steam_cloud-macOS-Default-1024x1024@1x.png",
+		"windows": "../assets/steam_cloud-plate-1024x1024@1x.png",
+		"linux": "../assets/steam_cloud-plate-1024x1024@1x.png"
+	},
 	"theme": "theme.json",
 	"singleInstance": true,
 	"window": {
@@ -27,6 +31,22 @@
 	"dependencies": {
 		"engine-bridge": {
 			"path": "ext/engine-bridge"
+		}
+	},
+	"macos": {
+		"infoPlist": {
+			"LSHasLocalizedDisplayName": true,
+			"LSApplicationCategoryType": "public.app-category.utilities",
+			"NSHumanReadableCopyright": "GPL-3.0. Not affiliated with Valve."
+		},
+		"infoPlistStrings": {
+			"en": {
+				"CFBundleDisplayName": "Steam Cloud File Manager"
+			},
+			"zh-Hans": {
+				"CFBundleDisplayName": "Steam 云存档管理器",
+				"NSHumanReadableCopyright": "GPL-3.0，与 Valve 无关。"
+			}
 		}
 	},
 	"linux": {
