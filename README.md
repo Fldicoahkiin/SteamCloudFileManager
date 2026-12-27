@@ -47,7 +47,7 @@ A cloud save management utility built with Rust and the Steamworks SDK. By direc
 - **Search & Filter**: Supports regex search for filenames, paths, and sync status.
 - **Game Library Scanning**: Automatically discovers local games by parsing `libraryfolders.vdf`.
 - **Symlink Sync**: Supports mounting locally unsupported files to Steam Cloud via symlinks (Experimental).
-- **UFS Config Management**: Directly read/write `appinfo.vdf` to edit Auto-Cloud configuration like the Steamworks backend (Experimental). Add/edit/delete savefiles rules and rootoverrides path mappings to customize cloud sync behavior.
+- **UFS Config Management**: Directly read/write `appinfo.vdf` to edit Auto-Cloud configuration like the Steamworks backend (Experimental). Add/edit/delete savefiles rules and rootoverrides path mappings. Steam reads added rules, but its servers can refuse the files.
 - **Multi-Platform Support**: Windows / macOS / Linux.
 
 ## Risks
@@ -57,7 +57,7 @@ This tool works with Steam through interfaces that Valve does not document for p
 - **Deletion in the cloud is permanent.** Delete removes a file from Steam Cloud and moves the local copy to the recycle bin; the local content is saved as a backup first. A file that is only in the cloud has no local content to save, so back it up before you delete it. Forget removes a file from Steam Cloud and keeps the local copy.
 - **Steam debug mode.** The file list and download links come from Steam's own logged-in web pages, read through the `-cef-enable-debugging` launch option. The tool only reads these pages. Steam client or page changes can break this at any time.
 - **Steamworks API as the game.** To change cloud files, a worker process loads the Steamworks SDK with the game's App ID. While it is connected, Steam shows you as playing that game. If your account is in use on another computer, Steam can sign one of them out ("Logged In Elsewhere").
-- **UFS injection (experimental, off by default).** It modifies Steam's local `appinfo.vdf`. Steam overwrites the change when it receives new app info, and wrong rules can make Steam sync the wrong folder. It must be enabled in Settings → Advanced, after a risk notice. `appinfo.vdf` is backed up before every injection.
+- **UFS injection (experimental, off by default).** It modifies Steam's local `appinfo.vdf`. Steam overwrites the change when it receives new app info. Steam's servers can also refuse the files of an added rule: in App 480, which has no rules from its developer, they refused every file (EResult 42, tested on Windows 11). Games with rules of their own have not been tested. Wrong rules can make Steam sync the wrong folder. It must be enabled in Settings → Advanced, after a risk notice. `appinfo.vdf` is backed up before every injection.
 - **Account switching** writes Steam's login settings: `loginusers.vdf`, plus `registry.vdf` on macOS/Linux or the `AutoLoginUser` registry value on Windows.
 - **Terms of Service.** The [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) forbids modifying Steam software (section 2.G) and tampering with the execution of Steam or using unauthorized third-party software to interact with its processes (section 4.B). Valve may restrict or terminate accounts without notice (sections 4.D and 9.C). UFS injection is closest to these clauses. We know of no public case of an account penalized for tools like this one, but there is no guarantee. Use at your own risk; the software comes with no warranty (see [License](#license)).
 - **What it does not do.** No DLL injection, no hooking of the Steam client, no emulation of Steam's network protocols, and no support for games you do not own.
@@ -458,9 +458,8 @@ This tool provides two ways to control cloud sync:
    - Add/edit/delete `savefiles` rules (specify sync directories, file patterns, and recursive search option)
    - Add/edit/delete `rootoverrides` path mappings (cross-platform path conversion)
    - Configure `pathtransforms` path transformation rules (optional, for dynamic path substitution)
-   - Customize cloud sync paths for any game
 
-> ⚠️ **Note**: UFS config injection modifies local appinfo.vdf. Steam updates may overwrite these changes. Backup your configuration before modifying.
+> ⚠️ **Note**: UFS config injection modifies local appinfo.vdf. Steam updates may overwrite these changes, and Steam's servers can refuse the files of an added rule. Backup your configuration before modifying.
 
 ### Data Flow
 
