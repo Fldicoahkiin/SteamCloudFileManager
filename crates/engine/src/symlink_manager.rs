@@ -120,6 +120,16 @@ impl SymlinkConfig {
     }
 }
 
+/// 手动建立和去掉链接的命令；Windows 上是 PowerShell 的写法。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkCommands {
+    /// Windows 上要管理员权限或开发者模式。
+    pub make: String,
+    /// Windows 上不要这些权限的写法。
+    pub junction: Option<String>,
+    pub remove: String,
+}
+
 // 软链接管理器
 pub struct SymlinkManager {
     steam_path: PathBuf,
@@ -287,13 +297,13 @@ impl SymlinkManager {
         }
     }
 
-    // 生成手动执行的命令
-    pub fn generate_commands(&self, config: &SymlinkConfig) -> Vec<String> {
+    /// 在终端里自己动手的命令。
+    pub fn commands(&self, config: &SymlinkConfig) -> LinkCommands {
         let remote_dir = self.get_remote_dir(config.app_id);
-        let link_path = config.get_link_path(&remote_dir);
-        let target_path = config.get_target_path(&remote_dir);
-
-        generate_symlink_commands(&target_path, &link_path)
+        link_commands(
+            &config.get_target_path(&remote_dir),
+            &config.get_link_path(&remote_dir),
+        )
     }
 
     // 添加配置
@@ -493,20 +503,23 @@ fn remove_symlink_platform(link: &Path) -> Result<()> {
     Ok(())
 }
 
-// 生成平台特定的软链接命令
-fn generate_symlink_commands(target: &Path, link: &Path) -> Vec<String> {
+fn link_commands(target: &Path, link: &Path) -> LinkCommands {
     let target = quoted(target);
     let link = quoted(link);
     if cfg!(target_os = "windows") {
-        vec![
-            say!(
-                "# PowerShell，要管理员权限或开发者模式",
-                "# PowerShell, as administrator or in developer mode"
-            ),
-            format!("New-Item -ItemType SymbolicLink -Path {link} -Target {target}"),
-        ]
+        let make = |kind| format!("New-Item -ItemType {kind} -Path {link} -Target {target}");
+        LinkCommands {
+            make: make("SymbolicLink"),
+            junction: Some(make("Junction")),
+            // 只删链接，不进到它指向的文件夹
+            remove: format!("[IO.Directory]::Delete({link})"),
+        }
     } else {
-        vec![format!("ln -s {target} {link}")]
+        LinkCommands {
+            make: format!("ln -s {target} {link}"),
+            junction: None,
+            remove: format!("rm {link}"),
+        }
     }
 }
 
@@ -533,8 +546,9 @@ mod tests {
 
     #[test]
     fn a_command_does_not_run_what_is_in_a_folder_name() {
-        let commands = generate_symlink_commands(Path::new("/a/$(x) it's"), Path::new("/b c"));
-        assert_eq!(commands, [r"ln -s '/a/$(x) it'\''s' '/b c'"]);
+        let commands = link_commands(Path::new("/a/$(x) it's"), Path::new("/b c"));
+        assert_eq!(commands.make, r"ln -s '/a/$(x) it'\''s' '/b c'");
+        assert_eq!(commands.remove, "rm '/b c'");
     }
 
     fn place() -> Place {

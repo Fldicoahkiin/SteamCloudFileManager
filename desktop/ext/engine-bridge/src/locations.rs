@@ -137,6 +137,16 @@ pub struct FolderLink {
     pub state: LinkState,
 }
 
+/// Commands for a terminal; for PowerShell on Windows.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LinkCommands {
+    /// On Windows it needs an administrator, or developer mode.
+    pub make: String,
+    /// The way that needs neither, on Windows only.
+    pub junction: Option<String>,
+    pub remove: String,
+}
+
 /// Where a game's saves are, and folders linked into its cloud folder.
 #[module]
 pub struct Locations;
@@ -352,13 +362,18 @@ impl Locations {
         .await
     }
 
-    /// The command that makes the link by hand.
-    pub async fn link_command(app_id: u32, id: String) -> Result<String, String> {
+    /// The commands that make the link and take it away by hand.
+    pub async fn link_commands(app_id: u32, id: String) -> Result<LinkCommands, String> {
         off_ui(move || {
             let manager = links(&VdfParser::new()?)?;
             let link = find(&manager, app_id, &id)?;
             manager.check(&link)?;
-            Ok(manager.generate_commands(&link).join("\n"))
+            let commands = manager.commands(&link);
+            Ok(LinkCommands {
+                make: commands.make,
+                junction: commands.junction,
+                remove: commands.remove,
+            })
         })
         .await
     }

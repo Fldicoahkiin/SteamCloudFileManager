@@ -620,7 +620,17 @@ impl SymlinkDialog {
             && let Some(manager) = &self.manager
             && let Some(config) = self.configs.get(i)
         {
-            commands_to_copy = Some(manager.generate_commands(config));
+            let commands = manager.commands(config);
+            commands_to_copy = Some(
+                [
+                    Some(commands.make),
+                    commands.junction,
+                    Some(commands.remove),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>(),
+            );
         }
 
         if let Some(commands) = commands_to_copy {

@@ -1,6 +1,6 @@
-import { Clipboard, Scroll, Text, View, resource, signal } from "nsh";
+import { Scroll, Text, View, resource, signal } from "nsh";
 import { Dialog, Input } from "nsh/base";
-import { openPath } from "nsh/desktop";
+import { openPath, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Dialogs, Locations, type FolderLink, type Game, type SaveRule } from "engine-bridge";
 import { dialog, gameTitle, openRules, preferences, review } from "../state";
@@ -8,7 +8,7 @@ import { Icon } from "../ui/Icon";
 import { Button, ExperimentTag, IconButton, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { errorText, formatSize } from "../ui/format";
-import { grouped, item, popUp } from "../ui/popup";
+import { copyItem, grouped, item, popUp } from "../ui/popup";
 
 /** Where Steam looks for a game's saves, and folders linked into its cloud folder. */
 export function LocationsDialog(props: { game: Game }) {
@@ -136,10 +136,15 @@ function Links(props: { game: Game }) {
           link={link}
           onLink={() => void run(() => Locations.relink(props.game.appId, link.id))}
           onUpload={() => void run(() => upload(link))}
-          onCopy={() =>
+          onMenu={(entries) =>
             void run(async () => {
-              await Clipboard.writeText(await Locations.linkCommand(props.game.appId, link.id));
-              note.set(t("links.copied"));
+              const { make, junction, remove } = await Locations.linkCommands(props.game.appId, link.id);
+              const commands = copyItem([
+                [t(junction ? "links.makeAsAdmin" : "links.makeCommand"), make],
+                [t("links.makeCommand"), junction],
+                [t("links.removeCommand"), remove],
+              ]);
+              popUp(grouped([commands && { ...commands, label: t("links.copyCommand") }], entries));
             })
           }
           onUnlink={(forget) => void run(() => Locations.unlink(props.game.appId, link.id, forget))}
@@ -169,19 +174,14 @@ function Links(props: { game: Game }) {
   );
 }
 
-function LinkRow(props: { link: FolderLink; onLink: () => void; onUpload: () => void; onCopy: () => void; onUnlink: (forget: boolean) => void }) {
+function LinkRow(props: { link: FolderLink; onLink: () => void; onUpload: () => void; onMenu: (entries: (MenuItem | null)[]) => void; onUnlink: (forget: boolean) => void }) {
   const confirming = signal(false);
   const linked = () => props.link.state === "linked";
   const showMenu = () =>
-    popUp(
-      grouped(
-        [item("copy", t("links.copyCommand"), props.onCopy)],
-        [
-          linked() ? item("x", t("links.unlink"), () => props.onUnlink(false)) : null,
-          item("trash-2", t(linked() ? "links.unlinkAndForget" : "links.forget"), () => props.onUnlink(true)),
-        ],
-      ),
-    );
+    props.onMenu([
+      linked() ? item("x", t("links.unlink"), () => props.onUnlink(false)) : null,
+      item("trash-2", t(linked() ? "links.unlinkAndForget" : "links.forget"), () => props.onUnlink(true)),
+    ]);
   return (
     <View class="gap-2">
       <View class="flex-row items-center gap-2">

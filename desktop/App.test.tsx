@@ -233,7 +233,7 @@ async function openApp(setup: Setup = {}) {
         "Locations.links": async () => setup.links ?? [],
         "Locations.files": async () => setup.folder ?? [],
         "Locations.link": async (...link: unknown[]) => void kept.push(link),
-        "Locations.linkCommand": async () => "ln -s '/a' '/b'",
+        "Locations.linkCommands": async () => ({ make: "ln -s '/a' '/b'", remove: "rm '/b'" }),
         "Locations.unlink": async (_app: number, id: string, forget: boolean) => void unlinked.push([id, forget]),
         "Locations.relink": async (_app: number, id: string) => void linked.push(id),
         "Locations.importRules": async (_app: number, path: string) => {
@@ -475,7 +475,7 @@ test("a link is taken away and stays in the list, and its command can be copied"
   const { app, unlinked } = await openGame({ links: [{ id: "1", localFolder: "/mods", cloudFolder: "mods", filesInSteam: false, state: "linked" }] });
   await app.press("label:Save Locations");
   await app.press("label:More for /mods");
-  await app.chooseMenuItem("Copy the Command That Makes It");
+  await app.chooseMenuItem("Copy Command > Make the Link");
   expect(app.clipboard()).toBe("ln -s '/a' '/b'");
   await app.press("label:More for /mods");
   await app.chooseMenuItem("Remove the Link, Keep It in the List");

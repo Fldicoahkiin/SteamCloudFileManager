@@ -2497,11 +2497,17 @@ links.more:
     en: "More for %{folder}"
     zh: "%{folder} 的更多操作"
 links.copyCommand:
-    en: "Copy the Command That Makes It"
-    zh: "复制建立链接的命令"
-links.copied:
-    en: "Command copied."
-    zh: "命令已复制。"
+    en: "Copy Command"
+    zh: "复制命令"
+links.makeCommand:
+    en: "Make the Link"
+    zh: "建立链接"
+links.makeAsAdmin:
+    en: "Make the Link (Administrator or Developer Mode)"
+    zh: "建立链接（管理员或开发者模式）"
+links.removeCommand:
+    en: "Remove the Link"
+    zh: "去掉链接"
 links.unlink:
     en: "Remove the Link, Keep It in the List"
     zh: "去掉链接，保留记录"
