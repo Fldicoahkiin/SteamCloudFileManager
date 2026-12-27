@@ -879,6 +879,8 @@ pub(crate) mod tests {
         pub(crate) lists_without_reply: Mutex<usize>,
         pub(crate) calls: Mutex<Vec<(String, Vec<u8>)>>,
         pub(crate) sent: Mutex<Vec<u8>>,
+        /// 云端改动时调用；用来看那一刻的本地文件。
+        pub(crate) on_change: Mutex<Option<Box<dyn Fn() + Send>>>,
     }
 
     impl FakeSteam {
@@ -928,6 +930,9 @@ pub(crate) mod tests {
             }
             if !self.stuck.contains(&name) {
                 edit(&mut lock(&self.files));
+                if let Some(look) = &*lock(&self.on_change) {
+                    look();
+                }
             }
             if self.silent.contains(&name) {
                 bail!("no reply");

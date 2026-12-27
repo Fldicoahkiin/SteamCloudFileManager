@@ -174,6 +174,16 @@ impl Computer {
         }
     }
 
+    // 云端变的那一刻，本地文件的内容
+    fn local_when_the_cloud_changes(&self, name: &str) -> Arc<Mutex<Option<Vec<u8>>>> {
+        let seen = Arc::new(Mutex::new(Some(b"never looked".to_vec())));
+        let (path, found) = (self.local(name), seen.clone());
+        *self.steam.steam().on_change.lock().unwrap() = Some(Box::new(move || {
+            *found.lock().unwrap() = std::fs::read(&path).ok();
+        }));
+        seen
+    }
+
     fn delete(&self, name: &str) -> Change {
         Change {
             cloud: Some(CloudChange::Delete),
@@ -431,7 +441,32 @@ fn restoring_replaces_both_sides_and_keeps_what_was_there() {
 }
 
 #[test]
-fn the_local_file_stays_when_the_cloud_refuses_the_upload() {
+fn a_restored_file_is_in_place_when_steam_notices_the_cloud_changed() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", b"local before");
+    let seen = computer.local_when_the_cloud_changes("a");
+
+    computer.change(vec![computer.restore("a", b"restored")]);
+
+    assert_eq!(*seen.lock().unwrap(), Some(b"restored".to_vec()));
+}
+
+#[test]
+fn a_file_deleted_on_both_sides_is_gone_when_steam_notices_the_cloud_changed() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    computer.save("a", b"not uploaded yet");
+    let seen = computer.local_when_the_cloud_changes("a");
+
+    computer.change(vec![Change {
+        cloud: Some(CloudChange::Delete),
+        ..computer.trash("a")
+    }]);
+
+    assert_eq!(*seen.lock().unwrap(), None);
+}
+
+#[test]
+fn a_file_the_cloud_refuses_says_that_this_computer_has_it() {
     let computer = Computer::new(FakeSteam {
         refused: vec!["a"],
         ..FakeSteam::with(&["a"])
@@ -440,8 +475,22 @@ fn the_local_file_stays_when_the_cloud_refuses_the_upload() {
 
     let operation = computer.change(vec![computer.restore("a", b"restored")]);
 
+    assert_eq!(operation.state_of("a"), FileState::Failed);
+    let error = operation.files[0].error.as_deref().unwrap();
+    assert!(error.contains("这台电脑上"), "{error}");
+    assert_eq!(std::fs::read(computer.local("a")).unwrap(), b"restored");
+}
+
+#[test]
+fn the_cloud_file_stays_when_the_local_one_cannot_be_replaced() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    let restore = computer.restore("a", b"restored");
+    std::fs::create_dir(computer.local("a")).unwrap();
+
+    let operation = computer.change(vec![restore]);
+
     assert_eq!(operation.state, OperationState::Failed);
-    assert_eq!(std::fs::read(computer.local("a")).unwrap(), b"local before");
+    assert_eq!(computer.cloud("a"), Some(content("a")));
 }
 
 #[test]

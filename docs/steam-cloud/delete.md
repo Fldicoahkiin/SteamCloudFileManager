@@ -48,7 +48,7 @@
 ## 文件为什么会回来
 
 - **只删了本地文件。** 云端还在，下次同步会重新下载。
-- **只删了云端，本地还在。** 下次玩这个游戏时，Steam 可能把本地文件重新上传（[Steam-Cloud-Delete](https://github.com/akuanoishi/Steam-Cloud-Delete) 的说明）。在 Windows 上测试时没有重新上传，见下文；自动云的文件待测：[W6](to-verify.md#w6)。
+- **只删了云端，本地还在。** 下次玩这个游戏时，Steam 可能把本地文件重新上传（[Steam-Cloud-Delete](https://github.com/akuanoishi/Steam-Cloud-Delete) 的说明）。在 Windows 上测试时没有重新上传，见下文；本地有没同步的改动时会马上重新上传，见[什么时候同步](sync.md#什么时候同步)；自动云的文件待测：[W6](to-verify.md#w6)。
 - **另一台设备还有副本。** 它没有同步到这次删除就运行了游戏，可能把旧文件传上去。删除时退出其他设备上的 Steam，删完后逐台上线并检查云存储页面。
 - **游戏自己重新生成。** 游戏启动时可能补上缺少的文件。
 

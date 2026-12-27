@@ -1,8 +1,8 @@
-//! 改动云端或本地的操作：核对、备份两侧、改云端、复查、改本地。
+//! 改动云端或本地的操作：核对、备份两侧、改本地、改云端、复查。
 
 use super::collect::outcome;
 use super::*;
-use crate::cloud_service::{RemoteFile, hex};
+use crate::cloud_service::{Batch, RemoteFile, hex};
 use crate::game_files::file_sha1;
 use crate::snapshot::{Side, SnapshotReason};
 use anyhow::{Context, bail};
@@ -39,12 +39,12 @@ pub(super) fn steps(changes: &[Change]) -> Vec<StepKind> {
         (StepKind::Check, true),
         (StepKind::Backup, true),
         (StepKind::BeginBatch, cloud),
+        (StepKind::WriteLocal, writes),
+        (StepKind::TrashLocal, trashes),
         (StepKind::Upload, uploads),
         (StepKind::Delete, deletes),
         (StepKind::CompleteBatch, cloud),
         (StepKind::Verify, cloud),
-        (StepKind::WriteLocal, writes),
-        (StepKind::TrashLocal, trashes),
     ]
     .into_iter()
     .filter_map(|(step, needed)| needed.then_some(step))
@@ -103,8 +103,12 @@ impl<S: SteamService> Runner<'_, S> {
             return Ok(OperationState::Cancelled);
         }
 
-        let failed = self.change_cloud(&files)?;
-        self.change_local(&files, failed)?;
+        // 这批改动一结束，Steam 马上开始同步。那时本地要已经是新的样子，否则 Steam 会报告冲突，或者把删掉的文件又传上去
+        let batch = self.begin_batch(&files)?;
+        let ready = self.change_local(&files)?;
+        if let Some(batch) = batch {
+            self.change_cloud(&files, &ready, &batch)?;
+        }
 
         let mut done = 0;
         self.recorder.update(|operation| {
@@ -267,11 +271,11 @@ impl<S: SteamService> Runner<'_, S> {
         Ok(())
     }
 
-    // 返回没有成功的文件
-    fn change_cloud(&self, files: &[Checked]) -> Result<HashSet<String>> {
+    // 向 Steam 登记要改的云端文件；不用改云端时为 `None`
+    fn begin_batch(&self, files: &[Checked]) -> Result<Option<Batch>> {
         let changed: Vec<&Checked> = files.iter().filter(|file| file.cloud.is_some()).collect();
         if changed.is_empty() {
-            return Ok(HashSet::new());
+            return Ok(None);
         }
         let service = self.service()?;
         let app_id = self.app.id;
@@ -282,7 +286,7 @@ impl<S: SteamService> Runner<'_, S> {
                 .map(|file| file.name().to_string())
                 .collect::<Vec<_>>()
         };
-        let batch = self.recorder.step(StepKind::BeginBatch, |step| {
+        self.recorder.step(StepKind::BeginBatch, |step| {
             // 备份要花时间，期间别的电脑可能传了新版本，它不在备份里
             let now = service.files(app_id);
             self.take_calls(step);
@@ -306,15 +310,22 @@ impl<S: SteamService> Runner<'_, S> {
             let batch = batch?;
             step.fact("batch_id", batch.id);
             step.fact("change_number", batch.change_number);
-            Ok(batch)
-        })?;
+            Ok(Some(batch))
+        })
+    }
 
+    // 改云端；`ready` 之外的文件本地没有改成，云端也不动
+    fn change_cloud(&self, files: &[Checked], ready: &HashSet<&str>, batch: &Batch) -> Result<()> {
+        let service = self.service()?;
+        let app_id = self.app.id;
+        let changed: Vec<&Checked> = files.iter().filter(|file| file.cloud.is_some()).collect();
         let mut errors: HashMap<&str, String> = HashMap::new();
         let mut tried: HashSet<&str> = HashSet::new();
         for (kind, uploads) in [(StepKind::Upload, true), (StepKind::Delete, false)] {
             let turn: Vec<&&Checked> = changed
                 .iter()
                 .filter(|file| matches!(file.cloud, Some(CloudChange::Upload(_))) == uploads)
+                .filter(|file| ready.contains(file.name()))
                 .collect();
             if turn.is_empty() {
                 continue;
@@ -380,8 +391,7 @@ impl<S: SteamService> Runner<'_, S> {
                 .map(|file| (file.filename, file.file_sha.to_lowercase()))
                 .collect())
         })?;
-        let mut failed = HashSet::new();
-        for file in &changed {
+        for file in changed.iter().filter(|file| tried.contains(file.name())) {
             let name = file.name();
             let now = live.get(name);
             let succeeded = match file.cloud {
@@ -389,33 +399,37 @@ impl<S: SteamService> Runner<'_, S> {
                 _ => now.is_none(),
             };
             if succeeded {
+                self.recorder.set_file(name, FileState::Done, None);
                 continue;
             }
-            failed.insert(name.to_string());
-            if tried.contains(name) {
-                let error = errors.remove(name).unwrap_or_else(|| {
-                    say!(
-                        "Steam 接受了请求，但云端没有变化",
-                        "Steam accepted the request, but the cloud did not change"
-                    )
-                });
-                self.recorder.set_file(name, FileState::Failed, Some(error));
+            let mut error = errors.remove(name).unwrap_or_else(|| {
+                say!(
+                    "Steam 接受了请求，但云端没有变化",
+                    "Steam accepted the request, but the cloud did not change"
+                )
+            });
+            if file.local.is_some() {
+                error = say!(
+                    "{error}。这台电脑上的文件已经改好",
+                    "{error}. The file on this computer has been changed"
+                );
             }
+            self.recorder.set_file(name, FileState::Failed, Some(error));
         }
-        Ok(failed)
+        Ok(())
     }
 
-    // 云端没改成的文件，本地也不动，两侧保持原来的关系
-    fn change_local(&self, files: &[Checked], failed: HashSet<String>) -> Result<()> {
-        let ready: Vec<&Checked> = files
-            .iter()
-            .filter(|file| !failed.contains(file.name()))
-            .collect();
-        for file in ready.iter().filter(|file| file.local.is_none()) {
-            self.recorder.set_file(file.name(), FileState::Done, None);
+    // 改本地；返回可以接着改云端的文件
+    fn change_local<'c>(&self, files: &'c [Checked]) -> Result<HashSet<&'c str>> {
+        let mut ready = HashSet::new();
+        for file in files.iter().filter(|file| file.local.is_none()) {
+            ready.insert(file.name());
+            if file.cloud.is_none() {
+                self.recorder.set_file(file.name(), FileState::Done, None);
+            }
         }
         for (kind, trashes) in [(StepKind::WriteLocal, false), (StepKind::TrashLocal, true)] {
-            let turn: Vec<&&Checked> = ready
+            let turn: Vec<&Checked> = files
                 .iter()
                 .filter(|file| {
                     file.local
@@ -433,28 +447,33 @@ impl<S: SteamService> Runner<'_, S> {
                     }
                     let result = self.change_local_file(file);
                     self.take_calls(step);
-                    let (state, error) = match result {
-                        Ok(()) => (FileState::Done, None),
+                    match result {
+                        Ok(()) => {
+                            ready.insert(file.name());
+                            if file.cloud.is_none() {
+                                self.recorder.set_file(file.name(), FileState::Done, None);
+                            }
+                        }
                         Err(e) => {
                             let error = format!("{e:#}");
                             step.fail(error.clone());
-                            (FileState::Failed, Some(error))
+                            self.recorder
+                                .set_file(file.name(), FileState::Failed, Some(error));
                         }
-                    };
-                    self.recorder.set_file(file.name(), state, error);
+                    }
                 }
                 step.progress(turn.len(), turn.len());
                 Ok(())
             })?;
         }
-        Ok(())
+        Ok(ready)
     }
 
     fn change_local_file(&self, file: &Checked) -> Result<()> {
         let (Some(path), Some(change)) = (&file.local_path, file.local) else {
             return Ok(());
         };
-        // 传输期间链接可能被换掉，动手前再看一次
+        // 备份期间链接可能被换掉，动手前再看一次
         ensure!(
             (self.place)(self.app.id, file.name()).as_ref() == Some(path),
             say!(
@@ -465,10 +484,6 @@ impl<S: SteamService> Runner<'_, S> {
         match change {
             LocalChange::Write(source) => {
                 let data = source.read()?;
-                // 云端变了以后，Steam 可能已经先把新内容写到本地
-                if file_sha1(path).is_ok_and(|sha1| sha1 == source.sha1) {
-                    return Ok(());
-                }
                 unchanged(path, file.change)?;
                 replace(path, &data, source.time_or_now())
             }
@@ -482,7 +497,7 @@ impl<S: SteamService> Runner<'_, S> {
                 replace(path, &data, remote.timestamp)
             }
             LocalChange::Trash => {
-                // 云端删除以后，Steam 可能已经先删掉了本地文件
+                // 备份期间文件可能已经被删掉
                 if !path.exists() {
                     return Ok(());
                 }
