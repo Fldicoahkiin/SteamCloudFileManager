@@ -1,6 +1,9 @@
 // 日志管理模块
 use anyhow::Result;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 // 全局日志启用状态
@@ -20,7 +23,7 @@ pub fn is_log_config_changed() -> bool {
 
 // 设置日志启用状态
 pub fn set_log_enabled(enabled: bool) {
-    CURRENT_CONFIG.store(enabled, Ordering::Relaxed);
+    write_files(enabled);
 
     // 保存到配置文件
     if let Err(e) = crate::config::update_config(|config| {
@@ -28,6 +31,12 @@ pub fn set_log_enabled(enabled: bool) {
     }) {
         tracing::warn!("保存日志配置失败: {}", e);
     }
+}
+
+/// 从现在起写不写日志文件。
+pub fn write_files(enabled: bool) {
+    LOG_ENABLED.store(enabled, Ordering::Relaxed);
+    CURRENT_CONFIG.store(enabled, Ordering::Relaxed);
 }
 
 // 加载日志配置
@@ -114,59 +123,89 @@ pub fn open_log_directory() -> Result<()> {
     Ok(())
 }
 
-// 初始化日志系统
+// 日志文件长到这么大以后，下次启动另开一个，只留上一个
+const LARGEST_LOG: u64 = 5 * 1024 * 1024;
+
+// 初始化日志系统。日志文件随时能开关，不用重启
 pub fn init_logger() -> Result<()> {
+    use tracing_subscriber::Layer;
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
-    // 加载日志配置
     let log_enabled = load_log_config();
     LOG_ENABLED.store(log_enabled, Ordering::Relaxed);
     CURRENT_CONFIG.store(log_enabled, Ordering::Relaxed);
 
-    // 环境过滤器
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         "info,SteamCloudFileManager=debug,steam_cloud_engine=debug,ureq=warn,rustls=warn,tungstenite=warn".into()
     });
-
-    // 控制台输出层
     let console_layer = tracing_subscriber::fmt::layer()
         .with_target(true)
         .with_line_number(true)
         .with_thread_ids(false);
+    let file_layer = tracing_subscriber::fmt::layer()
+        .with_writer(LogFile::default())
+        .with_ansi(false)
+        .with_target(true)
+        .with_line_number(true)
+        .with_thread_ids(false)
+        .with_filter(tracing_subscriber::filter::filter_fn(|_| is_log_enabled()));
 
-    // 如果启用日志文件，添加文件输出层
-    if log_enabled {
-        let log_file = get_current_log_file()?;
-
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_file)?;
-
-        let file_layer = tracing_subscriber::fmt::layer()
-            .with_writer(std::sync::Arc::new(file))
-            .with_ansi(false)
-            .with_target(true)
-            .with_line_number(true)
-            .with_thread_ids(false);
-
-        tracing_subscriber::registry()
-            .with(env_filter)
-            .with(console_layer)
-            .with(file_layer)
-            .init();
-
-        tracing::info!("日志文件: {}", log_file.display());
-    } else {
-        // 只有控制台输出
-        tracing_subscriber::registry()
-            .with(env_filter)
-            .with(console_layer)
-            .init();
-
-        tracing::info!("日志文件存储已禁用");
-    }
-
+    start_new_file_when_large(&get_current_log_file()?);
+    tracing_subscriber::registry()
+        .with(env_filter)
+        .with(console_layer)
+        .with(file_layer)
+        .try_init()?;
     Ok(())
+}
+
+fn start_new_file_when_large(path: &Path) {
+    let is_large = std::fs::metadata(path).is_ok_and(|file| file.len() > LARGEST_LOG);
+    if is_large && let Err(e) = std::fs::rename(path, path.with_extension("old.log")) {
+        eprintln!("{}: {e}", path.display());
+    }
+}
+
+// 写第一条时才打开，关着的时候不留空文件
+#[derive(Default)]
+struct LogFile {
+    file: OnceLock<Option<File>>,
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogFile {
+    type Writer = Box<dyn Write + 'a>;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        let file = self.file.get_or_init(|| {
+            let path = get_current_log_file().ok()?;
+            let mut options = std::fs::OpenOptions::new();
+            options.create(true).append(true).open(path).ok()
+        });
+        match file {
+            Some(file) => Box::new(file),
+            None => Box::new(std::io::sink()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_log_makes_room_for_a_new_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("app.log");
+        let file = File::create(&log).unwrap();
+        file.set_len(LARGEST_LOG).unwrap();
+        start_new_file_when_large(&log);
+        assert!(log.exists());
+
+        file.set_len(LARGEST_LOG + 1).unwrap();
+        start_new_file_when_large(&log);
+
+        assert!(!log.exists());
+        assert!(folder.path().join("app.old.log").exists());
+    }
 }

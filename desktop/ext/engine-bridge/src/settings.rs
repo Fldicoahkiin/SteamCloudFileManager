@@ -122,7 +122,9 @@ impl Settings {
                 config.steam.debug_port = debug_port;
                 config.steam.start_with_app = preferences.start_steam;
                 config.logging.enabled = preferences.log_files;
-            })
+            })?;
+            logger::write_files(preferences.log_files);
+            Ok(())
         })
         .await
     }

@@ -34,6 +34,9 @@ async fn off_ui<T: Send + 'static>(
             if let Err(e) = steam_cloud_engine::config::init_config() {
                 eprintln!("config.toml: {e:#}");
             }
+            if let Err(e) = steam_cloud_engine::logger::init_logger() {
+                eprintln!("app.log: {e:#}");
+            }
         });
         work()
     })
