@@ -16,6 +16,8 @@ pub enum OperationKind {
     AccountBackup,
     Export,
     CloudDelete,
+    /// Moves files that are only on this computer to its trash.
+    LocalDelete,
     Forget,
     Restore,
     Upload,
@@ -493,7 +495,7 @@ macro_rules! same_variants {
     };
 }
 
-same_variants!(OperationKind: Backup, AccountBackup, Export, CloudDelete, Forget, Restore, Upload, Download, SendBackups, FetchBackups);
+same_variants!(OperationKind: Backup, AccountBackup, Export, CloudDelete, LocalDelete, Forget, Restore, Upload, Download, SendBackups, FetchBackups);
 same_variants!(OperationState: Running, Done, Partial, Failed, Cancelled, Interrupted);
 same_variants!(StepKind: Check, Backup, Save, BeginBatch, Upload, Delete, CompleteBatch, Verify, WriteLocal, TrashLocal, Transfer);
 same_variants!(StepState: Pending, Running, Done, Failed, Skipped);
@@ -507,6 +509,7 @@ impl From<OperationKind> for engine::OperationKind {
             OperationKind::AccountBackup => Self::AccountBackup,
             OperationKind::Export => Self::Export,
             OperationKind::CloudDelete => Self::CloudDelete,
+            OperationKind::LocalDelete => Self::LocalDelete,
             OperationKind::Forget => Self::Forget,
             OperationKind::Restore => Self::Restore,
             OperationKind::Upload => Self::Upload,

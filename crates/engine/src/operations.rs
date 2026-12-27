@@ -30,6 +30,8 @@ pub enum OperationKind {
     /// 把云端的文件存到用户选的文件夹。
     Export,
     CloudDelete,
+    /// 只在这台电脑上的文件移到回收站。
+    LocalDelete,
     /// 移出云端：云端不再保存，本地留着。
     Forget,
     Restore,

@@ -419,6 +419,19 @@ test("a file that is only on this computer is added to the cloud, not put over a
   expect(asked[0].changes).toMatchObject([{ cloudName: "a.sav", cloudSeen: null, cloud: "upload" }]);
 });
 
+test("a file that is only on this computer is deleted here, without the experiment and without a word to the cloud", async () => {
+  const { app, asked } = await openGame({
+    preferences: { cloudChanges: false },
+    files: { files: [cloudFile("a.sav"), cloudFile("old.sav", { status: "localOnly", cloud: undefined })] },
+  });
+  await app.press("label:Select old.sav");
+  await app.press("Delete from This Computer…");
+  expect(app.shows("Moves 1 file (25 B) to the Trash.")).toBe(true);
+  await app.press("Back Up and Delete");
+  expect(asked[0].kind).toBe("localDelete");
+  expect(asked[0].changes).toMatchObject([{ cloudName: "old.sav", cloudSeen: null, cloud: null, local: "trash" }]);
+});
+
 test("the list has the size of each side, and one size while the details are open", async () => {
   const { app } = await openGame({
     files: { files: [cloudFile("a.sav", { status: "different", cloud: { size: 70, time: TIME, sha1: "new" }, local: { size: 30, time: TIME, sha1: "old" } })] },

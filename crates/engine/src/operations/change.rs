@@ -11,6 +11,13 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(not(test))]
+use trash::delete as move_to_trash;
+
+// 测试不往用户的回收站里放东西
+#[cfg(test)]
+use std::fs::remove_file as move_to_trash;
+
 pub(super) fn steps(changes: &[Change]) -> Vec<StepKind> {
     let any = |test: fn(&Change) -> bool| changes.iter().any(test);
     let uploads = any(|change| matches!(change.cloud, Some(CloudChange::Upload(_))));
@@ -118,9 +125,15 @@ impl<S: SteamService> Runner<'_, S> {
         if changes.is_empty() {
             bail!(say!("没有选择文件", "No files were selected"));
         }
-        let needs_cloud = changes.iter().any(|change| {
-            change.cloud.is_some() || matches!(change.local, Some(LocalChange::WriteCloud))
-        });
+        // 删本地文件也要看云端：云端还有它时，Steam 下次同步会把那一份也删掉
+        let uses_cloud = |change: &Change| {
+            change.cloud.is_some()
+                || matches!(
+                    change.local,
+                    Some(LocalChange::WriteCloud | LocalChange::Trash)
+                )
+        };
+        let needs_cloud = changes.iter().any(uses_cloud);
         let mut live: HashMap<String, RemoteFile> = HashMap::new();
         if needs_cloud {
             for file in self.service()?.files(self.app.id)? {
@@ -133,15 +146,13 @@ impl<S: SteamService> Runner<'_, S> {
             let name = &change.cloud_name;
             let remote = live.remove(name);
             let sha = remote.as_ref().map(|file| file.file_sha.to_lowercase());
-            let uses_cloud =
-                change.cloud.is_some() || matches!(change.local, Some(LocalChange::WriteCloud));
             // 重试时，上次可能已经改好了一侧
             let already = match &change.cloud {
                 Some(CloudChange::Upload(source)) => sha.as_ref() == Some(&source.sha1),
                 Some(CloudChange::Delete | CloudChange::Forget) => sha.is_none(),
                 None => false,
             };
-            if uses_cloud && !already && sha != change.cloud_seen {
+            if uses_cloud(change) && !already && sha != change.cloud_seen {
                 bail!(say!(
                     "云端文件在确认之后变了: {name}",
                     "The file in the cloud changed after you confirmed: {name}"
@@ -463,7 +474,7 @@ impl<S: SteamService> Runner<'_, S> {
                     return Ok(());
                 }
                 unchanged(path, file.change)?;
-                trash::delete(path).with_context(|| {
+                move_to_trash(path).with_context(|| {
                     say!(
                         "无法移到回收站",
                         "Could not move the file to the recycle bin"

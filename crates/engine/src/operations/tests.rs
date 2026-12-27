@@ -181,6 +181,13 @@ impl Computer {
         }
     }
 
+    fn trash(&self, name: &str) -> Change {
+        Change {
+            local: Some(LocalChange::Trash),
+            ..self.seen(name)
+        }
+    }
+
     // 用 `data` 替换两侧
     fn restore(&self, name: &str, data: &[u8]) -> Change {
         let path = self.folder.path().join(format!("source of {name}"));
@@ -220,6 +227,40 @@ fn only_the_confirmed_files_are_deleted_after_a_backup() {
     assert_eq!(deletes[0].upload_batch_id, 42);
     let snapshot = &computer.snapshots().list(7)[0];
     assert_eq!(snapshot.manifest.files[0].cloud_name, "b");
+}
+
+#[test]
+fn a_file_that_is_only_here_is_deleted_after_a_backup() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    let path = computer.save("old", b"progress");
+
+    let operation = computer.perform(
+        OperationKind::LocalDelete,
+        Task::Change {
+            changes: vec![computer.trash("old")],
+        },
+    );
+
+    assert_eq!(operation.state, OperationState::Done);
+    assert!(!path.exists());
+    let snapshot = &computer.snapshots().list(7)[0];
+    assert_eq!(snapshot.manifest.files[0].cloud_name, "old");
+    assert!(computer.steam.steam().calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_local_file_is_kept_when_the_cloud_turns_out_to_have_it() {
+    let computer = Computer::new(FakeSteam::with(&["a"]));
+    let path = computer.save("a", b"progress");
+    let change = Change {
+        cloud_seen: None,
+        ..computer.trash("a")
+    };
+
+    let operation = computer.change(vec![change]);
+
+    assert_eq!(operation.state, OperationState::Failed);
+    assert!(path.exists());
 }
 
 #[test]

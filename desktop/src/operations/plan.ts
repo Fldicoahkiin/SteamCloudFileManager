@@ -29,7 +29,7 @@ function base(file: CloudFile): PlannedChange {
   };
 }
 
-export type SelectionKind = Extract<OperationKind, "cloudDelete" | "forget" | "upload" | "download">;
+export type SelectionKind = Extract<OperationKind, "cloudDelete" | "localDelete" | "forget" | "upload" | "download">;
 
 /** Whether `kind` makes sense for the file as it is now. */
 export function applies(kind: SelectionKind, file: CloudFile): boolean {
@@ -37,6 +37,8 @@ export function applies(kind: SelectionKind, file: CloudFile): boolean {
     case "cloudDelete":
     case "forget":
       return file.cloud?.sha1 != null;
+    case "localDelete":
+      return file.status === "localOnly" && file.localPath != null;
     case "upload":
       return file.local != null && file.localPath != null && file.status !== "synced";
     case "download":
@@ -54,11 +56,14 @@ export function wording(kind: SelectionKind, files: CloudFile[]): SelectionKind 
 export function planSelection(kind: SelectionKind, files: CloudFile[], trashLocal: boolean): PlannedFile[] {
   return files.map((file) => {
     const change = base(file);
-    const shown = kind === "upload" ? file.local : file.cloud;
+    const shown = kind === "upload" || kind === "localDelete" ? file.local : file.cloud;
     switch (kind) {
       case "cloudDelete":
         change.cloud = "delete";
         change.local = trashLocal && file.local && file.localPath ? "trash" : null;
+        break;
+      case "localDelete":
+        change.local = "trash";
         break;
       case "forget":
         change.cloud = "forget";
@@ -155,11 +160,12 @@ export function cloudFolder(cloudName: string): string {
 /** The requests a plan sends, in order. */
 export function requestsOf(changes: PlannedChange[]): string[] {
   const changesCloud = changes.some((change) => change.cloud);
-  const needsCloud = changesCloud || changes.some((change) => change.local === "writeCloud");
+  const downloads = changesCloud || changes.some((change) => change.local === "writeCloud");
+  const needsCloud = downloads || changes.some((change) => change.local === "trash");
   if (!needsCloud) return [];
   return [
     "Cloud.EnumerateUserFiles#1",
-    "HTTPS GET + SHA-1",
+    ...(downloads ? ["HTTPS GET + SHA-1"] : []),
     ...(changesCloud ? ["Cloud.BeginAppUploadBatch#1"] : []),
     ...(changes.some((change) => change.cloud === "upload")
       ? ["Cloud.ClientBeginFileUpload#1", "HTTPS PUT", "Cloud.ClientCommitFileUpload#1"]

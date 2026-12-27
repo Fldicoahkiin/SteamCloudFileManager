@@ -182,8 +182,8 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
         only && inspected() !== only ? item("file", t("action.details"), () => inspectedName.set(only.cloudName)) : null,
       ],
       experiment
-        ? [changeItem("cloud-off", "forget", files), changeItem("trash-2", "cloudDelete", files)]
-        : [item("flask-conical", t("menu.turnOnChanges"), () => dialog.set({ kind: "settings", section: "experiments" }))],
+        ? [changeItem("cloud-off", "forget", files), changeItem("trash-2", "cloudDelete", files), changeItem("trash-2", "localDelete", files)]
+        : [changeItem("trash-2", "localDelete", files), item("flask-conical", t("menu.turnOnChanges"), () => dialog.set({ kind: "settings", section: "experiments" }))],
     );
   };
   const invertItem = () => {
@@ -218,8 +218,14 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
     if (files.length > 0) review(props.game, { kind: "upload", picked: files });
   };
 
+  // Files that are only on this computer are deleted here; as soon as one is in the cloud, it is about the cloud.
+  const deletion = (): SelectionKind | null => {
+    if (preferences().cloudChanges && suited("cloudDelete", picked()).length > 0) return "cloudDelete";
+    return picked().length > 0 && suited("localDelete", picked()).length === picked().length ? "localDelete" : null;
+  };
   const deletePicked = () => {
-    if (preferences().cloudChanges && suited("cloudDelete", picked()).length > 0) ask("cloudDelete", picked());
+    const kind = deletion();
+    if (kind) ask(kind, picked());
   };
   // An open dialog has the keys to itself, Escape first of all.
   const shortcuts = () => [
@@ -295,15 +301,15 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
           <Button variant="ghost" label={t("action.uncheck")} onPress={() => checked.set(new Set())} />
           <Button icon="archive" label={t("action.backup")} onPress={() => void backUp(props.game, picked().map((file) => file.cloudName))} />
           <IconButton icon="ellipsis" label={t("action.more")} onPress={() => popUp(grouped(menuItems(picked()), [invertItem()]))} />
-          {preferences().cloudChanges ? (
+          {preferences().cloudChanges || deletion() ? (
             <>
               <View class="mx-1 h-5 w-px bg-border" />
               <Button
                 variant="danger"
                 icon="trash-2"
-                label={t("action.cloudDelete")}
-                disabled={steam()?.online === true && suited("cloudDelete", picked()).length === 0}
-                onPress={() => ask("cloudDelete", picked())}
+                label={t(deletion() === "localDelete" ? "action.localDelete" : "action.cloudDelete")}
+                disabled={steam()?.online === true && deletion() === null}
+                onPress={() => ask(deletion() ?? "cloudDelete", picked())}
               />
             </>
           ) : null}

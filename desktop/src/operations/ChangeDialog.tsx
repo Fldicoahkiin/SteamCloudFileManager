@@ -45,6 +45,7 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
     const chosen = selection();
     return t(`change.${chosen ? wording(chosen.kind, chosen.files) : props.request.kind}.name`);
   };
+  const changesCloud = () => preferences().cloudChanges && props.request.kind !== "download" && props.request.kind !== "localDelete";
   const shared = { error: startError, onCancel: close, onConfirm: start };
   return (
     <Dialog
@@ -60,7 +61,7 @@ export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
       <View class="gap-1 px-5 pt-5">
         <View class="flex-row items-center gap-2">
           <Text role="header" class="flex-1 text-base font-semibold text-foreground">{title()}</Text>
-          {props.request.kind === "download" || !preferences().cloudChanges ? null : <ExperimentTag />}
+          {changesCloud() ? <ExperimentTag /> : null}
         </View>
         <Text class="text-sm text-muted-foreground">{`${gameTitle(props.game)} · App ${props.game.appId}`}</Text>
       </View>
@@ -100,6 +101,7 @@ interface PreviewProps {
 const totalSize = (files: PlannedFile[]) => formatSize(files.reduce((sum, file) => sum + file.size, 0));
 
 function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: CloudFile[] }) {
+  const isDelete = props.kind === "cloudDelete" || props.kind === "localDelete";
   const trashLocal = signal(false);
   const plan = computed(() => planSelection(props.kind, props.files, trashLocal()));
   const hasLocal = () => props.kind === "cloudDelete" && props.files.some((file) => file.local);
@@ -108,14 +110,19 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
   const cloudText = () =>
     added > 0 && added < props.files.length
       ? t("change.upload.adds", { added, replaced: props.files.length - added, size: totalSize(plan()) })
-      : counted(`change.${words}.cloud`, plan().length, { size: totalSize(plan()) });
-  const localText = () => (props.kind === "cloudDelete" && trashLocal() ? t("change.cloudDelete.trash", { bin: trashName() }) : t(`change.${words}.local`));
+      : words === "localDelete"
+        ? t("change.localDelete.cloud")
+        : counted(`change.${words}.cloud`, plan().length, { size: totalSize(plan()) });
+  const localText = () => {
+    if (words === "localDelete") return counted("change.localDelete.local", plan().length, { size: totalSize(plan()), bin: trashName() });
+    return words === "cloudDelete" && trashLocal() ? t("change.cloudDelete.trash", { bin: trashName() }) : t(`change.${words}.local`);
+  };
   return (
     <Preview
       {...props}
       plan={plan()}
-      danger={props.kind === "cloudDelete"}
-      icon={props.kind === "cloudDelete" ? "trash-2" : props.kind === "forget" ? "cloud-off" : props.kind === "upload" ? "arrow-up" : "arrow-down"}
+      danger={isDelete}
+      icon={isDelete ? "trash-2" : props.kind === "forget" ? "cloud-off" : props.kind === "upload" ? "arrow-up" : "arrow-down"}
       confirm={t(`change.${words}.confirm`)}
       cloud={cloudText()}
       local={localText()}

@@ -59,15 +59,19 @@ export function Inspector(props: {
 function NextSteps(props: { game: Game; file: CloudFile }) {
   const upload = () => preferences().cloudChanges && applies("upload", props.file);
   const download = () => applies("download", props.file);
+  const isOnlyHere = () => applies("localDelete", props.file);
   return (
     <>
-      {upload() || download() ? (
+      {upload() || download() || isOnlyHere() ? (
         <View class="gap-2">
           {download() ? (
             <Button icon="arrow-down" label={t(`action.${wording("download", [props.file])}`)} onPress={() => review(props.game, { kind: "download", files: [props.file] })} />
           ) : null}
           {upload() ? (
             <Button icon="arrow-up" label={t(`action.${wording("upload", [props.file])}`)} onPress={() => review(props.game, { kind: "upload", files: [props.file] })} />
+          ) : null}
+          {isOnlyHere() ? (
+            <Button variant="danger" icon="trash-2" label={t("action.localDelete")} onPress={() => review(props.game, { kind: "localDelete", files: [props.file] })} />
           ) : null}
         </View>
       ) : null}
@@ -108,6 +112,7 @@ const operationMoments: Record<OperationKind, { name: IconName; tone: Tone }> = 
   accountBackup: { name: "archive", tone: "synced" },
   export: { name: "download", tone: "muted-foreground" },
   cloudDelete: { name: "trash-2", tone: "destructive" },
+  localDelete: { name: "trash-2", tone: "destructive" },
   forget: { name: "cloud-off", tone: "muted-foreground" },
   restore: { name: "rotate-ccw", tone: "synced" },
   upload: { name: "arrow-up", tone: "local" },

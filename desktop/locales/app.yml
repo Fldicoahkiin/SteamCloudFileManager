@@ -2418,6 +2418,48 @@ game.collections:
 list.comma:
     en: ", "
     zh: "、"
+action.localDelete:
+    en: "Delete from This Computer…"
+    zh: "删除本地文件…"
+actionMany.localDelete:
+    en: "Delete %{count} Files from This Computer…"
+    zh: "删除 %{count} 个本地文件…"
+actionMany.localDelete.one:
+    en: "Delete 1 File from This Computer…"
+    zh: "删除 1 个本地文件…"
+change.localDelete.name:
+    en: "Delete from This Computer"
+    zh: "删除本地文件"
+change.localDelete.cloud:
+    en: "Not touched. The files are not in the cloud, which is checked once more first."
+    zh: "不改动。云端没有这些文件，删除前会再确认一次。"
+change.localDelete.local:
+    en: "Moves %{count} files (%{size}) to the %{bin}."
+    zh: "把 %{count} 个文件（%{size}）移到%{bin}。"
+change.localDelete.local.one:
+    en: "Moves 1 file (%{size}) to the %{bin}."
+    zh: "把 1 个文件（%{size}）移到%{bin}。"
+change.localDelete.confirm:
+    en: "Back Up and Delete"
+    zh: "备份并删除"
+outcome.localDelete.running:
+    en: "Deleting from this computer…"
+    zh: "正在删除本地文件…"
+outcome.localDelete.done:
+    en: "Deleted %{count} files from this computer. A backup is kept."
+    zh: "已删除 %{count} 个本地文件，备份已保留"
+outcome.localDelete.done.one:
+    en: "Deleted 1 file from this computer. A backup is kept."
+    zh: "已删除 1 个本地文件，备份已保留"
+outcome.localDelete.partial:
+    en: "Deleted %{count} of %{total} files from this computer"
+    zh: "删除了 %{total} 个本地文件中的 %{count} 个"
+outcome.localDelete.failed:
+    en: "The files could not be deleted. They are still on this computer."
+    zh: "没能删除，文件还在这台电脑上"
+fileMoment.localDelete:
+    en: "Deleted from this computer with this app"
+    zh: "用本程序删除了本地文件"
 summary.unsynced:
     en: "Steam never synced this game on this computer. Its files are only in the cloud."
     zh: "Steam 没在这台电脑上同步过这个游戏，文件只在云端。"
