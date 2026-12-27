@@ -179,21 +179,123 @@ fn same_name(cloud_name: &str) -> String {
 
 // 这台电脑上符合存档规则的文件：Root 和不含 Root 的名字
 fn saves_on_disk(steam: &VdfParser, app_id: u32, rules: &[SaveFileConfig]) -> Vec<(u32, String)> {
-    let folders = save_rules(steam, app_id, rules);
-    rules
-        .iter()
-        .zip(folders)
-        .filter_map(|(rule, found)| Some((rule, rule.root_type?.to_u32(), found.folder?)))
-        .flat_map(|(rule, root, folder)| {
-            let path = rule_path(steam, &rule.path);
-            files_below(&folder, rule)
-                .into_iter()
-                .map(move |name| match path.as_str() {
-                    "" | "." => (root, name),
-                    _ => (root, format!("{path}/{name}")),
-                })
+    let named = |rule: &SaveFileConfig| {
+        let found = save_rules(steam, app_id, std::slice::from_ref(rule)).pop()?;
+        let root = rule.root_type?.to_u32();
+        let below = name_below(&rule_path(steam, &rule.path));
+        let files = files_below(&found.folder?, rule).into_iter();
+        Some(files.map(move |name| (root, below(&name))))
+    };
+    rules.iter().filter_map(named).flatten().collect()
+}
+
+// 规则文件夹里的文件在 Root 下的名字
+fn name_below(path: &str) -> impl Fn(&str) -> String + use<> {
+    let folder = match path {
+        "" | "." => String::new(),
+        _ => format!("{path}/"),
+    };
+    move |name| format!("{folder}{name}")
+}
+
+/// 一条规则的文件在云端的哪个文件夹，例如 `%GameInstall%Saves/`。
+pub fn cloud_folder(steam: &VdfParser, rule: &SaveFileConfig) -> Option<String> {
+    let below = name_below(&rule_path(steam, &rule.path));
+    Some(cloud_name(rule.root_type?.to_u32(), &below("")))
+}
+
+/// 一条规则在这台电脑上找到的文件。
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuleFile {
+    pub cloud_name: String,
+    pub path: PathBuf,
+    pub size: u64,
+    /// Unix 秒。
+    pub time: Option<i64>,
+}
+
+/// 一条规则在这台电脑上对应的文件夹，和里面符合规则的文件，按名字排列。不看规则用于哪个系统。
+pub fn preview_rule(
+    steam: &VdfParser,
+    app_id: u32,
+    rule: &SaveFileConfig,
+) -> (Option<PathBuf>, Vec<RuleFile>) {
+    let here = SaveFileConfig {
+        platforms: Vec::new(),
+        ..rule.clone()
+    };
+    let folder = save_rules(steam, app_id, std::slice::from_ref(&here))
+        .pop()
+        .and_then(|rule| rule.folder);
+    let (Some(folder), Some(root)) = (folder, rule.root_type) else {
+        return (None, Vec::new());
+    };
+    let below = name_below(&rule_path(steam, &rule.path));
+    let mut names = files_below(&folder, &here);
+    names.sort();
+    let files = names
+        .into_iter()
+        .filter_map(|name| {
+            let path = folder.join(&name);
+            let version = local_version(&path, None)?;
+            Some(RuleFile {
+                cloud_name: cloud_name(root.to_u32(), &below(&name)),
+                path,
+                size: version.size?,
+                time: version.time,
+            })
         })
-        .collect()
+        .collect();
+    (Some(folder), files)
+}
+
+// 每个系统自己的 Root，用 Steamworks 的写法
+const ROOTS_HERE: &[&str] = if cfg!(target_os = "windows") {
+    &[
+        "WinAppDataLocalLow",
+        "WinAppDataLocal",
+        "WinAppDataRoaming",
+        "WinSavedGames",
+        "WinMyDocuments",
+        "WindowsHome",
+    ]
+} else if cfg!(target_os = "macos") {
+    &["MacAppSupport", "MacDocuments", "MacHome"]
+} else {
+    &["LinuxXdgDataHome", "LinuxXdgConfigHome", "LinuxHome"]
+};
+
+/// 规则里怎么写一个文件夹：Root 和它下面的路径。最靠近它的 Root 优先；哪个都到不了时为 `None`。
+pub fn rule_for_folder(
+    steam: &VdfParser,
+    app_id: u32,
+    folder: &Path,
+) -> Option<(&'static str, String)> {
+    let base = |root: &str| {
+        let rule = SaveFileConfig {
+            root: root.to_string(),
+            root_type: RootType::from_name(root),
+            ..Default::default()
+        };
+        preview_folder(steam, app_id, &rule)
+    };
+    std::iter::once("App Install Directory")
+        .chain(ROOTS_HERE.iter().copied())
+        .filter_map(|root| {
+            let base = base(root)?;
+            let path = folder.strip_prefix(&base).ok()?;
+            let parts: Option<Vec<&str>> = path.iter().map(|part| part.to_str()).collect();
+            Some((base.components().count(), root, parts?.join("/")))
+        })
+        // 一样近时用排在前面的
+        .rev()
+        .max_by_key(|(depth, _, _)| *depth)
+        .map(|(_, root, path)| (root, path))
+}
+
+fn preview_folder(steam: &VdfParser, app_id: u32, rule: &SaveFileConfig) -> Option<PathBuf> {
+    let rules = save_rules(steam, app_id, std::slice::from_ref(rule));
+    rules.into_iter().next()?.folder
 }
 
 // `folder` 里符合规则的文件，名字从 `folder` 算起，用 `/` 分隔。不跟着软链接走，免得绕圈
@@ -558,6 +660,30 @@ mod tests {
             status(Some(&version(3, 10, "aa")), Some(&version(3, 99, "aa"))),
             FileStatus::Synced
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_folder_is_named_from_the_nearest_root() {
+        let steam = tempfile::tempdir().unwrap();
+        let steam = VdfParser::at(steam.path(), "1");
+        // 一个没有替换规则的应用
+        let app = 990_001;
+        crate::path_resolver::set_root_overrides_cache(app, Vec::new());
+        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        let (folder, root) = if cfg!(target_os = "macos") {
+            ("Library/Application Support", "MacAppSupport")
+        } else {
+            (".config", "LinuxXdgConfigHome")
+        };
+
+        let named = |folder: PathBuf| rule_for_folder(&steam, app, &folder);
+
+        assert_eq!(
+            named(home.join(folder).join("Game/Saves")),
+            Some((root, "Game/Saves".to_string()))
+        );
+        assert_eq!(named(PathBuf::from("/somewhere/else")), None);
     }
 
     #[test]

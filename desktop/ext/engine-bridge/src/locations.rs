@@ -10,6 +10,7 @@ use steam_cloud_engine::{
     game_files, link_rules,
     path_resolver::{RootType, SaveFileConfig},
     symlink_manager::{LinkDirection, LinkStatus, SymlinkConfig, SymlinkManager},
+    ufs_text,
     vdf_parser::VdfParser,
 };
 
@@ -82,6 +83,35 @@ pub struct OwnRules {
     pub pending: bool,
     /// Why they cannot be written for this Steam; `null` when they can.
     pub problem: Option<String>,
+}
+
+/// A file on this computer that a rule takes.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RuleFile {
+    /// Its name in the cloud, such as `%GameInstall%Saves/1.sav`.
+    pub cloud_name: String,
+    /// In bytes.
+    pub size: f64,
+    /// Unix time in milliseconds.
+    pub time: Option<f64>,
+}
+
+/// What a rule finds on this computer.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RulePreview {
+    /// `null` when its root has no place here.
+    pub folder: Option<String>,
+    pub exists: bool,
+    /// Where its files are in the cloud, such as `%GameInstall%Saves/`; `null` for a root nobody knows.
+    pub cloud_folder: Option<String>,
+    pub files: Vec<RuleFile>,
+}
+
+/// Rules read out of a text.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ParsedRules {
+    pub rules: Vec<OwnRule>,
+    pub overrides: Vec<OwnOverride>,
 }
 
 /// How a link is right now.
@@ -197,24 +227,69 @@ impl Locations {
         .await
     }
 
-    /// The folder on this computer that a root and a path lead to; `null` when the root has none here.
-    pub async fn folder_of(
-        app_id: u32,
-        root: String,
-        path: String,
-    ) -> Result<Option<String>, String> {
+    /// What a rule finds on this computer, whichever systems it is for.
+    pub async fn preview(app_id: u32, rule: OwnRule) -> Result<RulePreview, String> {
         off_ui(move || {
             let rule = SaveFileConfig {
-                root_type: RootType::from_name(&root),
-                root,
-                path,
-                ..Default::default()
+                root_type: RootType::from_name(&rule.root),
+                root: rule.root,
+                path: rule.path,
+                pattern: rule.pattern,
+                platforms: Vec::new(),
+                recursive: rule.recursive,
             };
-            let found = game_files::save_rules(&VdfParser::new()?, app_id, &[rule]);
-            let folder = found.into_iter().next().and_then(|rule| rule.folder);
-            Ok(folder.map(|folder| folder.display().to_string()))
+            let steam = VdfParser::new()?;
+            let (folder, files) = game_files::preview_rule(&steam, app_id, &rule);
+            Ok(RulePreview {
+                cloud_folder: game_files::cloud_folder(&steam, &rule),
+                exists: folder.as_deref().is_some_and(|folder| folder.is_dir()),
+                folder: folder.map(|folder| folder.display().to_string()),
+                files: files
+                    .into_iter()
+                    .map(|file| RuleFile {
+                        cloud_name: file.cloud_name,
+                        size: file.size as f64,
+                        time: file.time.map(|seconds| seconds as f64 * 1000.0),
+                    })
+                    .collect(),
+            })
         })
         .await
+    }
+
+    /// The rule for everything in a folder of this computer; `null` when no root leads to it.
+    pub async fn rule_at(app_id: u32, folder: String) -> Result<Option<OwnRule>, String> {
+        off_ui(move || {
+            let found =
+                game_files::rule_for_folder(&VdfParser::new()?, app_id, &PathBuf::from(folder));
+            Ok(found.map(|(root, path)| OwnRule {
+                root: root.to_string(),
+                path,
+                pattern: "*".to_string(),
+                recursive: true,
+                platforms: Vec::new(),
+            }))
+        })
+        .await
+    }
+
+    /// Rules as the text Steam's data uses.
+    pub async fn rules_as_text(
+        rules: Vec<OwnRule>,
+        overrides: Vec<OwnOverride>,
+    ) -> Result<String, String> {
+        let rules: Vec<_> = rules.into_iter().map(SaveFileEntry::from).collect();
+        let overrides: Vec<_> = overrides.into_iter().map(RootOverrideEntry::from).collect();
+        Ok(ufs_text::entries_to_ufs_text(&rules, &overrides))
+    }
+
+    /// The rules in such a text.
+    pub async fn rules_from_text(text: String) -> Result<ParsedRules, String> {
+        let (rules, overrides) = ufs_text::parse_ufs_text(&text);
+        Ok(ParsedRules {
+            rules: rules.into_iter().map(OwnRule::from).collect(),
+            overrides: overrides.into_iter().map(OwnOverride::from).collect(),
+        })
     }
 
     /// The linked folders of a game.

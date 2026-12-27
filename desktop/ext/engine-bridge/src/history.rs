@@ -31,6 +31,8 @@ pub enum SyncAction {
     DeletedInCloud,
     DeletedLocally,
     Forgotten,
+    /// Steam's servers do not take the file.
+    Refused,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -376,6 +378,7 @@ impl From<&cloud_log::SyncEvent> for SyncEvent {
                 Action::DeletedInCloud => SyncAction::DeletedInCloud,
                 Action::DeletedLocally => SyncAction::DeletedLocally,
                 Action::Forgotten => SyncAction::Forgotten,
+                Action::Refused => SyncAction::Refused,
             },
             file: event.file.clone(),
         }

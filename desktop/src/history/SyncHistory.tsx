@@ -10,7 +10,7 @@ import { counted } from "../ui/counted";
 import { errorText, formatClock, formatDuration, formatTime } from "../ui/format";
 import { copyItem, grouped, popUp } from "../ui/popup";
 
-const actions: SyncAction[] = ["uploaded", "downloaded", "deletedInCloud", "deletedLocally", "forgotten"];
+const actions: SyncAction[] = ["uploaded", "downloaded", "deletedInCloud", "deletedLocally", "forgotten", "refused"];
 
 /** Nothing was moved, and nothing went wrong. */
 export function isRoutine(session: SyncGlance | SyncSession): boolean {
@@ -31,6 +31,7 @@ export function syncText(session: SyncGlance | SyncSession): string {
 
 function look(session: SyncSession): { name: IconName; tone: Tone } {
   if (session.outcome === "failed") return { name: "circle-x", tone: "destructive" };
+  if (session.events.some((event) => event.action === "refused")) return { name: "circle-x", tone: "destructive" };
   if (session.events.some((event) => event.action === "deletedLocally" || event.action === "deletedInCloud")) {
     return { name: "trash-2", tone: "destructive" };
   }

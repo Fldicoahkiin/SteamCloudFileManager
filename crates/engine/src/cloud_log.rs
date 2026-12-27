@@ -26,6 +26,8 @@ pub enum SyncAction {
     DeletedInCloud,
     DeletedLocally,
     Forgotten,
+    /// 服务器不收这个文件，云端没有它。
+    Refused,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +144,7 @@ impl SyncSession {
             ("Delete OK for file ", SyncAction::DeletedInCloud),
             ("Locally deleted file ", SyncAction::DeletedLocally),
             ("Need to forget file ", SyncAction::Forgotten),
+            ("Upload No match for file ", SyncAction::Refused),
         ] {
             if let Some(file) = message.strip_prefix(prefix) {
                 self.events.push(SyncEvent {
@@ -239,6 +242,17 @@ mod tests {
             ]
         );
         assert!(sessions[3].conflict);
+    }
+
+    #[test]
+    fn a_file_the_servers_refuse_is_told_apart_from_an_upload() {
+        let log = "\
+[2026-12-27 10:16:15] [AppID 480] Starting sync (up,AC Exit)
+[2026-12-27 10:16:19] [AppID 480] Upload No match for file %WinAppDataLocal%scfm/1.txt
+";
+        let session = &parse(log, |id| id == 480)[&480][0];
+        assert_eq!(session.events[0].action, SyncAction::Refused);
+        assert_eq!(session.events[0].file, "%WinAppDataLocal%scfm/1.txt");
     }
 
     #[test]

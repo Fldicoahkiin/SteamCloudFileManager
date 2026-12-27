@@ -100,6 +100,7 @@ const actionIcons: Record<SyncAction, { name: IconName; tone: Tone }> = {
   deletedInCloud: { name: "trash-2", tone: "destructive" },
   deletedLocally: { name: "trash-2", tone: "destructive" },
   forgotten: { name: "cloud-off", tone: "muted-foreground" },
+  refused: { name: "circle-x", tone: "destructive" },
 };
 
 const operationMoments: Record<OperationKind, { name: IconName; tone: Tone }> = {

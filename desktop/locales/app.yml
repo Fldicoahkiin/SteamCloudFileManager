@@ -879,9 +879,6 @@ settings.notificationsText:
 settings.notificationsDenied:
     en: "The system blocks notifications from this app. Allow them in the system settings first."
     zh: "系统不允许本软件发通知，请先在系统设置里允许。"
-settings.version:
-    en: "Version %{version}"
-    zh: "版本 %{version}"
 settings.updates:
     en: "Updates"
     zh: "更新"
@@ -1105,8 +1102,8 @@ rules.title:
     en: "Save Rules"
     zh: "存档规则"
 rules.open:
-    en: "Edit Save Rules…"
-    zh: "编辑存档规则…"
+    en: "Rules and VDF…"
+    zh: "存档规则和 VDF…"
 rules.back:
     en: "Back to the game"
     zh: "回到游戏"
@@ -1230,9 +1227,6 @@ locations.quota:
 locations.quotaFiles:
     en: "Steam keeps up to %{size} in %{count} files for this game."
     zh: "Steam 给这个游戏的上限是 %{size}、%{count} 个文件。"
-locations.otherSystems:
-    en: "%{count} rules are for other systems."
-    zh: "有 %{count} 条规则用于其他系统。"
 links.title:
     en: "Linked folders"
     zh: "链接的文件夹"
@@ -2265,3 +2259,126 @@ summary.lastQuietSync:
 menu.gameCloudPage:
     en: "Open This Game's Cloud Page in Steam"
     zh: "在 Steam 里打开它的云存储页面"
+rules.look:
+    en: "How to show the rules"
+    zh: "规则的显示方式"
+rules.map:
+    en: "Diagram"
+    zh: "图示"
+rules.noFolder:
+    en: "The folder does not exist yet"
+    zh: "文件夹还不存在"
+rules.noFiles:
+    en: "No matching files in it"
+    zh: "里面没有符合的文件"
+rules.withFolders:
+    en: "with subfolders"
+    zh: "包含子文件夹"
+rules.thisFolder:
+    en: "this folder only"
+    zh: "只看这一层"
+rules.noneInCloud:
+    en: "No files yet"
+    zh: "还没有文件"
+rules.refusedHere:
+    en: "Refused by Steam's servers"
+    zh: "被服务器拒收"
+rules.others:
+    en: "%{count} rules for other systems"
+    zh: "其他系统的 %{count} 条规则"
+rules.others.one:
+    en: "1 rule for other systems"
+    zh: "其他系统的 1 条规则"
+rules.waiting:
+    en: "The %{count} rules you added earlier are not in use while this is off."
+    zh: "你以前加过 %{count} 条规则，功能关着时不起作用。"
+rules.waiting.one:
+    en: "The rule you added earlier is not in use while this is off."
+    zh: "你以前加过 1 条规则，功能关着时不起作用。"
+rules.addFolder:
+    en: "Choose a Folder to Sync…"
+    zh: "选一个要同步的文件夹…"
+rules.addByHand:
+    en: "Fill In by Hand"
+    zh: "手动填写"
+rules.pick:
+    en: "Choose a folder with saves"
+    zh: "选一个放存档的文件夹"
+rules.outOfReach:
+    en: "Steam's rules cannot name this folder. It has to be inside the game's folder or your own user folder."
+    zh: "Steam 的规则写不出这个文件夹：它必须在游戏的安装目录或你的用户文件夹里。"
+rules.folder:
+    en: "Folder"
+    zh: "文件夹"
+rules.everything:
+    en: "Everything · %{count}"
+    zh: "全部 · %{count}"
+rules.edit:
+    en: "Change this rule"
+    zh: "修改这条规则"
+rules.clear:
+    en: "Remove All"
+    zh: "全部去掉"
+rules.stepSaved:
+    en: "Kept in this app"
+    zh: "存在本软件里"
+rules.stepSavedYes:
+    en: "Saved"
+    zh: "已保存"
+rules.stepSavedNot:
+    en: "Not saved yet"
+    zh: "还没保存"
+rules.stepSteam:
+    en: "Written into Steam's data"
+    zh: "写进 Steam 的游戏信息"
+rules.stepSteamYes:
+    en: "appinfo.vdf has them"
+    zh: "appinfo.vdf 里已经有了"
+rules.stepSteamNot:
+    en: "Happens when this app restarts Steam"
+    zh: "由本软件重启 Steam 时写入"
+rules.stepServers:
+    en: "Taken by Steam's servers"
+    zh: "服务器接收文件"
+rules.stepServersNone:
+    en: "Shows after you start and quit the game"
+    zh: "启动并退出一次游戏后才知道"
+rules.text:
+    en: "Your rules as VDF"
+    zh: "你加的规则的 VDF 原文"
+rules.takeText:
+    en: "Use This Text"
+    zh: "采用这段文字"
+rules.onSystem:
+    en: "On %{system}"
+    zh: "在 %{system} 上"
+syncAction.refused:
+    en: "Refused by servers"
+    zh: "服务器拒收"
+syncCount.refused:
+    en: "%{count} files refused by Steam's servers"
+    zh: "服务器拒收 %{count} 个文件"
+syncCount.refused.one:
+    en: "1 file refused by Steam's servers"
+    zh: "服务器拒收 1 个文件"
+menu.hide:
+    en: "Hide Steam Cloud File Manager"
+    zh: "隐藏 Steam 云存档管理器"
+menu.quitApp:
+    en: "Quit Steam Cloud File Manager"
+    zh: "退出 Steam 云存档管理器"
+about.license:
+    en: "Free software under the GPL-3.0"
+    zh: "以 GPL-3.0 许可发布的自由软件"
+about.valve:
+    en: "Not affiliated with Valve. Steam is a trademark of Valve."
+    zh: "与 Valve 无关。Steam 是 Valve 的商标。"
+rules.list:
+    en: "List the files"
+    zh: "列出文件"
+rules.noRoot:
+    en: "Steam's own folder for the game"
+    zh: "Steam 给游戏的文件夹"
+rules.notHere:
+    en: "Not used on this computer"
+    zh: "这台电脑用不到"

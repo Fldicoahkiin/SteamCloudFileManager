@@ -1,17 +1,17 @@
-import { Scroll, Text, View, effect, resource, signal, untracked, type Signal } from "nsh";
+import { Clipboard, Scroll, Text, View, computed, effect, platform, resource, signal, untracked, type Signal } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
-import { Input, Select, TitleBar } from "nsh/base";
+import { Collapsible, Input, Select, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import { Locations, type Game, type OwnOverride, type OwnRule } from "engine-bridge";
+import { Dialogs, History, Library, Locations, type CloudFile, type Game, type OwnOverride, type OwnRule, type RulePreview, type SaveRule } from "engine-bridge";
 import { useRestart } from "../connection/Lifecycle";
 import { gameTitle, page, preferences, running, savePreferences } from "../state";
-import { Icon } from "../ui/Icon";
-import { Button, Checkbox, ExperimentTag, IconButton, Loading, Switch } from "../ui/controls";
+import { Icon, type IconName, type Tone } from "../ui/Icon";
+import { Disclosure } from "../ui/Disclosure";
+import { counted } from "../ui/counted";
+import { Button, Checkbox, ExperimentTag, IconButton, Loading, Segments, Switch } from "../ui/controls";
 import { errorText } from "../ui/format";
-
-const systems = ["windows", "macos", "linux"] as const;
-type System = (typeof systems)[number];
-const systemName: Record<System, string> = { windows: "Windows", macos: "macOS", linux: "Linux" };
+import { RuleFlow } from "./RuleFlow";
+import { patternsOf, rowsOf, systemName, systems, takes, type System } from "./matching";
 
 /** The roots Steamworks offers, with the system each belongs to. */
 const roots: { name: string; system?: System }[] = [
@@ -34,31 +34,52 @@ const roots: { name: string; system?: System }[] = [
 const newRule: OwnRule = { root: "App Install Directory", path: "", pattern: "*", recursive: true, platforms: [] };
 const newOverride: OwnOverride = { root: "WinMyDocuments", system: "macos", newRoot: "MacAppSupport", addPath: "", find: "", replace: "" };
 
+type Look = "map" | "text";
+
 /** Where Steam looks for a game's saves: the developer's rules, and the ones the user adds after them. */
 export function RulesPage(props: { game: Game }) {
+  const look = signal<Look>("map");
+  const listed = resource(
+    () => props.game.appId,
+    (appId) => Library.files(appId),
+  );
+  const files = () => listed()?.files ?? null;
   return (
     <View class="flex-1 bg-background">
       <TitleBar class="h-12 flex-row items-center gap-2 border-b border-border px-4">
         <IconButton icon="chevron-left" label={t("rules.back")} onPress={() => page.set("games")} />
         <Text role="header" class="truncate text-base font-semibold text-foreground">{t("rules.title")}</Text>
         <Text class="flex-1 truncate text-sm text-muted-foreground">{`${gameTitle(props.game)} · App ${props.game.appId}`}</Text>
-        <ExperimentTag />
+        <View>
+          <Segments<Look>
+            label={t("rules.look")}
+            value={look()}
+            onChange={(next) => look.set(next)}
+            items={[
+              { id: "map", label: t("rules.map") },
+              { id: "text", label: "VDF" },
+            ]}
+          />
+        </View>
       </TitleBar>
       <Scroll class="flex-1">
-        <View class="mx-auto w-full max-w-[760px] gap-7 px-8 py-7">
-          <Developers appId={props.game.appId} />
-          {preferences().ownRules ? <Mine appId={props.game.appId} /> : <TurnOn />}
+        <View class="mx-auto w-full max-w-[860px] gap-8 px-8 py-7">
+          <Developers appId={props.game.appId} files={files()} look={look()} />
+          {preferences().ownRules ? <Mine appId={props.game.appId} files={files()} look={look()} /> : <TurnOn appId={props.game.appId} files={files()} />}
         </View>
       </Scroll>
     </View>
   );
 }
 
-function Section(props: { title: string; text?: string; children: JSX.Element }) {
+function Section(props: { title: string; text?: string; tag?: JSX.Element; children: JSX.Element }) {
   return (
     <View class="gap-3">
       <View class="gap-1">
-        <Text role="header" class="text-sm font-medium text-muted-foreground">{props.title}</Text>
+        <View class="flex-row items-center gap-2">
+          <Text role="header" class="text-sm font-medium text-muted-foreground">{props.title}</Text>
+          {props.tag}
+        </View>
         {props.text ? <Text class="text-sm text-muted-foreground">{props.text}</Text> : null}
       </View>
       {props.children}
@@ -66,65 +87,139 @@ function Section(props: { title: string; text?: string; children: JSX.Element })
   );
 }
 
-function Developers(props: { appId: number }) {
+function Panel(props: { children: JSX.Element }) {
+  return <View class="gap-3 rounded-xl border border-border bg-card p-3">{props.children}</View>;
+}
+
+const asOwn = ({ root, path, pattern, recursive, platforms }: SaveRule): OwnRule => ({ root, path, pattern, recursive, platforms });
+
+function Developers(props: { appId: number; files: CloudFile[] | null; look: Look }) {
   const found = resource(() => Locations.read(props.appId));
+  const here = () => (found()?.rules ?? []).filter((rule) => rule.applies);
+  const elsewhere = () => (found()?.rules ?? []).filter((rule) => !rule.applies);
+  const showsOthers = signal(false);
+  const isText = computed(() => props.look === "text");
   return (
     <Section title={t("rules.developers")}>
       {found.error() ? (
         <Text class="select-text text-sm text-destructive">{errorText(found.error())}</Text>
       ) : !found() ? (
         <Loading text={t("locations.loading")} />
+      ) : isText() ? (
+        <View class="gap-2">
+          <Text class="select-text rounded-xl border border-border bg-card p-4 font-mono text-xs text-foreground">{found()!.raw}</Text>
+          <View class="flex-row">
+            <Button icon="copy" label={t("action.copy")} onPress={() => void Clipboard.writeText(found()!.raw)} />
+          </View>
+        </View>
       ) : found()!.rules.length === 0 ? (
         <Text class="text-sm text-muted-foreground">{t("rules.noDevelopers")}</Text>
       ) : (
-        <View class="overflow-hidden rounded-xl border border-border bg-card">
-          {found()!.rules.map((rule, index) => (
-            <View class={`gap-0.5 px-4 py-2.5 ${index > 0 ? "border-t border-border" : ""}`}>
-              <Text class="select-text font-mono text-xs text-foreground">{`${rule.root} / ${rule.path || "."} / ${rule.pattern || "*"}`}</Text>
-              <Text class="select-text text-xs text-muted-foreground">
-                {[rule.platforms.length > 0 ? rule.platforms.join(", ") : t("rules.everySystem"), rule.applies ? rule.folder : null].filter(Boolean).join(" · ")}
-              </Text>
-            </View>
+        <View class="gap-3">
+          {here().map((rule) => (
+            <Panel>
+              <Flow appId={props.appId} rule={asOwn(rule)} applies files={props.files} />
+            </Panel>
           ))}
+          {elsewhere().length > 0 ? (
+            <Collapsible
+              open={showsOthers()}
+              reveal
+              content={
+                <View class="gap-3 pt-3">
+                  {elsewhere().map((rule) => (
+                    <Panel>
+                      <Flow appId={props.appId} rule={asOwn(rule)} applies={false} files={props.files} />
+                    </Panel>
+                  ))}
+                </View>
+              }
+            >
+              <Disclosure open={showsOthers()} onChange={(open) => showsOthers.set(open)} label={counted("rules.others", elsewhere().length)} />
+            </Collapsible>
+          ) : null}
         </View>
       )}
     </Section>
   );
 }
 
-function TurnOn() {
+function usePreview(appId: () => number, rule: () => OwnRule) {
+  return resource(
+    () => JSON.stringify([appId(), rule()]),
+    () => Locations.preview(untracked(appId), untracked(rule)),
+  );
+}
+
+function Flow(props: { appId: number; rule: OwnRule; applies: boolean; files: CloudFile[] | null; refused?: boolean }) {
+  const preview = usePreview(
+    () => props.appId,
+    () => props.rule,
+  );
+  // On another system's rule, what this computer has says nothing.
+  const seen = (): RulePreview | null => {
+    const found = preview() ?? null;
+    return found && !props.applies ? { ...found, files: [] } : found;
+  };
+  return <RuleFlow rule={props.rule} preview={seen()} rows={seen() ? rowsOf(props.rule, seen()!, props.files) : []} applies={props.applies} refused={props.refused} />;
+}
+
+function TurnOn(props: { appId: number; files: CloudFile[] | null }) {
+  const saved = resource(() => Locations.ownRules(props.appId));
   return (
-    <Section title={t("rules.mine")}>
+    <Section title={t("rules.mine")} tag={<ExperimentTag />}>
       <View class="flex-row items-center gap-4 rounded-xl border border-border bg-card p-4">
         <Text class="flex-1 text-sm text-foreground">{t("settings.ownRulesText")}</Text>
         <Button label={t("rules.turnOn")} onPress={() => void savePreferences({ ownRules: true })} />
       </View>
+      {saved()?.rules.length ? <Text class="text-sm text-muted-foreground">{counted("rules.waiting", saved()!.rules.length)}</Text> : null}
+      {(saved()?.rules ?? []).map((rule) => (
+        <Panel>
+          <Flow appId={props.appId} rule={rule} applies={false} files={props.files} />
+        </Panel>
+      ))}
     </Section>
   );
 }
 
-function Mine(props: { appId: number }) {
+function Mine(props: { appId: number; files: CloudFile[] | null; look: Look }) {
   const saved = resource(() => Locations.ownRules(props.appId));
   const developers = resource(() => Locations.read(props.appId));
+  const syncs = resource(() => History.syncs(props.appId));
   // Every rule is a signal of its own, so that typing in one keeps its card and the focus in it.
   const rules = signal<Signal<OwnRule>[]>([]);
   const overrides = signal<Signal<OwnOverride>[]>([]);
+  const added = signal<Signal<OwnRule> | null>(null);
   const error = signal<string | null>(null);
   const { busy, error: restartError, restart } = useRestart();
+  const fill = (mine: { rules: OwnRule[]; overrides: OwnOverride[] }) => {
+    rules.set(mine.rules.map((rule) => signal(rule)));
+    overrides.set(mine.overrides.map((rule) => signal(rule)));
+  };
   effect(() => {
     const mine = saved();
-    if (!mine) return;
-    untracked(() => {
-      rules.set(mine.rules.map((rule) => signal(rule)));
-      overrides.set(mine.overrides.map((rule) => signal(rule)));
-    });
+    if (mine) untracked(() => fill(mine));
   });
-  const typed = () => [rules().map((rule) => rule()), overrides().map((rule) => rule())] as const;
   // The path a replacement most likely means: the one the files of that root have now.
   const pathOf = (root: string) => [...rules().map((rule) => rule()), ...(developers()?.rules ?? [])].find((rule) => rule.root === root)?.path ?? "";
   // Without the path to replace, Steam would have nothing to put the new one in place of.
   const isIncomplete = () => overrides().some((rule) => rule().replace !== "" && rule().find === "");
-  const changed = () => JSON.stringify(typed()) !== JSON.stringify([saved()?.rules, saved()?.overrides]);
+  const typed = () => [rules().map((rule) => rule()), overrides().map((rule) => rule())] as const;
+  const count = () => rules().length + overrides().length;
+  const changed = () => saved() !== undefined && JSON.stringify(typed()) !== JSON.stringify([saved()?.rules, saved()?.overrides]);
+  const add = (rule: OwnRule) => {
+    const next = signal(rule);
+    added.set(next);
+    rules.set([...rules(), next]);
+  };
+  const addFolder = async () => {
+    error.set(null);
+    const folder = await Dialogs.pickFolder(t("rules.pick"));
+    if (!folder) return;
+    const rule = await Locations.ruleAt(props.appId, folder);
+    if (rule) add(rule);
+    else error.set(t("rules.outOfReach"));
+  };
   const save = async () => {
     error.set(null);
     try {
@@ -138,59 +233,178 @@ function Mine(props: { appId: number }) {
     await restart();
     await saved.refetch();
   };
+  /** What the servers last did with the files of these rules. */
+  const answer = resource(
+    () => `${JSON.stringify(saved()?.rules ?? [])}:${syncs()?.length ?? -1}`,
+    async () => {
+      const mine = saved()?.rules ?? [];
+      const folders = await Promise.all(mine.map((rule) => Locations.preview(props.appId, rule).then((preview) => preview.cloudFolder ?? null)));
+      const isMine = (name: string) => mine.some((rule, index) => folders[index] && takes(rule, folders[index]!, name));
+      for (const session of syncs() ?? []) {
+        const events = session.events.filter((event) => isMine(event.file));
+        const refused = events.filter((event) => event.action === "refused");
+        if (refused.length > 0) return { refused: refused.map((event) => event.file), uploaded: 0 };
+        const uploaded = events.filter((event) => event.action === "uploaded").length;
+        if (uploaded > 0) return { refused: [], uploaded };
+      }
+      return null;
+    },
+  );
+  const isText = computed(() => props.look === "text");
   if (saved.error()) return <Text class="select-text text-sm text-destructive">{errorText(saved.error())}</Text>;
   return (
     <>
-      {saved()?.problem ? <Text class="select-text text-sm text-local">{saved()!.problem!}</Text> : null}
-      <Section title={t("rules.mine")} text={t("rules.mineText")}>
-        {rules().map((rule) => (
-          <RuleCard
-            appId={props.appId}
-            rule={rule()}
-            onChange={(change) => rule.set({ ...rule(), ...change })}
-            onRemove={() => rules.set(rules().filter((other) => other !== rule))}
-          />
-        ))}
-        <View class="flex-row">
-          <Button label={t("rules.add")} onPress={() => rules.set([...rules(), signal(newRule)])} />
-        </View>
-      </Section>
-      <Section title={t("rules.overrides")} text={t("rules.overridesText")}>
-        {overrides().map((rule) => (
-          <OverrideCard
-            rule={rule()}
-            pathOf={pathOf}
-            onChange={(change) => rule.set({ ...rule(), ...change })}
-            onRemove={() => overrides.set(overrides().filter((other) => other !== rule))}
-          />
-        ))}
-        <View class="flex-row">
-          <Button label={t("rules.addOverride")} onPress={() => overrides.set([...overrides(), signal(newOverride)])} />
-        </View>
-      </Section>
-      <View class="flex-row items-center gap-3 border-t border-border pt-5">
-        <Text class="flex-1 text-sm text-muted-foreground">
-          {isIncomplete() ? t("rules.noFind") : changed() ? t("rules.unsaved") : saved()?.pending ? t("rules.pending") : rules().length + overrides().length > 0 ? t("rules.written") : ""}
-        </Text>
-        {changed() ? (
+      <Section title={t("rules.mine")} tag={<ExperimentTag />} text={t("rules.mineText")}>
+        {saved()?.problem ? <Text class="select-text text-sm text-local">{saved()!.problem!}</Text> : null}
+        {count() > 0 ? <Path changed={changed()} pending={saved()?.pending === true} answer={answer() ?? null} /> : null}
+        {isText() ? (
+          <RulesText rules={typed()[0]} overrides={typed()[1]} onChange={fill} />
+        ) : (
           <>
-            <Button variant="ghost" label={t("rules.discard")} onPress={() => void saved.refetch()} />
-            <Button variant="primary" label={t("rules.save")} disabled={saved()?.problem != null || isIncomplete()} onPress={() => void save()} />
+            {rules().map((rule) => (
+              <RuleCard
+                appId={props.appId}
+                rule={rule()}
+                files={props.files}
+                refused={(answer()?.refused.length ?? 0) > 0 && !changed()}
+                startsOpen={untracked(added) === rule}
+                onChange={(change) => rule.set({ ...rule(), ...change })}
+                onRemove={() => rules.set(rules().filter((other) => other !== rule))}
+              />
+            ))}
+            <View class="flex-row gap-2">
+              <Button icon="folder-open" label={t("rules.addFolder")} onPress={() => void addFolder()} />
+              <Button variant="ghost" label={t("rules.addByHand")} onPress={() => add(newRule)} />
+            </View>
           </>
-        ) : saved()?.pending ? (
-          <Button variant="primary" busy={busy()} disabled={running().length > 0} label={t("setup.restart")} hint={t("setup.restartEffect")} onPress={() => void write()} />
-        ) : null}
-      </View>
+        )}
+      </Section>
+      {isText() ? null : (
+        <Section title={t("rules.overrides")} text={t("rules.overridesText")}>
+          {overrides().map((rule) => (
+            <OverrideCard
+              rule={rule()}
+              pathOf={pathOf}
+              onChange={(change) => rule.set({ ...rule(), ...change })}
+              onRemove={() => overrides.set(overrides().filter((other) => other !== rule))}
+            />
+          ))}
+          <View class="flex-row">
+            <Button label={t("rules.addOverride")} onPress={() => overrides.set([...overrides(), signal(newOverride)])} />
+          </View>
+        </Section>
+      )}
       {error() ?? restartError() ? <Text class="select-text text-sm text-destructive">{(error() ?? restartError())!}</Text> : null}
+      {count() > 0 || changed() ? (
+        <View class="flex-row items-center gap-2 border-t border-border pt-5">
+          <Text class="flex-1 text-sm text-muted-foreground">
+            {isIncomplete() ? t("rules.noFind") : changed() ? t("rules.unsaved") : saved()?.pending ? t("rules.pending") : t("rules.written")}
+          </Text>
+          {count() > 0 ? <Button variant="ghost" label={t("rules.clear")} onPress={() => fill({ rules: [], overrides: [] })} /> : null}
+          {changed() ? (
+            <>
+              <Button variant="ghost" label={t("rules.discard")} onPress={() => void saved.refetch()} />
+              <Button variant="primary" label={t("rules.save")} disabled={saved()?.problem != null || isIncomplete()} onPress={() => void save()} />
+            </>
+          ) : saved()?.pending ? (
+            <Button variant="primary" busy={busy()} disabled={running().length > 0} label={t("setup.restart")} hint={t("setup.restartEffect")} onPress={() => void write()} />
+          ) : null}
+        </View>
+      ) : null}
     </>
   );
 }
 
-function RuleCard(props: { appId: number; rule: OwnRule; onChange: (change: Partial<OwnRule>) => void; onRemove: () => void }) {
-  const folder = resource(
-    () => `${props.rule.root}\n${props.rule.path}`,
-    () => Locations.folderOf(props.appId, props.rule.root, props.rule.path),
+/** How far the rules have come: kept here, in Steam's data, and what the servers said to the files. */
+function Path(props: { changed: boolean; pending: boolean; answer: { refused: string[]; uploaded: number } | null }) {
+  const isWritten = () => !props.changed && !props.pending;
+  const servers = (): { icon: IconName; tone: Tone; text: string } => {
+    if (!isWritten() || !props.answer) return { icon: "circle-dashed", tone: "muted-foreground", text: t("rules.stepServersNone") };
+    return props.answer.refused.length > 0
+      ? { icon: "circle-x", tone: "destructive", text: counted("syncCount.refused", props.answer.refused.length) }
+      : { icon: "circle-check", tone: "synced", text: counted("syncCount.uploaded", props.answer.uploaded) };
+  };
+  return (
+    <View class="flex-row items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+      <Stage icon={props.changed ? "circle-dashed" : "circle-check"} tone={props.changed ? "muted-foreground" : "synced"} title={t("rules.stepSaved")} text={t(props.changed ? "rules.stepSavedNot" : "rules.stepSavedYes")} />
+      <Icon name="chevron-right" size={14} tone="muted-foreground" />
+      <Stage icon={isWritten() ? "circle-check" : "circle-dashed"} tone={isWritten() ? "synced" : "muted-foreground"} title={t("rules.stepSteam")} text={t(isWritten() ? "rules.stepSteamYes" : "rules.stepSteamNot")} />
+      <Icon name="chevron-right" size={14} tone="muted-foreground" />
+      <Stage icon={servers().icon} tone={servers().tone} title={t("rules.stepServers")} text={servers().text} />
+    </View>
   );
+}
+
+function Stage(props: { icon: IconName; tone: Tone; title: string; text: string }) {
+  return (
+    <View class="min-w-0 flex-1 flex-row gap-2">
+      <View class="h-5 justify-center">
+        <Icon name={props.icon} tone={props.tone} size={14} />
+      </View>
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-sm text-foreground">{props.title}</Text>
+        <Text class="text-xs text-muted-foreground">{props.text}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** The user's rules in the words of Steam's data, to read, copy or change. */
+function RulesText(props: { rules: OwnRule[]; overrides: OwnOverride[]; onChange: (rules: { rules: OwnRule[]; overrides: OwnOverride[] }) => void }) {
+  const written = resource(
+    () => JSON.stringify([props.rules, props.overrides]),
+    () => Locations.rulesAsText(untracked(() => props.rules), untracked(() => props.overrides)),
+  );
+  const typed = signal<string | null>(null);
+  const text = () => typed() ?? written() ?? "";
+  const take = async () => {
+    props.onChange(await Locations.rulesFromText(text()));
+    typed.set(null);
+  };
+  return (
+    <View class="gap-2">
+      <Input
+        multiline
+        value={text()}
+        onChange={({ value }) => typed.set(value)}
+        accessibilityLabel={t("rules.text")}
+        class="min-h-64 rounded-xl border border-input bg-card p-4 font-mono text-xs text-foreground focus:border-ring"
+      />
+      <View class="flex-row gap-2">
+        <Button label={t("rules.takeText")} disabled={typed() === null || typed() === written()} onPress={() => void take()} />
+        {typed() !== null && typed() !== written() ? <Button variant="ghost" label={t("rules.discard")} onPress={() => typed.set(null)} /> : null}
+      </View>
+    </View>
+  );
+}
+
+const thisSystem = (rule: OwnRule) => rule.platforms.length === 0 || rule.platforms.includes(platform.os);
+
+function RuleCard(props: {
+  appId: number;
+  rule: OwnRule;
+  files: CloudFile[] | null;
+  refused: boolean;
+  startsOpen: boolean;
+  onChange: (change: Partial<OwnRule>) => void;
+  onRemove: () => void;
+}) {
+  const open = signal(props.startsOpen);
+  const problem = signal<string | null>(null);
+  // Everything in the folder, to choose from.
+  const all = usePreview(
+    () => props.appId,
+    () => ({ ...props.rule, pattern: "*", recursive: true }),
+  );
+  const patterns = () => patternsOf((all()?.files ?? []).map((file) => file.cloudName)).slice(0, 5);
+  const choose = async () => {
+    problem.set(null);
+    const folder = await Dialogs.pickFolder(t("rules.pick"));
+    if (!folder) return;
+    const found = await Locations.ruleAt(props.appId, folder);
+    if (found) props.onChange({ root: found.root, path: found.path });
+    else problem.set(t("rules.outOfReach"));
+  };
   const toggle = (system: System, on: boolean) => {
     // An empty list means every system.
     const now = props.rule.platforms.length > 0 ? props.rule.platforms : [...systems];
@@ -198,37 +412,60 @@ function RuleCard(props: { appId: number; rule: OwnRule; onChange: (change: Part
     if (next.length > 0) props.onChange({ platforms: next.length === systems.length ? [] : next });
   };
   return (
-    <Card label={t("rules.remove")} onRemove={props.onRemove}>
-      <Row label={t("rules.root")}>
-        <RootSelect label={t("rules.root")} value={props.rule.root} onChange={(root) => props.onChange({ root })} />
-      </Row>
-      <Row label={t("rules.path")}>
-        <TextInput label={t("rules.path")} value={props.rule.path} placeholder="MyGame/Saves" onChange={(path) => props.onChange({ path })} />
-      </Row>
-      <Row label={t("rules.pattern")}>
-        <TextInput label={t("rules.pattern")} value={props.rule.pattern} placeholder="*.sav" onChange={(pattern) => props.onChange({ pattern })} />
-      </Row>
-      <Row label={t("rules.recursive")}>
-        <Switch label={t("rules.recursive")} checked={props.rule.recursive} onChange={(recursive) => props.onChange({ recursive })} />
-      </Row>
-      <Row label={t("rules.systems")}>
-        <View class="flex-row gap-5">
-          {systems.map((system) => (
-            <View class="flex-row items-center gap-2">
-              <Checkbox
-                label={systemName[system]}
-                checked={props.rule.platforms.length === 0 || props.rule.platforms.includes(system)}
-                onChange={(on) => toggle(system, on)}
-              />
-              <Text class="text-sm text-foreground">{systemName[system]}</Text>
-            </View>
-          ))}
+    <Panel>
+      <Flow appId={props.appId} rule={props.rule} applies={thisSystem(props.rule)} files={props.files} refused={props.refused} />
+      <Collapsible
+        open={open()}
+        reveal
+        content={
+          <View class="gap-3 pt-3">
+            <Row label={t("rules.folder")}>
+              <View class="w-full flex-row items-center gap-2">
+                <RootSelect label={t("rules.root")} value={props.rule.root} onChange={(root) => props.onChange({ root })} />
+                <View class="flex-1">
+                  <TextInput label={t("rules.path")} value={props.rule.path} placeholder="MyGame/Saves" onChange={(path) => props.onChange({ path })} />
+                </View>
+                <Button icon="folder-open" label={t("action.choose")} onPress={() => void choose()} />
+              </View>
+            </Row>
+            {problem() ? <Text class="text-sm text-destructive">{problem()!}</Text> : null}
+            <Row label={t("rules.pattern")}>
+              <View class="w-full flex-row flex-wrap items-center gap-2">
+                <View class="w-40">
+                  <TextInput label={t("rules.pattern")} value={props.rule.pattern} placeholder="*.sav" onChange={(pattern) => props.onChange({ pattern })} />
+                </View>
+                <Button variant="ghost" label={t("rules.everything", { count: all()?.files.length ?? 0 })} onPress={() => props.onChange({ pattern: "*" })} />
+                {patterns().map(({ pattern, count }) => (
+                  <Button variant="ghost" label={`${pattern} · ${count}`} onPress={() => props.onChange({ pattern })} />
+                ))}
+              </View>
+            </Row>
+            <Row label={t("rules.recursive")}>
+              <Switch label={t("rules.recursive")} checked={props.rule.recursive} onChange={(recursive) => props.onChange({ recursive })} />
+            </Row>
+            <Row label={t("rules.systems")}>
+              <View class="flex-row gap-5">
+                {systems.map((system) => (
+                  <View class="flex-row items-center gap-2">
+                    <Checkbox
+                      label={systemName[system]}
+                      checked={props.rule.platforms.length === 0 || props.rule.platforms.includes(system)}
+                      onChange={(on) => toggle(system, on)}
+                    />
+                    <Text class="text-sm text-foreground">{systemName[system]}</Text>
+                  </View>
+                ))}
+              </View>
+            </Row>
+          </View>
+        }
+      >
+        <View class="flex-row items-center justify-between">
+          <Disclosure open={open()} onChange={(next) => open.set(next)} label={t("rules.edit")} />
+          <IconButton icon="trash-2" label={t("rules.remove")} onPress={props.onRemove} />
         </View>
-      </Row>
-      <Row label={t("rules.here")}>
-        <Text class="select-text font-mono text-xs text-muted-foreground">{folder() ?? t("locations.noPlace")}</Text>
-      </Row>
-    </Card>
+      </Collapsible>
+    </Panel>
   );
 }
 
@@ -236,6 +473,14 @@ function OverrideCard(props: { rule: OwnOverride; pathOf: (root: string) => stri
   const replaces = signal(props.rule.find !== "");
   return (
     <Card label={t("rules.remove")} onRemove={props.onRemove}>
+      <View class="flex-row flex-wrap items-center gap-2">
+        <Text class="text-sm text-muted-foreground">{t("rules.onSystem", { system: systemName[props.rule.system as System] ?? props.rule.system })}</Text>
+        <Text class="rounded-md bg-muted px-2 py-1 font-mono text-xs text-foreground">{`${props.rule.root}/${replaces() ? props.rule.find : ""}…`}</Text>
+        <Icon name="chevron-right" size={14} tone="muted-foreground" />
+        <Text class="rounded-md bg-muted px-2 py-1 font-mono text-xs text-foreground">
+          {`${[props.rule.newRoot, replaces() ? props.rule.replace : props.rule.addPath].filter(Boolean).join("/")}/…`}
+        </Text>
+      </View>
       <Row label={t("rules.original")}>
         <RootSelect label={t("rules.original")} value={props.rule.root} onChange={(root) => props.onChange({ root })} />
       </Row>

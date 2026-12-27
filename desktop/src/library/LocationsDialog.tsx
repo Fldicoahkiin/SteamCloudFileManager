@@ -1,12 +1,11 @@
-import { Clipboard, Scroll, Text, View, resource, signal } from "nsh";
-import { Collapsible, Dialog, Input } from "nsh/base";
+import { Scroll, Text, View, resource, signal } from "nsh";
+import { Dialog, Input } from "nsh/base";
 import { openPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Dialogs, Locations, type FolderLink, type Game, type SaveRule } from "engine-bridge";
 import { dialog, gameTitle, openRules, preferences, review } from "../state";
-import { Disclosure } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
-import { Button, ExperimentTag, Field, IconButton, Loading, Segments } from "../ui/controls";
+import { Button, ExperimentTag, IconButton, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { errorText, formatSize } from "../ui/format";
 
@@ -41,9 +40,7 @@ export function LocationsDialog(props: { game: Game }) {
 
 function Rules(props: { appId: number; onEdit: () => void }) {
   const found = resource(() => Locations.read(props.appId));
-  const technical = signal(true);
   const here = () => found()!.rules.filter((rule) => rule.applies);
-  const elsewhere = () => found()!.rules.length - here().length;
   const limits = () => {
     const { quota, maxFiles } = found()!;
     if (quota == null) return null;
@@ -64,23 +61,6 @@ function Rules(props: { appId: number; onEdit: () => void }) {
             <Place text={ruleText(rule)} folder={rule.folder ?? null} exists={rule.exists} />
           ))}
           {limits() ? <Text class="text-xs text-muted-foreground">{limits()!}</Text> : null}
-          <Collapsible
-            open={technical()}
-            content={
-              <View class="mt-2 gap-2">
-                {elsewhere() > 0 ? <Text class="text-xs text-muted-foreground">{t("locations.otherSystems", { count: elsewhere() })}</Text> : null}
-                {found()!.rules.map((rule) => (
-                  <Field label={rule.root} value={`${rule.path || "."} / ${rule.pattern}${rule.platforms.length > 0 ? ` (${rule.platforms.join(", ")})` : ""}`} mono />
-                ))}
-                <Text class="select-text rounded-(--radius) bg-muted p-3 font-mono text-xs text-foreground">{found()!.raw}</Text>
-                <View class="flex-row">
-                  <Button variant="ghost" icon="copy" label={t("action.copy")} onPress={() => void Clipboard.writeText(found()!.raw)} />
-                </View>
-              </View>
-            }
-          >
-            <Disclosure open={technical()} onChange={(next) => technical.set(next)} label={t("inspector.technical")} />
-          </Collapsible>
           <View class="flex-row">
             <Button label={t("rules.open")} onPress={props.onEdit} />
           </View>

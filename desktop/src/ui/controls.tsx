@@ -178,13 +178,3 @@ export function Loading(props: { text: string }) {
     </View>
   );
 }
-
-/** A name and its value on one line; the value can be selected and copied. */
-export function Field(props: { label: string; value: string; mono?: boolean }) {
-  return (
-    <View class="flex-row gap-3">
-      <Text class="w-20 shrink-0 text-xs text-muted-foreground">{props.label}</Text>
-      <Text class={`flex-1 select-text text-xs text-foreground ${props.mono ? "font-mono" : ""}`}>{props.value}</Text>
-    </View>
-  );
-}
