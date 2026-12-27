@@ -316,12 +316,13 @@ impl Locations {
         .await
     }
 
-    /// Makes `local_folder` and `cloud_folder` the same folder. Only an empty folder gives way to the link.
+    /// Keeps a link between `local_folder` and `cloud_folder`, and with `make` makes it at once. Only an empty folder gives way to the link.
     pub async fn link(
         app_id: u32,
         local_folder: String,
         cloud_folder: String,
         files_in_steam: bool,
+        make: bool,
     ) -> Result<(), String> {
         off_ui(move || {
             let manager = links(&VdfParser::new()?)?;
@@ -332,7 +333,11 @@ impl Locations {
             };
             let folder = PathBuf::from(local_folder);
             let link = SymlinkConfig::new(app_id, direction, folder, cloud_folder);
-            manager.create_symlink(&link)?;
+            if make {
+                manager.create_symlink(&link)?;
+            } else {
+                manager.check(&link)?;
+            }
             manager.add_config(link)
         })
         .await
@@ -347,8 +352,19 @@ impl Locations {
         .await
     }
 
-    /// Takes the link away and forgets it. The files stay where they are.
-    pub async fn unlink(app_id: u32, id: String) -> Result<(), String> {
+    /// The command that makes the link by hand.
+    pub async fn link_command(app_id: u32, id: String) -> Result<String, String> {
+        off_ui(move || {
+            let manager = links(&VdfParser::new()?)?;
+            let link = find(&manager, app_id, &id)?;
+            manager.check(&link)?;
+            Ok(manager.generate_commands(&link).join("\n"))
+        })
+        .await
+    }
+
+    /// Takes the link away, and with `forget` drops it from the list too. The files stay where they are.
+    pub async fn unlink(app_id: u32, id: String, forget: bool) -> Result<(), String> {
         off_ui(move || {
             let manager = links(&VdfParser::new()?)?;
             let link = find(&manager, app_id, &id)?;
@@ -356,7 +372,10 @@ impl Locations {
             if manager.is_in_place(&link) {
                 manager.remove_symlink(&link)?;
             }
-            config::remove_symlink_config(&id)
+            if forget {
+                config::remove_symlink_config(&id)?;
+            }
+            Ok(())
         })
         .await
     }

@@ -495,55 +495,29 @@ fn remove_symlink_platform(link: &Path) -> Result<()> {
 
 // 生成平台特定的软链接命令
 fn generate_symlink_commands(target: &Path, link: &Path) -> Vec<String> {
-    let target_str = target.to_string_lossy();
-    let link_str = link.to_string_lossy();
-
-    #[cfg(target_os = "macos")]
-    {
+    let target = quoted(target);
+    let link = quoted(link);
+    if cfg!(target_os = "windows") {
         vec![
-            "# macOS 创建软链接".to_string(),
-            format!("ln -s \"{}\" \"{}\"", target_str, link_str),
-            String::new(),
-            "# 删除软链接".to_string(),
-            format!("rm \"{}\"", link_str),
-        ]
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        vec![
-            "# Linux 创建软链接".to_string(),
-            format!("ln -s \"{}\" \"{}\"", target_str, link_str),
-            String::new(),
-            "# 删除软链接".to_string(),
-            format!("rm \"{}\"", link_str),
-        ]
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        vec![
-            "# Windows PowerShell (需要管理员权限)".to_string(),
-            format!(
-                "New-Item -ItemType SymbolicLink -Path \"{}\" -Target \"{}\"",
-                link_str, target_str
+            say!(
+                "# PowerShell，要管理员权限或开发者模式",
+                "# PowerShell, as administrator or in developer mode"
             ),
-            String::new(),
-            "# Windows CMD (需要管理员权限)".to_string(),
-            format!("mklink /D \"{}\" \"{}\"", link_str, target_str),
-            String::new(),
-            "# Windows Junction (无需管理员权限，仅目录)".to_string(),
-            format!("mklink /J \"{}\" \"{}\"", link_str, target_str),
-            String::new(),
-            "# 删除软链接".to_string(),
-            format!("rmdir \"{}\"", link_str),
+            format!("New-Item -ItemType SymbolicLink -Path {link} -Target {target}"),
         ]
+    } else {
+        vec![format!("ln -s {target} {link}")]
     }
+}
 
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        vec!["# 不支持的平台".to_string()]
-    }
+// 路径可能来自别人分享的规则，单引号里的内容不会被终端执行
+fn quoted(path: &Path) -> String {
+    let escaped = if cfg!(target_os = "windows") {
+        "''"
+    } else {
+        r"'\''"
+    };
+    format!("'{}'", path.to_string_lossy().replace('\'', escaped))
 }
 
 #[cfg(all(test, unix))]
@@ -555,6 +529,12 @@ mod tests {
         remote: PathBuf,
         saves: PathBuf,
         _folder: tempfile::TempDir,
+    }
+
+    #[test]
+    fn a_command_does_not_run_what_is_in_a_folder_name() {
+        let commands = generate_symlink_commands(Path::new("/a/$(x) it's"), Path::new("/b c"));
+        assert_eq!(commands, [r"ln -s '/a/$(x) it'\''s' '/b c'"]);
     }
 
     fn place() -> Place {

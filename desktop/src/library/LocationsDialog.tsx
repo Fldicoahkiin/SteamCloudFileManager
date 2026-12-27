@@ -1,4 +1,4 @@
-import { Scroll, Text, View, resource, signal } from "nsh";
+import { Clipboard, Scroll, Text, View, resource, signal } from "nsh";
 import { Dialog, Input } from "nsh/base";
 import { openPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -8,6 +8,7 @@ import { Icon } from "../ui/Icon";
 import { Button, ExperimentTag, IconButton, Loading, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { errorText, formatSize } from "../ui/format";
+import { grouped, item, popUp } from "../ui/popup";
 
 /** Where Steam looks for a game's saves, and folders linked into its cloud folder. */
 export function LocationsDialog(props: { game: Game }) {
@@ -135,7 +136,13 @@ function Links(props: { game: Game }) {
           link={link}
           onLink={() => void run(() => Locations.relink(props.game.appId, link.id))}
           onUpload={() => void run(() => upload(link))}
-          onRemove={() => void run(() => Locations.unlink(props.game.appId, link.id))}
+          onCopy={() =>
+            void run(async () => {
+              await Clipboard.writeText(await Locations.linkCommand(props.game.appId, link.id));
+              note.set(t("links.copied"));
+            })
+          }
+          onUnlink={(forget) => void run(() => Locations.unlink(props.game.appId, link.id, forget))}
         />
       ))}
       {adding() ? (
@@ -162,9 +169,19 @@ function Links(props: { game: Game }) {
   );
 }
 
-function LinkRow(props: { link: FolderLink; onLink: () => void; onUpload: () => void; onRemove: () => void }) {
+function LinkRow(props: { link: FolderLink; onLink: () => void; onUpload: () => void; onCopy: () => void; onUnlink: (forget: boolean) => void }) {
   const confirming = signal(false);
   const linked = () => props.link.state === "linked";
+  const showMenu = () =>
+    popUp(
+      grouped(
+        [item("copy", t("links.copyCommand"), props.onCopy)],
+        [
+          linked() ? item("x", t("links.unlink"), () => props.onUnlink(false)) : null,
+          item("trash-2", t(linked() ? "links.unlinkAndForget" : "links.forget"), () => props.onUnlink(true)),
+        ],
+      ),
+    );
   return (
     <View class="gap-2">
       <View class="flex-row items-center gap-2">
@@ -177,7 +194,7 @@ function LinkRow(props: { link: FolderLink; onLink: () => void; onUpload: () => 
         </View>
         {props.link.state === "missing" && !confirming() ? <Button label={t("links.make")} onPress={() => confirming.set(true)} /> : null}
         {linked() && preferences().cloudChanges ? <Button icon="upload" label={t("links.upload")} onPress={props.onUpload} /> : null}
-        <IconButton icon="x" label={t("links.remove")} onPress={props.onRemove} />
+        <IconButton icon="ellipsis" label={t("links.more", { folder: props.link.localFolder })} onPress={showMenu} />
       </View>
       {confirming() ? (
         <View class="gap-3 rounded-(--radius) bg-muted p-3">
@@ -198,14 +215,22 @@ function LinkRow(props: { link: FolderLink; onLink: () => void; onUpload: () => 
 }
 
 function NewLink(props: { appId: number; onCancel: () => void; onAdd: (work: () => Promise<void>) => Promise<void> }) {
-  const folder = signal<string | null>(null);
+  const folder = signal("");
   const typed = signal<string | null>(null);
   const side = signal<"here" | "steam">("here");
-  const cloudFolder = () => typed() ?? folder()?.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
+  const add = (make: boolean) => void props.onAdd(() => Locations.link(props.appId, folder().trim(), cloudFolder().trim(), side() === "steam", make));
+  const isComplete = () => folder().trim() !== "" && cloudFolder().trim() !== "";
+  const cloudFolder = () => typed() ?? folder().trim().split(/[\\/]/).filter(Boolean).at(-1) ?? "";
   return (
     <View class="gap-3 rounded-(--radius) bg-muted p-3">
       <View class="flex-row items-center gap-3">
-        <Text class="flex-1 truncate text-sm text-foreground">{folder() ?? t("links.pick")}</Text>
+        <Input
+          value={folder()}
+          onChange={({ value }) => folder.set(value)}
+          placeholder={t("links.typeOrPick")}
+          accessibilityLabel={t("links.folder")}
+          class="h-8 flex-1 rounded-(--radius) border border-input bg-background px-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:border-ring"
+        />
         <Button
           icon="folder-open"
           label={t("action.choose")}
@@ -237,12 +262,8 @@ function NewLink(props: { appId: number; onCancel: () => void; onAdd: (work: () 
       {side() === "steam" ? <Text class="text-xs text-muted-foreground">{t("links.steamText")}</Text> : null}
       <View class="flex-row justify-end gap-2">
         <Button variant="ghost" label={t("action.cancel")} onPress={props.onCancel} />
-        <Button
-          variant="primary"
-          label={t("links.confirm")}
-          disabled={!folder() || !cloudFolder().trim()}
-          onPress={() => void props.onAdd(() => Locations.link(props.appId, folder()!, cloudFolder().trim(), side() === "steam"))}
-        />
+        <Button label={t("links.saveOnly")} disabled={!isComplete()} onPress={() => add(false)} />
+        <Button variant="primary" label={t("links.confirm")} disabled={!isComplete()} onPress={() => add(true)} />
       </View>
     </View>
   );

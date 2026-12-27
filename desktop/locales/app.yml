@@ -1275,9 +1275,6 @@ links.confirm:
 links.upload:
     en: "Upload…"
     zh: "上传…"
-links.remove:
-    en: "Remove the link. The files stay."
-    zh: "去掉链接，文件不动"
 links.nothing:
     en: "The folder has no files."
     zh: "这个文件夹里没有文件。"
@@ -2469,3 +2466,30 @@ menu.installFolder:
 locations.install:
     en: "Where the game is installed"
     zh: "游戏安装在"
+links.folder:
+    en: "Folder on this computer"
+    zh: "这台电脑上的文件夹"
+links.typeOrPick:
+    en: "Type a path, or choose a folder"
+    zh: "输入路径，或选择文件夹"
+links.saveOnly:
+    en: "Save for Later"
+    zh: "先保存"
+links.more:
+    en: "More for %{folder}"
+    zh: "%{folder} 的更多操作"
+links.copyCommand:
+    en: "Copy the Command That Makes It"
+    zh: "复制建立链接的命令"
+links.copied:
+    en: "Command copied."
+    zh: "命令已复制。"
+links.unlink:
+    en: "Remove the Link, Keep It in the List"
+    zh: "去掉链接，保留记录"
+links.unlinkAndForget:
+    en: "Remove the Link and the Entry"
+    zh: "去掉链接并删除记录"
+links.forget:
+    en: "Remove the Entry"
+    zh: "删除记录"

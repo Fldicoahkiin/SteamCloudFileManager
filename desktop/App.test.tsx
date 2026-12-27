@@ -456,6 +456,26 @@ test("games with files only in the cloud are listed, and say so", async () => {
   expect(app.shows("Steam never synced this game on this computer. Its files are only in the cloud.")).toBe(true);
 });
 
+test("a link to a typed folder can be saved without making it", async () => {
+  const { app, kept } = await openGame();
+  await app.press("label:Save Locations");
+  await app.press("Link a Folder…");
+  await app.type("label:Folder on this computer", "/Users/ada/mods");
+  await app.press("Save for Later");
+  expect(kept).toEqual([[480, "/Users/ada/mods", "mods", false, false]]);
+});
+
+test("a link is taken away and stays in the list, and its command can be copied", async () => {
+  const { app, unlinked } = await openGame({ links: [{ id: "1", localFolder: "/mods", cloudFolder: "mods", filesInSteam: false, state: "linked" }] });
+  await app.press("label:Save Locations");
+  await app.press("label:More for /mods");
+  await app.chooseMenuItem("Copy the Command That Makes It");
+  expect(app.clipboard()).toBe("ln -s '/a' '/b'");
+  await app.press("label:More for /mods");
+  await app.chooseMenuItem("Remove the Link, Keep It in the List");
+  expect(unlinked).toEqual([["1", false]]);
+});
+
 test("a right click on one of the selected files offers what fits them, with how many", async () => {
   const { app, asked } = await openGame({
     files: { files: [cloudFile("a.sav"), cloudFile("b.sav", { status: "cloudOnly", local: undefined }), cloudFile("c.sav", { status: "localOnly", cloud: undefined })] },
