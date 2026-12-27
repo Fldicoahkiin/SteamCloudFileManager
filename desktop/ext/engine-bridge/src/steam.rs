@@ -7,10 +7,19 @@ use std::time::Duration;
 use steam_cloud_engine::{
     connection::{self, Connection, Monitor, Problem, Stage},
     connection_log::{self, LinkStep as Step, OutageCause as Cause},
+    game_cloud,
     steam_process::{self, RestartStatus},
     user_manager,
     vdf_parser::VdfParser,
 };
+
+/// The cloud switch of one game, the same as in its properties in Steam.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GameCloud {
+    /// The developer gave the game cloud saves.
+    pub available: bool,
+    pub enabled: bool,
+}
 
 /// What the app can use of Steam right now.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -191,6 +200,22 @@ impl Steam {
     /// Checks the status right now.
     pub async fn check() -> Result<SteamStatus, String> {
         off_ui(|| Ok(Monitor::shared().check_now().into())).await
+    }
+
+    /// The cloud switch of a game; `null` when Steam does not know the app. Needs Steam in debug mode.
+    pub async fn game_cloud(app_id: u32) -> Result<Option<GameCloud>, String> {
+        off_ui(move || {
+            Ok(game_cloud::read(app_id)?.map(|cloud| GameCloud {
+                available: cloud.available,
+                enabled: cloud.enabled,
+            }))
+        })
+        .await
+    }
+
+    /// Turns the cloud sync of a game on or off in Steam. What the cloud has already stays.
+    pub async fn set_game_cloud(app_id: u32, enabled: bool) -> Result<(), String> {
+        off_ui(move || game_cloud::set(app_id, enabled)).await
     }
 
     /// When and why Steam lost its servers lately, read from its log.

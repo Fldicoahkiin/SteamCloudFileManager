@@ -176,6 +176,12 @@ export async function openApp(appId: number) {
   openGame(await Library.find(appId), "files");
 }
 
+/** Turns the cloud sync of a game on or off, as its properties in Steam do. */
+export async function switchCloud(game: Game, enabled: boolean) {
+  await Steam.setGameCloud(game.appId, enabled);
+  await loadGameStates();
+}
+
 export function openRules(game: Game) {
   selectedGame.set(game);
   dialog.set(null);

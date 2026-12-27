@@ -76,6 +76,8 @@ interface Setup {
   preferences?: Partial<Preferences>;
   /** Why rules cannot be written for this Steam. */
   rulesProblem?: string;
+  /** Why Steam does not take a change of a game's cloud switch. */
+  cloudProblem?: string;
   /** Rules the user added earlier; Steam has them. */
   ownRules?: OwnRule[];
   files?: Partial<GameFiles>;
@@ -109,6 +111,7 @@ async function openApp(setup: Setup = {}) {
   const linked: string[] = [];
   const cancelled: number[] = [];
   let userId = "1";
+  let cloudOn = true;
   let ownRules: OwnRule[] = setup.ownRules ?? [];
   let list: OperationList = {
     revision: 0,
@@ -154,6 +157,11 @@ async function openApp(setup: Setup = {}) {
           return { revision: 1, status: steamStatus() };
         },
         "Steam.linkHistory": async () => setup.link ?? { onlineSince: TIME, server: "cmp1.steamserver.net:443", transport: "WebSocket", outages: [] },
+        "Steam.gameCloud": async () => ({ available: true, enabled: cloudOn }),
+        "Steam.setGameCloud": async (_app: number, enabled: boolean) => {
+          if (setup.cloudProblem) throw new Error(setup.cloudProblem);
+          cloudOn = enabled;
+        },
         "Steam.debugCommand": async () => "steam -cef-enable-debugging",
         "Steam.accounts": async () => (setup.accounts ?? []).map((account) => ({ ...account, current: account.userId === userId })),
         "Steam.switchAccount": async (next: string) => {
@@ -214,7 +222,7 @@ async function openApp(setup: Setup = {}) {
         },
         "Dialogs.pickFiles": async () => setup.picked ?? [],
         "History.syncs": async () => setup.syncs ?? [],
-        "History.overview": async (ids: number[]) => ids.map((appId) => ({ appId, sync: "synchronized" as const, lastBackup: TIME, ...setup.state })),
+        "History.overview": async (ids: number[]) => ids.map((appId) => ({ appId, sync: cloudOn ? ("synchronized" as const) : ("disabled" as const), lastBackup: TIME, ...setup.state })),
         "History.snapshots": async () => [snapshot],
         "Operations.watch": async (revision: number | null) => {
           // A test waits for every answer, so this one cannot stay open until something changes: the app asks again later.
@@ -425,6 +433,21 @@ test("a game in the list has its actions in a right click, without opening it", 
   await app.rightClick("text:Spacewar");
   await app.chooseMenuItem("Save Locations…");
   expect(app.shows("/Users/ada/Saves")).toBe(true);
+});
+
+test("the cloud sync of a game is switched off and on again from its page", async () => {
+  const { app } = await openGame();
+  await app.press("label:Cloud sync");
+  expect(app.shows("Steam Cloud is off for this game, so its saves stay on this computer. What the cloud has already is kept.")).toBe(true);
+  await app.press("label:Cloud sync");
+  expect(app.shows("Cloud off")).toBe(false);
+});
+
+test("a cloud switch that Steam does not change says so", async () => {
+  const { app } = await openGame({ cloudProblem: "Steam did not change the switch" });
+  await app.press("label:Cloud sync");
+  expect(app.shows("Steam did not change the switch")).toBe(true);
+  expect(app.shows("Cloud off")).toBe(false);
 });
 
 test("the summary and the list follow the files in the cloud, not Steam's older record", async () => {

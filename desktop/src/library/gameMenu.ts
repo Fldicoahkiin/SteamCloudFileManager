@@ -1,12 +1,23 @@
 import { openUrl } from "nsh";
+import { AlertDialog } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import type { Game } from "engine-bridge";
-import { backUp, dialog, gameTitle, openGame, openRules, pickAndUpload, preferences, saveCopies } from "../state";
+import { backUp, dialog, gameStates, gameTitle, openGame, openRules, pickAndUpload, preferences, saveCopies, steam, switchCloud } from "../state";
+import { errorText } from "../ui/format";
 import { copyItem, grouped, item } from "../ui/popup";
+
+async function toggleCloud(game: Game, enabled: boolean) {
+  try {
+    await switchCloud(game, enabled);
+  } catch (failure) {
+    await AlertDialog.show({ title: t("menu.cloudFailed", { name: gameTitle(game) }), description: errorText(failure), actions: [{ id: "close", label: t("action.close"), role: "cancel" }] });
+  }
+}
 
 /** Everything that can be done with a game. */
 export function gameMenu(game: Game): MenuItem[] {
+  const syncs = gameStates()?.get(game.appId)?.sync !== "disabled";
   return grouped(
     [
       item("archive", t("action.backup"), () => backUp(game)),
@@ -21,6 +32,7 @@ export function gameMenu(game: Game): MenuItem[] {
       item("settings", t("rules.title"), () => openRules(game)),
     ],
     [
+      steam()?.reachable ? { label: t("menu.cloudSync"), checked: syncs, disabled: steam()?.cloudEnabled === false, onSelect: () => void toggleCloud(game, !syncs) } : null,
       item("steam", t("menu.inLibrary"), () => openUrl(`steam://nav/games/details/${game.appId}`)),
       item("cloud", t("menu.gameCloudPage"), () => openUrl(`steam://openurl/https://store.steampowered.com/account/remotestorageapp/?appid=${game.appId}`)),
       item("house", t("menu.storePage"), () => openUrl(`https://store.steampowered.com/app/${game.appId}`)),

@@ -1,12 +1,12 @@
-import { Text, View, resource } from "nsh";
+import { Text, View, resource, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { Locations, type CloudFile, type Game } from "engine-bridge";
+import { Locations, Steam, type CloudFile, type Game } from "engine-bridge";
 import { isRoutine, syncText } from "../history/SyncHistory";
-import { gameSection, gameStates } from "../state";
+import { gameSection, gameStates, steam, switchCloud } from "../state";
 import { Icon } from "../ui/Icon";
-import { Button } from "../ui/controls";
+import { Button, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { formatSize, formatTime } from "../ui/format";
+import { errorText, formatSize, formatTime } from "../ui/format";
 import { needsUser, syncLooks } from "./syncState";
 
 /** Whether this game's saves are in order: where its sync stands, and when it was last synced and backed up. */
@@ -25,6 +25,7 @@ export function GameSummary(props: { game: Game; files: CloudFile[] | null }) {
   };
   const meaning = () => {
     if (sync() === "changesInCloud") return t("summary.changesInCloud");
+    if (sync() === "disabled") return t("summary.disabled");
     return needsUser(sync()) || sync() === "inProgress" ? t(`syncMeaning.${sync()}`) : null;
   };
   const facts = () => {
@@ -50,6 +51,41 @@ export function GameSummary(props: { game: Game; files: CloudFile[] | null }) {
         <Text class="text-xs tabular-nums text-muted-foreground">{facts()}</Text>
       </View>
       {sync() === "failed" && gameSection() !== "syncs" ? <Button label={t("home.why")} onPress={() => gameSection.set("syncs")} /> : null}
+      <CloudSwitch game={props.game} />
     </View>
+  );
+}
+
+/** Steam's own switch for this game, while Steam can be asked. */
+function CloudSwitch(props: { game: Game }) {
+  const cloud = resource(
+    () => steam()?.reachable && `${props.game.appId}:${gameStates()?.get(props.game.appId)?.sync === "disabled"}`,
+    () => Steam.gameCloud(props.game.appId),
+  );
+  const wanted = signal<boolean | null>(null);
+  const error = signal<string | null>(null);
+  const change = async (enabled: boolean) => {
+    wanted.set(enabled);
+    error.set(null);
+    try {
+      await switchCloud(props.game, enabled);
+      await cloud.refetch();
+    } catch (failure) {
+      error.set(errorText(failure));
+    }
+    wanted.set(null);
+  };
+  return (
+    <>
+      {cloud()?.available ? (
+        <View class="items-end gap-1">
+          <View class="flex-row items-center gap-2" tooltip={t("summary.cloudHint")}>
+            <Text class="text-sm text-muted-foreground">{t("home.sync")}</Text>
+            <Switch checked={wanted() ?? cloud()!.enabled} disabled={wanted() !== null || steam()?.cloudEnabled === false} label={t("home.sync")} onChange={(on) => void change(on)} />
+          </View>
+          {error() ? <Text class="text-xs text-destructive">{error()!}</Text> : null}
+        </View>
+      ) : null}
+    </>
   );
 }

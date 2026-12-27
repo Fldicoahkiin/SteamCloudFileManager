@@ -2382,3 +2382,15 @@ rules.noRoot:
 rules.notHere:
     en: "Not used on this computer"
     zh: "这台电脑用不到"
+summary.disabled:
+    en: "Steam Cloud is off for this game, so its saves stay on this computer. What the cloud has already is kept."
+    zh: "这个游戏在 Steam 里关掉了云同步，存档只留在这台电脑上，云端已有的文件不变。"
+summary.cloudHint:
+    en: "The same switch as in the game's properties in Steam. The files in the cloud stay when it is off."
+    zh: "和 Steam 里“属性”的开关是同一个。关掉后，云端已有的文件不变。"
+menu.cloudSync:
+    en: "Sync with Steam Cloud"
+    zh: "同步到 Steam 云"
+menu.cloudFailed:
+    en: "Could not change the cloud sync of %{name}"
+    zh: "没能改动 %{name} 的云同步"

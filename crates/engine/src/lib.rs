@@ -17,6 +17,7 @@ pub mod diagnostics;
 pub mod downloader;
 pub mod file_manager;
 pub mod file_tree;
+pub mod game_cloud;
 pub mod game_files;
 pub mod game_scanner;
 pub mod language;

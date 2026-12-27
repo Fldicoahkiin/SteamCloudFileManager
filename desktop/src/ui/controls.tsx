@@ -100,13 +100,14 @@ export function Checkbox(props: {
   );
 }
 
-export function Switch(props: { checked: boolean; label: string; onChange: (checked: boolean) => void }) {
+export function Switch(props: { checked: boolean; label: string; disabled?: boolean; onChange: (checked: boolean) => void }) {
   return (
     <BaseSwitch
       checked={props.checked}
+      disabled={props.disabled}
       accessibilityLabel={props.label}
       onChange={({ checked }) => props.onChange(checked)}
-      trackClass="h-5 w-9 justify-center rounded-full bg-input p-0.5 transition-colors checked:bg-primary"
+      trackClass="disabled:opacity-45 h-5 w-9 justify-center rounded-full bg-input p-0.5 transition-colors checked:bg-primary"
       thumbClass="size-4 rounded-full bg-background shadow-sm transition-transform checked:translate-x-4"
     />
   );

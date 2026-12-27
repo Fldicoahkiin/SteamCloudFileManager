@@ -119,10 +119,14 @@ fn parse(local: &str, shared: &str) -> HashMap<u32, SyncState> {
         if let [.., apps, app_id, key] = path
             && apps.eq_ignore_ascii_case("apps")
             && key.eq_ignore_ascii_case("cloudenabled")
-            && value == "0"
             && let Ok(app_id) = app_id.parse()
         {
-            states.insert(app_id, SyncState::Disabled);
+            if value == "0" {
+                states.insert(app_id, SyncState::Disabled);
+            } else if states.get(&app_id) == Some(&SyncState::Disabled) {
+                // 刚打开，Steam 还没有再同步过，不知道两边怎样
+                states.insert(app_id, SyncState::Unknown);
+            }
         }
     });
     states
@@ -240,6 +244,13 @@ mod tests {
     fn a_game_with_its_cloud_switched_off_is_disabled() {
         let shared = "\"Apps\"\n{\n\t\"480\"\n\t{\n\t\t\"cloudenabled\"\t\t\"0\"\n\t}\n}\n";
         assert_eq!(parse(LOCAL, shared)[&480], SyncState::Disabled);
+    }
+
+    #[test]
+    fn a_game_with_its_cloud_just_switched_on_is_not_disabled_any_more() {
+        let local = "\"Apps\"\n{\n\t\"480\"\n\t{\n\t\t\"cloud\"\n\t\t{\n\t\t\t\"last_sync_state\"\t\t\"disabled\"\n\t\t}\n\t}\n}\n";
+        let shared = "\"Apps\"\n{\n\t\"480\"\n\t{\n\t\t\"cloudenabled\"\t\t\"1\"\n\t}\n}\n";
+        assert_eq!(parse(local, shared)[&480], SyncState::Unknown);
         assert_eq!(parse(LOCAL, shared)[&7], SyncState::Synchronized);
     }
 
