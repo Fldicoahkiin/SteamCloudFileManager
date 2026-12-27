@@ -39,6 +39,8 @@
 
 自动云的文件不在 `remote/` 里，而在游戏自己的存档目录。[Steam-Cloud-Delete](https://github.com/akuanoishi/Steam-Cloud-Delete) 的作者认为 `ISteamRemoteStorage` 看不到也删不掉这类文件，而云服务接口可以，游戏没安装也行。本工具的使用经验是 Steamworks API 有时能删，不同游戏的结果不一样，规律还不清楚。待测：[W3](to-verify.md#w3)、[W4](to-verify.md#w4)。
 
+还没有传到云端的自动云文件，Steamworks API 看不到：`GetFileCount` 不包含它，`FileDelete` 和 `FileForget` 返回 `false`，本地文件不变（Windows 11，Steam 测试版 1798075442，2026-12-27）。已经在云端的文件是否也这样，待测：[W3](to-verify.md#w3)。
+
 遇到删不掉的情况，可以试试安装并启动一次游戏，退出后等 Steam 同步完，再删除。
 
 <a id="文件为什么会回来"></a>
@@ -54,11 +56,13 @@
 
 用云服务接口删除 `remote/` 里的文件，本地副本的结果取决于 `cloud_log.txt` 里这次同步的类型（Windows 11，Steam 测试版 1798075442，2026-12-27）：
 
-| 同步类型  | 本地副本                                          |
-| --------- | ------------------------------------------------- |
-| `(delta)` | 删除，日志里有 `Locally deleted file`             |
-| `(full)`  | 保留，记录从 `remotecache.vdf` 去掉，不会重新上传 |
+| 同步类型  | 删除                                  | 移出云端 |
+| --------- | ------------------------------------- | -------- |
+| `(delta)` | 删除，日志里有 `Locally deleted file` | 保留     |
+| `(full)`  | 保留                                  | 保留     |
 
-这里的 `(delta)` 是用删除测的，移出云端只遇到过 `(full)`。删除后重启 Steam、启动并退出游戏，看到的都是 `(full)`。Steam 按什么选择类型，以及自动云的文件会怎样，待测：[W6](to-verify.md#w6)。
+保留下来的文件从 `remotecache.vdf` 里去掉，之后启动并退出游戏也不会重新上传。软链接文件夹里的文件在 `(full)` 时同样保留。
+
+多数情况是 `(full)`：Steam 在线时删除或移出、离线时改动再联网、删除后重启 Steam，都遇到过。`(delta)` 只在 Steam 在线时遇到过两次，删除和移出各一次，同样的操作再做又是 `(full)`，Steam 按什么选择还不清楚。软链接里的文件遇到 `(delta)`，以及自动云的文件会怎样，待测：[W6](to-verify.md#w6)。
 
 存在游戏服务器上的进度与 Steam 云无关，删除云文件不影响它。

@@ -51,6 +51,8 @@ Steam 在每次游戏会话前后同步：启动前下载，退出后上传。�
 | `Need to forget file …`                                                   | 移出云端                                                                                                                          |
 | `Successfully synced to ChangeNumber …`                                   | 同步完成；变更号每改动一次就增加                                                                                                  |
 | `Upload complete, result OK`                                              | 上传完成                                                                                                                          |
+| `Upload No match for file …`                                              | 服务器拒绝了这个文件，见[修改本地规则](file-formats.md#appinfovdf)                                                                |
+| `File … no longer matches any patterns … Removing from cloud`             | 文件不再符合任何自动云规则，移出云端，本地保留                                                                                    |
 | `Currently already synced…`                                               | 两边本来就一致                                                                                                                    |
 | `Starting sync (eval,…)`、`Eval complete`                                 | 只比较两边，没有传输                                                                                                              |
 | `… creating a conflict …`、`Sync conflict for file …`                     | 这个文件两边都改过                                                                                                                |
