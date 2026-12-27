@@ -5,10 +5,12 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use ureq::ResponseExt;
 
 const GITHUB_API_RELEASES: &str =
     "https://api.github.com/repos/Fldicoahkiin/SteamCloudFileManager/releases/latest";
 const GITHUB_REPO_URL: &str = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
+const LATEST_PAGE: &str = "https://github.com/Fldicoahkiin/SteamCloudFileManager/releases/latest";
 const USER_AGENT: &str = "SteamCloudFileManager";
 // 包管理器里的名字
 const PACKAGE: &str = "steam-cloud-file-manager";
@@ -29,6 +31,24 @@ pub struct ReleaseInfo {
 impl ReleaseInfo {
     pub fn version(&self) -> &str {
         self.tag_name.trim_start_matches('v')
+    }
+}
+
+/// 一个发布的页面，上面有说明和下载。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReleasePage {
+    pub version: String,
+    pub url: String,
+}
+
+impl ReleasePage {
+    // 发布页面的地址以标签结尾
+    fn at(url: &str) -> Option<Self> {
+        let (_, tag) = url.split_once("/releases/tag/")?;
+        Some(Self {
+            version: tag.trim_start_matches('v').to_string(),
+            url: url.to_string(),
+        })
     }
 }
 
@@ -267,8 +287,25 @@ impl UpdateManager {
         });
     }
 
-    /// 比 `current_version` 新的发布；当场请求，要在后台线程上调用。
-    pub fn newer_release(current_version: &str) -> Result<Option<ReleaseInfo>> {
+    /// 比 `current_version` 新的发布的页面；当场请求，要在后台线程上调用。
+    /// 只看“最新发布”转到哪一页：GitHub 的 API 对同一个 IP 每小时只回答 60 次，共用网络时很快用完。
+    pub fn newer_release_page(current_version: &str) -> Result<Option<ReleasePage>> {
+        let page = Self::request_with_retry(|| {
+            let response = Self::create_agent(Some(std::time::Duration::from_secs(30)))
+                .head(LATEST_PAGE)
+                .header("User-Agent", USER_AGENT)
+                .call()
+                .map_err(|e| anyhow!(say!("请求失败: {e}", "The request failed: {e}")))?;
+            ReleasePage::at(&response.get_uri().to_string())
+                .ok_or_else(|| anyhow!(say!("没有找到发布", "No release was found")))
+        })?;
+        let newer = Self::is_newer_version(&page.version, current_version);
+        tracing::debug!("最新版本: {}, 当前版本: {current_version}", page.version);
+        Ok(newer.then_some(page))
+    }
+
+    // 同上，带着安装包列表
+    fn newer_release(current_version: &str) -> Result<Option<ReleaseInfo>> {
         let release = Self::fetch_latest_release()?;
         let newer = Self::is_newer_version(release.version(), current_version);
         tracing::debug!(
@@ -824,6 +861,14 @@ fn stage_app(new_app: &std::path::Path, current_app: &std::path::Path) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_latest_release_is_read_from_the_address_of_its_page() {
+        let url = "https://github.com/a/b/releases/tag/v2.0.0";
+        assert_eq!(ReleasePage::at(url).unwrap().version, "2.0.0");
+        // 还没有发布时停在列表页
+        assert_eq!(ReleasePage::at("https://github.com/a/b/releases"), None);
+    }
 
     #[test]
     fn a_download_that_does_not_match_its_digest_is_rejected() {

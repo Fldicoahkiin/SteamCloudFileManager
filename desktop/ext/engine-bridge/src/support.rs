@@ -66,9 +66,9 @@ impl Support {
     pub async fn newer_release() -> Result<Option<Release>, String> {
         off_ui(|| {
             Ok(
-                UpdateManager::newer_release(VERSION)?.map(|release| Release {
-                    version: release.version().to_string(),
-                    url: release.html_url,
+                UpdateManager::newer_release_page(VERSION)?.map(|page| Release {
+                    version: page.version,
+                    url: page.url,
                 }),
             )
         })
