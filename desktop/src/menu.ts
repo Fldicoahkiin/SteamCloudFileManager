@@ -6,6 +6,7 @@ import { tasks } from "./home/tasks";
 import { syncStates } from "./library/syncState";
 import { quitSafely } from "./quit";
 import {
+  REPOSITORY,
   backUp,
   backUpAccount,
   dialog,
@@ -23,11 +24,11 @@ import {
   saveReport,
   selectedGame,
   shownSync,
+  showWindow,
   steam,
   type SettingsSection,
 } from "./state";
 
-const REPOSITORY = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
 const CLOUD_PAGE = "https://store.steampowered.com/account/remotestorage";
 
 type Items = (MenuItem | null)[];
@@ -47,21 +48,29 @@ const updateItem = (): MenuItem => ({
   onSelect: showSettings("about"),
 });
 
+const aboutItem = (): MenuItem => ({
+  label: t("menu.about"),
+  onSelect: () => {
+    showWindow();
+    showSettings("about")();
+  },
+});
+
 /** macOS keeps these under the app's own name. */
 function appMenu(): MenuItem {
   return {
-    label: "Steam Cloud File Manager",
+    label: t("app.name"),
     submenu: [
-      { role: "about" },
+      aboutItem(),
       updateItem(),
       separator,
       settingsItem(),
       separator,
-      { role: "hide" },
+      { role: "hide", label: t("menu.hide") },
       { role: "hideOthers" },
       { role: "showAll" },
       separator,
-      { role: "quit" },
+      { role: "quit", label: t("menu.quitApp") },
     ],
   };
 }
@@ -154,7 +163,7 @@ function helpMenu(): MenuItem {
       separator,
       { label: `${t("settings.report")}…`, onSelect: () => void saveReport() },
       { label: t("menu.reportIssue"), onSelect: () => void openUrl(`${REPOSITORY}/issues`) },
-      ...(isMac ? [] : [separator, updateItem(), { label: t("menu.about"), onSelect: showSettings("about") }]),
+      ...(isMac ? [] : [separator, updateItem(), aboutItem()]),
     ],
   };
 }

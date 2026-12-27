@@ -1,5 +1,6 @@
 import { mount, platform } from "nsh";
 import { Window, type WindowOptions } from "nsh/desktop";
+import { t } from "nsh/i18n";
 import config from "./nsh.json";
 import { Shell } from "./src/Shell";
 import { followMenu } from "./src/menu";
@@ -21,6 +22,7 @@ function App() {
     <Window
       {...(config.window as Partial<WindowOptions>)}
       id="main"
+      title={t("app.name")}
       open={windowOpen()}
       onOpenChange={({ open }) => windowOpen.set(open)}
       progress={operationProgress()}

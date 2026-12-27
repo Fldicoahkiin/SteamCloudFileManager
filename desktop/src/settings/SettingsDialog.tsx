@@ -4,14 +4,13 @@ import { Dialog, Input } from "nsh/base";
 import { Application, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Backups, Dialogs, Locations, Settings, Support, type LudusaviReport, type SteamFolderProblem } from "engine-bridge";
-import { checkForRelease, copyBackups, dialog, gameTitle, games, loadGames, openRules, page, preferences, refreshSteam, release, resetPreferences, running, savePreferences, saveReport, steam, type SettingsSection } from "../state";
+import { REPOSITORY, checkForRelease, copyBackups, dialog, gameTitle, games, loadGames, openRules, page, preferences, refreshSteam, release, resetPreferences, running, savePreferences, saveReport, steam, type SettingsSection } from "../state";
+import { Icon } from "../ui/Icon";
 import { Button, IconButton, Segments, Switch } from "../ui/controls";
 import { Accounts } from "./Accounts";
 import { useRestart } from "../connection/Lifecycle";
 import { errorText } from "../ui/format";
 import { trashName } from "../ui/platform";
-
-const REPOSITORY = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
 
 export function SettingsDialog(props: { section: SettingsSection }) {
   const section = signal<SettingsSection>(props.section);
@@ -411,9 +410,18 @@ function About() {
   };
   return (
     <>
-      <Row title="Steam Cloud File Manager" text={about() ? t("settings.version", { version: about()!.version }) : ""}>
+      <View class="flex-row items-center gap-4">
+        <Icon name="mark" size={56} />
+        <View class="flex-1 gap-0.5">
+          <View class="flex-row items-baseline gap-2">
+            <Text class="text-base font-semibold text-foreground">{t("app.name")}</Text>
+            <Text class="select-text text-sm tabular-nums text-muted-foreground">{about()?.version ?? ""}</Text>
+          </View>
+          <Text class="text-xs text-muted-foreground">{t("about.license")}</Text>
+          <Text class="text-xs text-muted-foreground">{t("about.valve")}</Text>
+        </View>
         <Button label="GitHub" onPress={() => void openUrl(REPOSITORY)} />
-      </Row>
+      </View>
       <Row title={t("settings.updates")} text={updateText()}>
         {release() ? (
           <Button variant="primary" label={t("settings.releasePage")} onPress={() => void openUrl(release()!.url)} />

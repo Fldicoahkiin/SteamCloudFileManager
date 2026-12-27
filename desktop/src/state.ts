@@ -72,6 +72,8 @@ export const preferences = signal<Preferences>({
   backUpDaily: false,
   keepRunning: false,
 });
+export const REPOSITORY = "https://github.com/Fldicoahkiin/SteamCloudFileManager";
+
 /** The settings decide whether the app starts with its window. */
 export const windowOpen = signal(false);
 export const operations = signal<Operation[]>([]);

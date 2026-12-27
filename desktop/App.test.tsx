@@ -76,11 +76,14 @@ interface Setup {
   preferences?: Partial<Preferences>;
   /** Why rules cannot be written for this Steam. */
   rulesProblem?: string;
+  /** Rules the user added earlier; Steam has them. */
+  ownRules?: OwnRule[];
   files?: Partial<GameFiles>;
   syncs?: SyncSession[];
   state?: Partial<GameState>;
   places?: Place[];
   picked?: LocalFile[];
+  pickedFolder?: string;
   accounts?: SteamAccount[];
   links?: FolderLink[];
   folder?: LocalFile[];
@@ -106,7 +109,7 @@ async function openApp(setup: Setup = {}) {
   const linked: string[] = [];
   const cancelled: number[] = [];
   let userId = "1";
-  let ownRules: OwnRule[] = [];
+  let ownRules: OwnRule[] = setup.ownRules ?? [];
   let list: OperationList = {
     revision: 0,
     operations: setup.running ? [{ id: 9, kind: "backup", automatic: false, appId: 480, appName: "Spacewar", state: "running", steps: [], files: [] }] : [],
@@ -188,9 +191,19 @@ async function openApp(setup: Setup = {}) {
           maxFiles: 10,
           raw: '"ufs" {}',
         }),
-        "Locations.ownRules": async () => ({ rules: ownRules, overrides: [], pending: ownRules.length > 0, problem: setup.rulesProblem }),
+        "Locations.ownRules": async () => ({ rules: ownRules, overrides: [], pending: ownRules !== setup.ownRules && ownRules.length > 0, problem: setup.rulesProblem }),
         "Locations.saveOwnRules": async (_app: number, rules: OwnRule[]) => void (ownRules = rules),
-        "Locations.folderOf": async (_app: number, _root: string, path: string) => `/games/spacewar/${path}`,
+        "Locations.preview": async (_app: number, rule: OwnRule) => ({
+          folder: `/games/spacewar/${rule.path}`,
+          exists: true,
+          cloudFolder: `%GameInstall%${rule.path}/`,
+          files: ["1.sav", "2.sav", "notes.txt"]
+            .filter((name) => rule.pattern === "*" || name.endsWith(rule.pattern.slice(1)))
+            .map((name) => ({ cloudName: `%GameInstall%${rule.path}/${name}`, size: 10, time: TIME })),
+        }),
+        "Locations.ruleAt": async (_app: number, folder: string) =>
+          folder.startsWith("/games/spacewar/") ? { root: "App Install Directory", path: folder.slice(16), pattern: "*", recursive: true, platforms: [] } : null,
+        "Dialogs.pickFolder": async () => setup.pickedFolder ?? null,
         "Locations.gamesWithOwnRules": async () => [],
         "Locations.links": async () => setup.links ?? [],
         "Locations.files": async () => setup.folder ?? [],
@@ -242,7 +255,7 @@ async function openApp(setup: Setup = {}) {
   const advance = (change: Partial<Operation>) => {
     list = { revision: list.revision + 1, operations: list.operations.map((operation) => ({ ...operation, ...change })) };
   };
-  return { app, asked, retried, saved, switched, imported, linked, cancelled, advance };
+  return { app, asked, retried, saved, switched, imported, linked, cancelled, advance, ruled: () => ownRules };
 }
 
 async function openGame(setup: Setup = {}) {
@@ -769,24 +782,83 @@ test("automatic backups say that the app has to go on without its window", async
 test("a rule the user adds to a game is kept and waits for Steam to be restarted", async () => {
   const { app } = await openGame({ preferences: { ownRules: true } });
   await app.press("label:Save Locations");
-  await app.press("Edit Save Rules…");
-  expect(app.shows("MacHome / Saves / *.sav")).toBe(true);
-  await app.press("Add Rule");
+  await app.press("Rules and VDF…");
+  expect(app.shows("*.sav")).toBe(true);
+  await app.press("Fill In by Hand");
   await app.type("label:Folder below it", "Mods");
-  expect(app.shows("/games/spacewar/Mods")).toBe(true);
+  expect(app.shows("Mods")).toBe(true);
+  expect(app.shows("3 files · 30 B")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(false);
   await app.press("Save");
   expect(app.shows("Saved. Steam takes them over when this app restarts it.")).toBe(true);
   expect(app.shows("Restart Steam")).toBe(true);
 });
 
+test("a rule can start from a folder, and names the endings found in it", async () => {
+  const { app, ruled } = await openGame({ preferences: { ownRules: true }, pickedFolder: "/games/spacewar/Saves" });
+  await app.press("label:Save Locations");
+  await app.press("Rules and VDF…");
+  await app.press("Choose a Folder to Sync…");
+  await app.press("*.sav · 2");
+  await app.press("Save");
+  expect(ruled()).toEqual([{ root: "App Install Directory", path: "Saves", pattern: "*.sav", recursive: true, platforms: [] }]);
+});
+
+test("a folder that no root leads to is not made a rule", async () => {
+  const { app } = await openGame({ preferences: { ownRules: true }, pickedFolder: "/elsewhere" });
+  await app.press("label:Save Locations");
+  await app.press("Rules and VDF…");
+  await app.press("Choose a Folder to Sync…");
+  expect(app.shows("Steam's rules cannot name this folder. It has to be inside the game's folder or your own user folder.")).toBe(true);
+  expect(app.shows("Save")).toBe(false);
+});
+
+test("files of a rule that Steam's servers refused are told on the rules page", async () => {
+  const { app } = await openGame({
+    preferences: { ownRules: true },
+    ownRules: [{ root: "App Install Directory", path: "Saves", pattern: "*", recursive: true, platforms: [] }],
+    syncs: [
+      {
+        startedAt: TIME, finishedAt: TIME, trigger: "up,AC Exit", outcome: "unfinished", conflict: false, offline: false, lines: [],
+        events: [{ time: TIME, action: "refused", file: "%GameInstall%Saves/1.sav" }],
+      },
+    ],
+  });
+  await app.press("label:Save Locations");
+  await app.press("Rules and VDF…");
+  expect(app.shows("Refused by Steam's servers")).toBe(true);
+});
+
+test("rules can be written as the text of Steam's data", async () => {
+  const { app, ruled } = await openGame({ preferences: { ownRules: true } });
+  await app.press("label:Save Locations");
+  await app.press("Rules and VDF…");
+  await app.press("VDF");
+  await app.clear("label:Your rules as VDF");
+  await app.paste("label:Your rules as VDF", {
+    text: '"ufs"\n{\n\t"savefiles"\n\t{\n\t\t"0"\n\t\t{\n\t\t\t"root"\t\t"WinSavedGames"\n\t\t\t"path"\t\t"Mods"\n\t\t\t"pattern"\t\t"*.dat"\n\t\t}\n\t}\n}',
+  });
+  await app.press("Use This Text");
+  await app.press("Save");
+  expect(ruled()).toMatchObject([{ root: "WinSavedGames", path: "Mods", pattern: "*.dat" }]);
+});
+
 test("rules cannot be saved for a Steam whose data is not understood", async () => {
   const { app } = await openGame({ preferences: { ownRules: true }, rulesProblem: "Update Steam first" });
   await app.press("label:Save Locations");
-  await app.press("Edit Save Rules…");
+  await app.press("Rules and VDF…");
   expect(app.shows("Update Steam first")).toBe(true);
-  await app.press("Add Rule");
+  await app.press("Fill In by Hand");
   await expect(app.press("Save")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+});
+
+test("About in the menu opens the page about this copy in the settings", async () => {
+  const { app } = await openApp({ platform: "windows" });
+  await app.press("label:Menu");
+  await app.chooseMenuItem("Help > About Steam Cloud File Manager");
+  expect(app.shows("Free software under the GPL-3.0")).toBe(true);
+  await app.press("Check for Updates");
+  expect(app.shows("This is the latest version.")).toBe(true);
 });
 
 test("the introduction shows once", async () => {
@@ -818,15 +890,14 @@ test("another account is switched to only after saying that Steam restarts, and 
   expect(app.shows("Spacewar")).toBe(true);
 });
 
-test("the save locations name this computer's folders, and other systems' rules only in the details", async () => {
+test("the save locations name this computer's folders and leave other systems' rules to the rules page", async () => {
   const { app } = await openGame();
   await app.press("label:Save Locations");
   expect(app.shows("/Users/ada/Saves")).toBe(true);
   expect(app.shows("Files named *.sav in a folder")).toBe(true);
-  expect(app.shows("WinMyDocuments")).toBe(true);
-  await app.press("Technical details");
-  await app.clock!.runFor(500);
-  expect(app.shows("WinMyDocuments")).toBe(false);
+  await app.press("Rules and VDF…");
+  await app.press("1 rule for other systems");
+  expect(app.shows("On Windows")).toBe(true);
 });
 
 test("the files of a linked folder are uploaded under its name in the cloud, after the preview", async () => {
