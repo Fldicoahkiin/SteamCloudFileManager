@@ -119,8 +119,13 @@ export function isUnsynced(game: Game): boolean {
   return unsyncedGames().some((item) => item.appId === game.appId);
 }
 
+// Steam opens its store page some time after it is online.
+const STORE_PAGE_WAITS = [5000, 30_000, 120_000];
+let unsyncedAsked = 0;
+
 /** Adds the games that only Steam's servers know. */
-async function loadUnsynced() {
+async function loadUnsynced(waits = STORE_PAGE_WAITS) {
+  const mine = ++unsyncedAsked;
   const asked = gamesAsked;
   const userId = steam()?.userId;
   try {
@@ -132,6 +137,10 @@ async function loadUnsynced() {
     if (asked === gamesAsked && games()) showGames(games()!.filter((game) => !known.has(game.appId)));
   } catch (error) {
     console.debug("Games only in the cloud:", error);
+    const [next, ...later] = waits;
+    if (next === undefined) return;
+    await wait(next);
+    if (mine === unsyncedAsked && steam()?.online) await loadUnsynced(later);
   }
 }
 

@@ -84,6 +84,8 @@ interface Setup {
   game?: Partial<Game>;
   /** Games that only Steam's servers know. */
   unsynced?: Game[];
+  /** How many times Steam has no store page to read them from. */
+  unsyncedFails?: number;
   /** The version the update source has for this copy. */
   newer?: string;
   syncs?: SyncSession[];
@@ -121,6 +123,7 @@ async function openApp(setup: Setup = {}) {
   const cancelled: number[] = [];
   let userId = "1";
   let cloudOn = true;
+  let unsyncedFails = setup.unsyncedFails ?? 0;
   let ownRules: OwnRule[] = setup.ownRules ?? [];
   let list: OperationList = {
     revision: 0,
@@ -163,7 +166,10 @@ async function openApp(setup: Setup = {}) {
           files: [cloudFile("a.sav"), cloudFile("b.sav")],
           ...setup.files,
         }),
-        "Library.unsynced": async () => setup.unsynced ?? [],
+        "Library.unsynced": async () => {
+          if (unsyncedFails-- > 0) throw new Error("no store page");
+          return setup.unsynced ?? [];
+        },
         "Library.find": async (appId: number) => ({ appId, name: "Unlisted", fileCount: 0, totalSize: 0, installed: false, collections: [] }),
         "Library.places": async () => setup.places ?? [],
         "Steam.check": async () => steamStatus(),
@@ -454,6 +460,13 @@ test("games with files only in the cloud are listed, and say so", async () => {
   const { app } = await openApp({ unsynced: [{ appId: 105600, name: "Terraria", fileCount: 1, totalSize: 9000, installed: false, collections: [] }] });
   await app.press("Terraria");
   expect(app.shows("Steam never synced this game on this computer. Its files are only in the cloud.")).toBe(true);
+});
+
+test("games only in the cloud appear once Steam has its store page open", async () => {
+  const { app } = await openApp({ unsyncedFails: 1, unsynced: [{ appId: 105600, name: "Terraria", fileCount: 1, totalSize: 9000, installed: false, collections: [] }] });
+  expect(app.shows("Terraria")).toBe(false);
+  await app.clock!.runFor(5000);
+  expect(app.shows("Terraria")).toBe(true);
 });
 
 test("a game whose sync failed can be synced again", async () => {
