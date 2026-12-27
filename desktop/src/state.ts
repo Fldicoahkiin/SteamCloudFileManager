@@ -20,6 +20,7 @@ import {
   type SteamStatus,
   type SyncState,
 } from "engine-bridge";
+import { syncByFiles } from "./library/syncState";
 import { outcomeText } from "./operations/OperationResult";
 import type { SelectionKind } from "./operations/plan";
 import { errorText } from "./ui/format";
@@ -116,6 +117,29 @@ export async function loadGames() {
   if (asked === gamesAsked) gamesLoading.set(false);
 }
 
+// What a look at a game's files in the cloud told, until Steam records something newer.
+const looked = new Map<number, { files: CloudFile[]; at: number; record: SyncState }>();
+
+function withFiles(state: GameState): GameState {
+  const look = looked.get(state.appId);
+  if (!look) return state;
+  if (state.sync !== look.record || (state.lastSync?.time ?? 0) > look.at) {
+    looked.delete(state.appId);
+    return state;
+  }
+  return { ...state, sync: syncByFiles(state.sync, look.files) };
+}
+
+/** Takes in the files of a game as its page has just read them from the cloud. */
+export function noteFiles(appId: number, files: CloudFile[]) {
+  const states = gameStates();
+  const state = states?.get(appId);
+  if (!states || !state) return;
+  const record = looked.get(appId)?.record ?? state.sync;
+  looked.set(appId, { files, at: Date.now(), record });
+  gameStates.set(new Map(states).set(appId, withFiles({ ...state, sync: record })));
+}
+
 const SYNC_CHECK = 5000;
 let syncTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -124,7 +148,7 @@ async function loadGameStates() {
   const ids = (games() ?? []).map((game) => game.appId);
   try {
     const states = await History.overview(ids);
-    gameStates.set(new Map(states.map((state) => [state.appId, state])));
+    gameStates.set(new Map(states.map((state) => [state.appId, withFiles(state)])));
     clearTimeout(syncTimer);
     if (states.some((state) => state.sync === "inProgress")) syncTimer = setTimeout(() => void loadGameStates(), SYNC_CHECK);
   } catch (error) {

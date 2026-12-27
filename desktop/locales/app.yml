@@ -423,9 +423,9 @@ action.uncheck:
 action.backup:
     en: "Back Up"
     zh: "备份"
-action.backupAll:
-    en: "Back Up All"
-    zh: "备份全部"
+action.backupGame:
+    en: "Back Up Game"
+    zh: "备份这个游戏"
 files.selected:
     en: "%{count} files selected · %{size}"
     zh: "已选 %{count} 个文件 · %{size}"
@@ -2118,3 +2118,105 @@ backups.notRead:
 step.list:
   en: "List each game's files"
   zh: "列出每个游戏的文件"
+summary.lastSync:
+    en: "Last sync %{time}: %{what}"
+    zh: "上次同步 %{time}，%{what}"
+summary.noSync:
+    en: "No sync in Steam's log"
+    zh: "Steam 的日志里没有同步记录"
+summary.lastBackup:
+    en: "Last backup %{time}"
+    zh: "上次备份 %{time}"
+summary.noBackup:
+    en: "Not backed up yet"
+    zh: "还没有备份过"
+menu.locations:
+    en: "Save Locations…"
+    zh: "存档位置…"
+menu.inLibrary:
+    en: "Show in Steam Library"
+    zh: "在 Steam 库中显示"
+menu.storePage:
+    en: "Open Store Page"
+    zh: "打开商店页面"
+menu.gameName:
+    en: "Name"
+    zh: "游戏名"
+menu.cloudSha1:
+    en: "SHA-1 in the Cloud"
+    zh: "云端 SHA-1"
+menu.localSha1:
+    en: "SHA-1 on This Computer"
+    zh: "本地 SHA-1"
+menu.checkFolder:
+    en: "Select All %{count} Files in This Folder"
+    zh: "选中这个文件夹里的 %{count} 个文件"
+menu.checkAll:
+    en: "Select All"
+    zh: "全选"
+menu.invert:
+    en: "Invert Selection"
+    zh: "反选"
+menu.turnOnChanges:
+    en: "Turn On Uploading and Deleting…"
+    zh: "打开上传和删除功能…"
+action.showGame:
+    en: "Show Game"
+    zh: "查看这个游戏"
+backups.restoreOne:
+    en: "Restore Only This File…"
+    zh: "只恢复这个文件…"
+backups.openFile:
+    en: "Open File"
+    zh: "打开文件"
+actionMany.backup:
+    en: "Back Up %{count} Files"
+    zh: "备份 %{count} 个文件"
+actionMany.backup.one:
+    en: "Back Up 1 File"
+    zh: "备份 1 个文件"
+actionMany.saveCopies:
+    en: "Save Copies of %{count} Files To…"
+    zh: "把 %{count} 个文件另存到文件夹…"
+actionMany.saveCopies.one:
+    en: "Save a Copy of 1 File To…"
+    zh: "把 1 个文件另存到文件夹…"
+actionMany.download:
+    en: "Use the Cloud Version of %{count} Files…"
+    zh: "用云端覆盖 %{count} 个本地文件…"
+actionMany.download.one:
+    en: "Use the Cloud Version of 1 File…"
+    zh: "用云端覆盖 1 个本地文件…"
+actionMany.downloadNew:
+    en: "Download %{count} Files to This Computer…"
+    zh: "下载 %{count} 个文件到本地…"
+actionMany.downloadNew.one:
+    en: "Download 1 File to This Computer…"
+    zh: "下载 1 个文件到本地…"
+actionMany.upload:
+    en: "Use the Local Version of %{count} Files…"
+    zh: "用本地覆盖 %{count} 个云端文件…"
+actionMany.upload.one:
+    en: "Use the Local Version of 1 File…"
+    zh: "用本地覆盖 1 个云端文件…"
+actionMany.uploadNew:
+    en: "Upload %{count} Files to the Cloud…"
+    zh: "上传 %{count} 个文件到云端…"
+actionMany.uploadNew.one:
+    en: "Upload 1 File to the Cloud…"
+    zh: "上传 1 个文件到云端…"
+actionMany.forget:
+    en: "Remove %{count} Files from Cloud, Keep Local…"
+    zh: "把 %{count} 个文件移出云端，保留本地…"
+actionMany.forget.one:
+    en: "Remove 1 File from Cloud, Keep Local…"
+    zh: "把 1 个文件移出云端，保留本地…"
+actionMany.cloudDelete:
+    en: "Delete %{count} Files from Cloud…"
+    zh: "从云端删除 %{count} 个文件…"
+actionMany.cloudDelete.one:
+    en: "Delete 1 File from Cloud…"
+    zh: "从云端删除 1 个文件…"
+rules.noFind:
+    en: "Fill in the path to replace first."
+    zh: "请先填好要替换的路径。"

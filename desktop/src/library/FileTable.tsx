@@ -45,7 +45,8 @@ export function FileTable(props: {
   compact: boolean;
   onCheck: (names: string[], checked: boolean) => void;
   onCurrent: (file: CloudFile | null) => void;
-  onMenu: (file: CloudFile, at: { x: number; y: number }) => void;
+  /** `null` for the empty part of the list. */
+  onMenu: (file: CloudFile | null, at: { x: number; y: number }) => void;
 }) {
   const sort = signal<DataTableSort>({ key: "name", direction: "ascending" });
   const sorted = computed(() => {
@@ -86,8 +87,7 @@ export function FileTable(props: {
       }}
       onRowActivate={({ row: index }) => toggle(index, false)}
       onContextMenu={(event) => {
-        const file = event.row == null ? null : sorted()[event.row];
-        if (file) props.onMenu(file, event);
+        props.onMenu(event.row == null ? null : (sorted()[event.row] ?? null), event);
       }}
       renderHeaderCell={(cell) =>
         cell.key === "check" ? (

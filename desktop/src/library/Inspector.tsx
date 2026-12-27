@@ -2,12 +2,13 @@ import { Clipboard, Scroll, Text, View, resource, signal } from "nsh";
 import { Collapsible } from "nsh/base";
 import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import type { JSX } from "nsh/jsx-runtime";
 import { History, type CloudFile, type Game, type OperationKind, type SyncAction, type Version } from "engine-bridge";
 import { applies, wording } from "../operations/plan";
 import { operations, preferences, review } from "../state";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
-import { Button, Field, IconButton } from "../ui/controls";
+import { Button, IconButton } from "../ui/controls";
 import { baseName, folderOf, formatSize, formatTime } from "../ui/format";
 import { statusIcons } from "./status";
 
@@ -41,12 +42,11 @@ export function Inspector(props: {
           </View>
           <NextSteps game={props.game} file={props.file} />
           <VersionBlock icon="cloud" title={t("side.cloud")} version={props.file.cloud ?? null} missing={t("inspector.notInCloud")} />
-          <VersionBlock icon="hard-drive" title={t("side.local")} version={props.file.local ?? null} missing={t("inspector.notOnDisk")} />
-          {props.file.local && props.file.localPath ? (
-            <View class="flex-row">
-              <Button icon="folder-open" label={t("action.reveal")} onPress={() => void revealPath(props.file.localPath!)} />
-            </View>
-          ) : null}
+          <VersionBlock icon="hard-drive" title={t("side.local")} version={props.file.local ?? null} missing={t("inspector.notOnDisk")}>
+            {props.file.local && props.file.localPath ? (
+              <IconButton icon="folder-open" label={t("action.reveal")} onPress={() => void revealPath(props.file.localPath!)} />
+            ) : null}
+          </VersionBlock>
           <FileHistory appId={props.game.appId} file={props.file} />
           <Technical file={props.file} />
         </View>
@@ -75,23 +75,21 @@ function NextSteps(props: { game: Game; file: CloudFile }) {
   );
 }
 
-function VersionBlock(props: { icon: IconName; title: string; version: Version | null; missing: string }) {
+function VersionBlock(props: { icon: IconName; title: string; version: Version | null; missing: string; children?: JSX.Element }) {
   return (
-    <View class="gap-1.5">
-      <View class="flex-row items-center gap-1.5">
-        <Icon name={props.icon} size={14} tone="muted-foreground" />
-        <Text class="text-xs font-medium text-muted-foreground">{props.title}</Text>
-      </View>
-      {props.version ? (
-        <View class="gap-1">
-          <Text class="text-sm text-foreground">{`${formatSize(props.version.size)} · ${formatTime(props.version.time)}`}</Text>
-          {props.version.sha1 ? (
-            <Text class="select-text font-mono text-xs text-muted-foreground">{props.version.sha1}</Text>
-          ) : null}
+    <View class="flex-row items-center gap-2">
+      <View class="flex-1 gap-1">
+        <View class="flex-row items-center gap-1.5">
+          <Icon name={props.icon} size={14} tone="muted-foreground" />
+          <Text class="text-xs font-medium text-muted-foreground">{props.title}</Text>
         </View>
-      ) : (
-        <Text class="text-sm text-muted-foreground">{props.missing}</Text>
-      )}
+        {props.version ? (
+          <Text class="text-sm tabular-nums text-foreground">{`${formatSize(props.version.size)} · ${formatTime(props.version.time)}`}</Text>
+        ) : (
+          <Text class="text-sm text-muted-foreground">{props.missing}</Text>
+        )}
+      </View>
+      {props.children}
     </View>
   );
 }
@@ -169,23 +167,30 @@ function FileHistory(props: { appId: number; file: CloudFile }) {
   );
 }
 
+// Stays as the user left it from file to file.
+const showsTechnical = signal(true);
+
 function Technical(props: { file: CloudFile }) {
-  const open = signal(false);
   const fields = (): [string, string][] => [
     [t("inspector.cloudName"), props.file.cloudName],
     ["Root", `${props.file.root} · ${props.file.rootName}`],
     [t("inspector.path"), props.file.localPath ?? t("file.noLocalPath")],
+    ...(props.file.cloud?.sha1 ? [[t("menu.cloudSha1"), props.file.cloud.sha1] as [string, string]] : []),
+    ...(props.file.local?.sha1 ? [[t("menu.localSha1"), props.file.local.sha1] as [string, string]] : []),
     ["syncstate", props.file.syncState == null ? "–" : String(props.file.syncState)],
     ["persiststate", props.file.persistState == null ? "–" : String(props.file.persistState)],
   ];
   return (
     <Collapsible
-      open={open()}
+      open={showsTechnical()}
       reveal
       content={
         <View class="mt-2 gap-2">
           {fields().map(([label, value]) => (
-            <Field label={label} value={value} mono />
+            <View class="gap-0.5">
+              <Text class="text-xs text-muted-foreground">{label}</Text>
+              <Text class="select-text font-mono text-[11px] text-foreground">{value}</Text>
+            </View>
           ))}
           <View class="flex-row">
             <Button
@@ -198,7 +203,7 @@ function Technical(props: { file: CloudFile }) {
         </View>
       }
     >
-      <Disclosure open={open()} onChange={(next) => open.set(next)} label={t("inspector.technical")} />
+      <Disclosure open={showsTechnical()} onChange={(next) => showsTechnical.set(next)} label={t("inspector.technical")} />
     </Collapsible>
   );
 }

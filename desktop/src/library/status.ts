@@ -11,6 +11,9 @@ export const statusIcons: Record<SyncStatus, { name: IconName; tone: Tone }> = {
   recordOnly: { name: "circle-dashed", tone: "muted-foreground" },
 };
 
+/** Every state of a file, the ones where the two sides differ first. */
+export const statuses: SyncStatus[] = ["different", "localNewer", "cloudNewer", "localOnly", "cloudOnly", "recordOnly", "synced"];
+
 /** The version the list shows: the cloud's, or this computer's when the cloud has none. */
 export function shownVersion(file: CloudFile) {
   return file.cloud ?? file.local ?? null;

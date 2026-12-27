@@ -105,6 +105,7 @@ function TurnOn() {
 
 function Mine(props: { appId: number }) {
   const saved = resource(() => Locations.ownRules(props.appId));
+  const developers = resource(() => Locations.read(props.appId));
   // Every rule is a signal of its own, so that typing in one keeps its card and the focus in it.
   const rules = signal<Signal<OwnRule>[]>([]);
   const overrides = signal<Signal<OwnOverride>[]>([]);
@@ -119,6 +120,10 @@ function Mine(props: { appId: number }) {
     });
   });
   const typed = () => [rules().map((rule) => rule()), overrides().map((rule) => rule())] as const;
+  // The path a replacement most likely means: the one the files of that root have now.
+  const pathOf = (root: string) => [...rules().map((rule) => rule()), ...(developers()?.rules ?? [])].find((rule) => rule.root === root)?.path ?? "";
+  // Without the path to replace, Steam would have nothing to put the new one in place of.
+  const isIncomplete = () => overrides().some((rule) => rule().replace !== "" && rule().find === "");
   const changed = () => JSON.stringify(typed()) !== JSON.stringify([saved()?.rules, saved()?.overrides]);
   const save = async () => {
     error.set(null);
@@ -154,6 +159,7 @@ function Mine(props: { appId: number }) {
         {overrides().map((rule) => (
           <OverrideCard
             rule={rule()}
+            pathOf={pathOf}
             onChange={(change) => rule.set({ ...rule(), ...change })}
             onRemove={() => overrides.set(overrides().filter((other) => other !== rule))}
           />
@@ -164,12 +170,12 @@ function Mine(props: { appId: number }) {
       </Section>
       <View class="flex-row items-center gap-3 border-t border-border pt-5">
         <Text class="flex-1 text-sm text-muted-foreground">
-          {changed() ? t("rules.unsaved") : saved()?.pending ? t("rules.pending") : rules().length + overrides().length > 0 ? t("rules.written") : ""}
+          {isIncomplete() ? t("rules.noFind") : changed() ? t("rules.unsaved") : saved()?.pending ? t("rules.pending") : rules().length + overrides().length > 0 ? t("rules.written") : ""}
         </Text>
         {changed() ? (
           <>
             <Button variant="ghost" label={t("rules.discard")} onPress={() => void saved.refetch()} />
-            <Button variant="primary" label={t("rules.save")} disabled={saved()?.problem != null} onPress={() => void save()} />
+            <Button variant="primary" label={t("rules.save")} disabled={saved()?.problem != null || isIncomplete()} onPress={() => void save()} />
           </>
         ) : saved()?.pending ? (
           <Button variant="primary" busy={busy()} disabled={running().length > 0} label={t("setup.restart")} hint={t("setup.restartEffect")} onPress={() => void write()} />
@@ -226,7 +232,7 @@ function RuleCard(props: { appId: number; rule: OwnRule; onChange: (change: Part
   );
 }
 
-function OverrideCard(props: { rule: OwnOverride; onChange: (change: Partial<OwnOverride>) => void; onRemove: () => void }) {
+function OverrideCard(props: { rule: OwnOverride; pathOf: (root: string) => string; onChange: (change: Partial<OwnOverride>) => void; onRemove: () => void }) {
   const replaces = signal(props.rule.find !== "");
   return (
     <Card label={t("rules.remove")} onRemove={props.onRemove}>
@@ -250,7 +256,7 @@ function OverrideCard(props: { rule: OwnOverride; onChange: (change: Partial<Own
           checked={replaces()}
           onChange={(on) => {
             replaces.set(on);
-            props.onChange(on ? { addPath: "" } : { find: "", replace: "" });
+            props.onChange(on ? { addPath: "", find: props.pathOf(props.rule.root) } : { find: "", replace: "" });
           }}
         />
       </Row>

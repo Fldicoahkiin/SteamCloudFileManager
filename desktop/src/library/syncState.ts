@@ -1,4 +1,4 @@
-import type { SyncState } from "engine-bridge";
+import type { CloudFile, SyncState } from "engine-bridge";
 import type { IconName, Tone } from "../ui/Icon";
 
 /** Every state, the ones that need the user first. */
@@ -21,6 +21,20 @@ const urgent: ReadonlySet<SyncState> = new Set<Urgent>(["conflict", "failed", "c
 /** Saves are at stake until the user or the next sync does something. */
 export function needsUser(state: SyncState): state is Urgent {
   return urgent.has(state);
+}
+
+// Steam knows these better than a look at the files does.
+const recorded: ReadonlySet<SyncState> = new Set<SyncState>(["conflict", "failed", "inProgress", "disabled"]);
+
+/** Where a game's sync stands by its files as they are now; Steam's own record can be older. */
+export function syncByFiles(record: SyncState, files: CloudFile[]): SyncState {
+  if (recorded.has(record) || files.length === 0) return record;
+  const has = (...statuses: CloudFile["status"][]) => files.some((file) => statuses.includes(file.status));
+  const isLocalNewer = has("localNewer");
+  const isCloudNewer = has("cloudNewer");
+  if (has("different") || (isLocalNewer && isCloudNewer)) return "changesOnBoth";
+  if (isLocalNewer) return "changesLocally";
+  return isCloudNewer || has("cloudOnly") ? "changesInCloud" : "synchronized";
 }
 
 export const syncLooks: Record<SyncState, { icon: IconName; tone: Tone }> = {

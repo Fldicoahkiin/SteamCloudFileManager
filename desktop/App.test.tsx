@@ -377,6 +377,61 @@ test("a file that is only on this computer is added to the cloud, not put over a
   expect(asked[0].changes).toMatchObject([{ cloudName: "a.sav", cloudSeen: null, cloud: "upload" }]);
 });
 
+test("a right click on one of the selected files offers what fits them, with how many", async () => {
+  const { app, asked } = await openGame({
+    files: { files: [cloudFile("a.sav"), cloudFile("b.sav", { status: "cloudOnly", local: undefined }), cloudFile("c.sav", { status: "localOnly", cloud: undefined })] },
+  });
+  await app.press("label:Select a.sav");
+  await app.press("label:Select b.sav");
+  await app.press("label:Select c.sav");
+  await app.rightClick("text:a.sav");
+  const labels = app.menu()!.map((entry) => entry.label);
+  expect(labels).toContain("Back Up 3 Files");
+  expect(labels).toContain("Download 1 File to This Computer…");
+  expect(labels).toContain("Upload 1 File to the Cloud…");
+  await app.chooseMenuItem("Delete 2 Files from Cloud…");
+  await app.press("Back Up and Delete");
+  expect(asked[0].changes.map((change) => change.cloudName)).toEqual(["a.sav", "b.sav"]);
+});
+
+test("a right click on a file that is not selected is about that file alone", async () => {
+  const { app } = await openGame({ preferences: { cloudChanges: false } });
+  await app.press("label:Select a.sav");
+  await app.rightClick("text:b.sav");
+  const labels = app.menu()!.map((entry) => entry.label);
+  expect(labels).toContain("Back Up");
+  expect(labels).toContain("Copy > Cloud name");
+  expect(labels.some((label) => label.startsWith("Delete"))).toBe(false);
+  await app.chooseMenuItem("Turn On Uploading and Deleting…");
+  expect(app.shows("Allow changes to Steam Cloud")).toBe(true);
+});
+
+test("a game in the list has its actions in a right click, without opening it", async () => {
+  const { app } = await openApp();
+  await app.rightClick("text:Spacewar");
+  await app.chooseMenuItem("Save Locations…");
+  expect(app.shows("/Users/ada/Saves")).toBe(true);
+});
+
+test("pressing a state lists only the files in it", async () => {
+  const { app } = await openGame({ files: { files: [cloudFile("a.sav"), cloudFile("b.sav", { status: "cloudNewer" })] } });
+  await app.press("text:Cloud newer >> nth=0");
+  expect(app.shows("a.sav")).toBe(false);
+  expect(app.shows("b.sav")).toBe(true);
+});
+
+test("one file of a backup can be restored alone", async () => {
+  const { app, asked } = await openGame({
+    places: [{ cloudName: "a.sav", isSave: true, path: "/saves/a.sav" }],
+  });
+  await app.press("Backups");
+  await app.press("text:Nov 14, 2023, 2:13:20 PM");
+  await app.rightClick("text:a.sav");
+  await app.chooseMenuItem("Restore Only This File…");
+  await app.press("Restore");
+  expect(asked[0].changes.map((change) => change.cloudName)).toEqual(["a.sav"]);
+});
+
 test("files hidden by a search are not acted on", async () => {
   const { app, asked } = await openGame();
   await app.press("label:Select a.sav");
@@ -689,9 +744,10 @@ test("the save locations name this computer's folders, and other systems' rules 
   await app.press("label:Save Locations");
   expect(app.shows("/Users/ada/Saves")).toBe(true);
   expect(app.shows("Files named *.sav in a folder")).toBe(true);
-  expect(app.shows("WinMyDocuments")).toBe(false);
-  await app.press("Technical details");
   expect(app.shows("WinMyDocuments")).toBe(true);
+  await app.press("Technical details");
+  await app.clock!.runFor(500);
+  expect(app.shows("WinMyDocuments")).toBe(false);
 });
 
 test("the files of a linked folder are uploaded under its name in the cloud, after the preview", async () => {

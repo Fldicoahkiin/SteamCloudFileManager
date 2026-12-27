@@ -8,6 +8,7 @@ import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Empty, Loading, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { errorText, formatClock, formatDuration, formatTime } from "../ui/format";
+import { copyItem, grouped, popUp } from "../ui/popup";
 
 const actions: SyncAction[] = ["uploaded", "downloaded", "deletedInCloud", "deletedLocally", "forgotten"];
 
@@ -117,8 +118,15 @@ function Health(props: { session: SyncSession }) {
 
 function SessionRow(props: { session: SyncSession }) {
   const open = signal(false);
+  const menu = () =>
+    grouped([
+      copyItem([
+        [t("sync.log"), props.session.lines.map((line) => `${formatClock(line.time)}  ${line.text}`).join("\n")],
+        [t("inspector.cloudName"), props.session.events.map((event) => event.file).join("\n")],
+      ]),
+    ]);
   return (
-    <View class="border-b border-border p-1">
+    <View class="border-b border-border p-1" onContextMenu={(event) => popUp(menu(), event.pagePosition)}>
       <Collapsible open={open()} reveal content={<SessionDetails session={props.session} />}>
         <DisclosureRow open={open()} onChange={(next) => open.set(next)} class="gap-3 px-3 py-2">
           <Icon {...look(props.session)} />

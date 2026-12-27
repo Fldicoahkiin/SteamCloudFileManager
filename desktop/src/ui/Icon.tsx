@@ -86,6 +86,11 @@ const icons = {
 export type IconName = keyof typeof icons;
 export type Tone = "foreground" | "muted-foreground" | "primary-foreground" | "destructive" | "synced" | "local" | "cloud";
 
+/** The picture of an icon, for a menu. */
+export function iconImage(name: IconName) {
+  return icons[name];
+}
+
 /** A Lucide icon, the app's own `mark` or Steam's logo, in one of the theme's colors. */
 export function Icon(props: { name: IconName; tone?: Tone; size?: number; spin?: boolean }) {
   return (

@@ -41,7 +41,7 @@ export function LocationsDialog(props: { game: Game }) {
 
 function Rules(props: { appId: number; onEdit: () => void }) {
   const found = resource(() => Locations.read(props.appId));
-  const technical = signal(false);
+  const technical = signal(true);
   const here = () => found()!.rules.filter((rule) => rule.applies);
   const elsewhere = () => found()!.rules.length - here().length;
   const limits = () => {

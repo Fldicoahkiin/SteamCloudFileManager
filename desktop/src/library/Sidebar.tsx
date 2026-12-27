@@ -1,4 +1,4 @@
-import { Image, List, Text, View, computed, platform, signal } from "nsh";
+import { Image, List, Text, View, computed, keymap, platform, signal } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Game, SyncState } from "engine-bridge";
@@ -9,6 +9,8 @@ import app from "../ui/icons/app.png";
 import { Button as ActionButton, Empty, IconButton, Loading, SearchField } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatSize } from "../ui/format";
+import { popUp } from "../ui/popup";
+import { gameMenu } from "./gameMenu";
 import { needsUser, syncLooks } from "./syncState";
 
 function gameSummary(game: Game): string {
@@ -39,6 +41,7 @@ export function Sidebar() {
             <Text class="flex-1 truncate text-xs text-sidebar-foreground">{t("app.name")}</Text>
           </View>
         )}
+        <IconButton icon="search" label={t("commands.open", { key: keymap.label("mod+k") })} onPress={() => dialog.set({ kind: "commands" })} />
         <IconButton
           icon="refresh-cw"
           label={t("games.refresh")}
@@ -132,6 +135,7 @@ function GameRow(props: { game: Game }) {
     <View class="px-2">
       <Button
         onPress={() => openGame(props.game)}
+        onContextMenu={(event) => popUp(gameMenu(props.game), event.pagePosition)}
         accessibilityState={{ selected: selected() }}
         class={`flex-row items-center gap-2 rounded-(--radius) px-2 py-1.5 transition-colors ${selected() ? "bg-accent" : "hover:bg-accent/60"}`}
       >

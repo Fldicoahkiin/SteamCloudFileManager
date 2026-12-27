@@ -1,15 +1,16 @@
-import { List, Text, View, signal } from "nsh";
+import { Clipboard, List, Text, View, signal } from "nsh";
 import { Collapsible, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Operation } from "engine-bridge";
-import { backUpAccount, games, operations } from "../state";
+import { backUpAccount, games, openGame, operations } from "../state";
 import { DisclosureRow } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Button, Empty } from "../ui/controls";
 import { formatTime } from "../ui/format";
+import { grouped, item, popUp } from "../ui/popup";
 import { FileProgress } from "./FileProgress";
 import { OperationActions, outcomeText } from "./OperationResult";
-import { OperationTimeline, operationIcons } from "./OperationTimeline";
+import { OperationTimeline, operationIcons, operationReport } from "./OperationTimeline";
 import { progressText, resultText } from "./progress";
 
 /** Everything the app did for the user, the latest first. */
@@ -36,8 +37,14 @@ export function ActivityPage() {
 function OperationCard(props: { operation: Operation }) {
   const opened = signal<boolean | null>(null);
   const open = () => opened() ?? props.operation.id === operations()[0]?.id;
+  const game = () => games()?.find((game) => game.appId === props.operation.appId);
+  const menu = () =>
+    grouped([
+      game() ? item("file", t("action.showGame"), () => openGame(game()!)) : null,
+      item("copy", t("action.copyReport"), async () => Clipboard.writeText(await operationReport(props.operation))),
+    ]);
   return (
-    <View class="border-b border-border p-1">
+    <View class="border-b border-border p-1" onContextMenu={(event) => popUp(menu(), event.pagePosition)}>
       <Collapsible
         open={open()}
         reveal

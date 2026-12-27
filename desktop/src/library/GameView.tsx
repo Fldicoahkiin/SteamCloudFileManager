@@ -1,35 +1,59 @@
-import { Text, View, computed, effect, keymap, linkedSignal, resource, signal } from "nsh";
-import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
-import { Menu, revealPath } from "nsh/desktop";
+import { Text, View, computed, effect, keymap, linkedSignal, resource, signal, untracked, type Resource } from "nsh";
+import { Button as BaseButton, ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
+import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { Dialogs, Library, type CloudFile, type Game } from "engine-bridge";
+import type { JSX } from "nsh/jsx-runtime";
+import { Dialogs, Library, type CloudFile, type Game, type GameFiles, type SyncStatus } from "engine-bridge";
 import { SnapshotList } from "../history/SnapshotList";
 import { SyncHistory } from "../history/SyncHistory";
 import { taskOf } from "../home/tasks";
 import { applies, wording, type SelectionKind } from "../operations/plan";
-import { backUp, dialog, gameSection, gameStates, gameTitle, operations, pickAndUpload, preferences, page, review, saveCopies, steam, task, type GameSection, type Task } from "../state";
-import { Icon } from "../ui/Icon";
+import { backUp, dialog, gameSection, gameStates, gameTitle, noteFiles, operations, pickAndUpload, preferences, page, review, saveCopies, steam, task, type GameSection, type Task } from "../state";
+import { Icon, type IconName } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading, SearchField, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { errorText, formatSize } from "../ui/format";
+import { baseName, errorText, folderOf, formatSize } from "../ui/format";
+import { copyItem, grouped, item, popUp } from "../ui/popup";
 import { FileTable } from "./FileTable";
+import { GameSummary } from "./GameSummary";
 import { Inspector } from "./Inspector";
+import { gameMenu } from "./gameMenu";
+import { statusIcons, statuses } from "./status";
 
 export function GameView(props: { game: Game }) {
+  // Read again when an operation on this game ends, and when Steam becomes reachable or goes away.
+  const source = computed(() => {
+    const finished = operations().filter((item) => item.appId === props.game.appId && item.state !== "running").length;
+    return `${props.game.appId}:${finished}:${steam()?.online ?? "unknown"}`;
+  });
+  const loaded = resource(source, () => Library.files(props.game.appId));
+  const statesKnown = computed(() => gameStates() !== null);
+  effect(() => {
+    const files = loaded();
+    if (statesKnown() && files?.live && files.appId === props.game.appId) untracked(() => noteFiles(files.appId, files.files));
+  });
+  const query = linkedSignal<string>(() => {
+    void props.game.appId;
+    return "";
+  });
   return (
     <View class="flex-1 bg-background">
       <TitleBar class="h-12 flex-row items-center border-b border-border">
         <View class="flex-1 flex-row items-center gap-3 px-4">
-          <Text role="header" class="truncate text-base font-semibold text-foreground">{gameTitle(props.game)}</Text>
-          <Text class="flex-1 truncate text-xs text-muted-foreground">
-            {[`App ${props.game.appId}`, t(props.game.installed ? "game.installed" : "game.notInstalled"), t(`syncState.${gameStates()?.get(props.game.appId)?.sync ?? "unknown"}`)].join(" · ")}
+          <Text role="header" class="shrink truncate text-base font-semibold text-foreground">{gameTitle(props.game)}</Text>
+          <Text class="min-w-0 flex-1 truncate select-text text-xs text-muted-foreground">
+            {[`App ${props.game.appId}`, t(props.game.installed ? "game.installed" : "game.notInstalled")].join(" · ")}
           </Text>
-          <IconButton icon="search" label={t("commands.open", { key: keymap.label("mod+k") })} onPress={() => dialog.set({ kind: "commands" })} />
+          {preferences().cloudChanges ? (
+            <IconButton icon="upload" label={t("action.uploadFiles")} onPress={() => void pickAndUpload(props.game)} />
+          ) : null}
           <IconButton icon="folder-open" label={t("locations.title")} onPress={() => dialog.set({ kind: "locations", game: props.game })} />
-          <Button icon="archive" variant="primary" label={t("action.backupAll")} onPress={() => void backUp(props.game)} />
+          <IconButton icon="ellipsis" label={t("action.more")} onPress={() => popUp(gameMenu(props.game))} />
+          <Button icon="archive" variant="primary" label={t("action.backupGame")} onPress={() => void backUp(props.game)} />
         </View>
       </TitleBar>
-      <View class="px-4 pt-3">
+      <GameSummary game={props.game} files={loaded()?.appId === props.game.appId ? loaded()!.files : null} />
+      <View class="flex-row items-center gap-2 px-4 pt-3">
         <Segments<GameSection>
           label={t("game.sections")}
           value={gameSection()}
@@ -40,10 +64,17 @@ export function GameView(props: { game: Game }) {
             { id: "backups", label: t("section.backups") },
           ]}
         />
+        <View class="flex-1" />
+        {gameSection() === "files" ? (
+          <>
+            <SearchField class="w-56" value={query()} onChange={(value) => query.set(value)} placeholder={t("files.search")} />
+            <IconButton icon="refresh-cw" label={t("files.refresh")} spin={loaded.loading()} onPress={() => void loaded.refetch()} />
+          </>
+        ) : null}
       </View>
       {task() ? <TaskHint task={task()!} /> : null}
       {gameSection() === "files" ? (
-        <Files game={props.game} />
+        <Files game={props.game} loaded={loaded} query={query()} />
       ) : gameSection() === "syncs" ? (
         <SyncHistory appId={props.game.appId} />
       ) : (
@@ -64,13 +95,8 @@ function TaskHint(props: { task: Task }) {
   );
 }
 
-function Files(props: { game: Game }) {
-  // Read again when an operation on this game ends, and when Steam becomes reachable or goes away.
-  const source = computed(() => {
-    const finished = operations().filter((item) => item.appId === props.game.appId && item.state !== "running").length;
-    return `${props.game.appId}:${finished}:${steam()?.online ?? "unknown"}`;
-  });
-  const loaded = resource(source, () => Library.files(props.game.appId));
+function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
+  const loaded = props.loaded;
   // While another game loads, `loaded` still holds the previous game's files.
   const current = computed(() => (loaded()?.appId === props.game.appId ? loaded()! : null));
   const forGame = <T,>(value: () => T) =>
@@ -78,13 +104,16 @@ function Files(props: { game: Game }) {
       void props.game.appId;
       return value();
     });
-  const query = forGame(() => "");
+  const shownStatus = forGame<SyncStatus | null>(() => null);
   const checked = forGame<ReadonlySet<string>>(() => new Set());
   const inspectedName = forGame<string | null>(() => null);
-  const visible = computed(() => {
-    const words = query().trim().toLowerCase();
+  const found = computed(() => {
+    const words = props.query.trim().toLowerCase();
     return (current()?.files ?? []).filter((file) => file.name.toLowerCase().includes(words));
   });
+  const visible = computed(() => found().filter((file) => !shownStatus() || file.status === shownStatus()));
+  const isRecorded = computed(() => current()?.live === false);
+  const isMixed = computed(() => shownStatus() !== null || new Set(current()?.files.map((file) => file.status)).size > 1);
   const inspected = computed(() => visible().find((file) => file.cloudName === inspectedName()) ?? null);
   // A search hides files; hidden files are never acted on.
   const picked = computed(() => visible().filter((file) => checked().has(file.cloudName)));
@@ -100,34 +129,69 @@ function Files(props: { game: Game }) {
   // Each change takes the files it makes sense for.
   const suited = (kind: SelectionKind, files: CloudFile[]) => files.filter((file) => applies(kind, file));
   const ask = (kind: SelectionKind, files: CloudFile[]) => review(props.game, { kind, files: suited(kind, files) });
-  const changeItem = (kind: SelectionKind, files: CloudFile[]) => ({
-    label: t(`action.${wording(kind, suited(kind, files))}`),
-    disabled: suited(kind, files).length === 0,
-    onSelect: () => ask(kind, files),
-  });
+  const changeItem = (icon: IconName, kind: SelectionKind, files: CloudFile[]) => {
+    const taken = suited(kind, files);
+    if (taken.length === 0) return null;
+    return item(icon, labelFor(wording(kind, taken), taken.length, files.length), () => ask(kind, files));
+  };
   const menuItems = (files: CloudFile[]) => {
     const [only] = files.length === 1 ? files : [];
     const names = files.map((file) => file.cloudName);
     const experiment = preferences().cloudChanges;
-    return [
-      { label: t("action.backup"), onSelect: () => void backUp(props.game, names) },
-      { label: t("action.saveCopies"), onSelect: () => void saveCopies(props.game, names) },
-      only?.local && only.localPath ? { label: t("action.reveal"), onSelect: () => void revealPath(only.localPath!) } : null,
-      { type: "separator" as const },
-      changeItem("download", files),
-      experiment ? changeItem("upload", files) : null,
-      experiment ? { type: "separator" as const } : null,
-      experiment ? changeItem("forget", files) : null,
-      experiment ? changeItem("cloudDelete", files) : null,
-    ];
+    const beside = only ? visible().filter((file) => folderOf(file.name) === folderOf(only.name)) : [];
+    return grouped(
+      [
+        item("archive", labelFor("backup", names.length, names.length), () => backUp(props.game, names)),
+        item("download", labelFor("saveCopies", names.length, names.length), () => saveCopies(props.game, names)),
+      ],
+      [changeItem("arrow-down", "download", files), experiment ? changeItem("arrow-up", "upload", files) : null],
+      [
+        only?.local && only.localPath ? item("folder-open", t("action.reveal"), () => revealPath(only.localPath!)) : null,
+        copyItem(
+          only
+            ? [
+                [t("file.name"), baseName(only.name)],
+                [t("inspector.cloudName"), only.cloudName],
+                [t("inspector.path"), only.localPath],
+                [t("menu.cloudSha1"), only.cloud?.sha1],
+                [t("menu.localSha1"), only.local?.sha1],
+              ]
+            : [
+                [t("inspector.cloudName"), names.join("\n")],
+                [t("inspector.path"), files.map((file) => file.localPath).filter(Boolean).join("\n")],
+              ],
+        ),
+        beside.length > 1 ? item("check", t("menu.checkFolder", { count: beside.length }), () => check(beside.map((file) => file.cloudName), true)) : null,
+        only && inspected() !== only ? item("file", t("action.details"), () => inspectedName.set(only.cloudName)) : null,
+      ],
+      experiment
+        ? [changeItem("cloud-off", "forget", files), changeItem("trash-2", "cloudDelete", files)]
+        : [item("flask-conical", t("menu.turnOnChanges"), () => dialog.set({ kind: "settings", section: "experiments" }))],
+    );
   };
-  const openMenu = (file: CloudFile, at: { x: number; y: number }) => {
-    void Menu.popup(menuItems(checked().has(file.cloudName) ? picked() : [file]), at);
+  const listItems = () => {
+    const names = visible().map((file) => file.cloudName);
+    const unchecked = names.filter((name) => !checked().has(name));
+    return grouped(
+      [
+        item("check", t("menu.checkAll"), () => check(names, true), unchecked.length === 0),
+        item("equal", t("menu.invert"), () => checked.set(new Set(unchecked)), names.length === 0),
+        checked().size > 0 ? item("x", t("action.uncheck"), () => checked.set(new Set())) : null,
+      ],
+      [
+        preferences().cloudChanges ? item("upload", t("action.uploadFiles"), () => pickAndUpload(props.game)) : null,
+        item("refresh-cw", t("files.refresh"), () => loaded.refetch()),
+      ],
+    );
+  };
+  const openMenu = (file: CloudFile | null, at: { x: number; y: number }) => {
+    if (!file) return popUp(listItems(), at);
+    popUp(menuItems(checked().has(file.cloudName) ? picked() : [file]), at);
   };
   const dropping = signal(false);
   const drop = async (uris: string[]) => {
     dropping.set(false);
-    const paths = uris.filter((uri) => uri.startsWith("file:")).map((uri) => decodeURIComponent(new URL(uri).pathname));
+    const paths = uris.filter((uri) => uri.startsWith("file:")).map(pathOfUri);
     const files = await Dialogs.filesAt(paths);
     if (files.length > 0) review(props.game, { kind: "upload", picked: files });
   };
@@ -157,14 +221,13 @@ function Files(props: { game: Game }) {
         if (preferences().cloudChanges) void drop(event.uris);
       }}
     >
-      <View class="flex-row items-center gap-3 border-b border-border px-4 pb-3">
-        <Source live={current()?.live ?? null} error={current()?.liveError ?? null} />
-        <SearchField class="w-56" value={query()} onChange={(value) => query.set(value)} placeholder={t("files.search")} />
-        {preferences().cloudChanges ? (
-          <IconButton icon="upload" label={t("action.uploadFiles")} onPress={() => void pickAndUpload(props.game)} />
-        ) : null}
-        <IconButton icon="refresh-cw" label={t("files.refresh")} spin={loaded.loading()} onPress={() => void loaded.refetch()} />
-      </View>
+      {isRecorded() || isMixed() ? (
+        <View class="min-h-7 flex-row items-center gap-3 px-4 pb-3">
+          {isMixed() ? <StatusFilter files={found()} value={shownStatus()} onChange={(status) => shownStatus.set(status)} /> : null}
+          {isRecorded() ? <Recorded error={current()?.liveError ?? null} /> : null}
+        </View>
+      ) : null}
+      <View class="h-px bg-border" />
       {loaded.error() ? (
         <Empty icon="circle-alert" title={t("files.failed")} text={errorText(loaded.error())}>
           <Button label={t("action.retry")} onPress={() => void loaded.refetch()} />
@@ -202,7 +265,7 @@ function Files(props: { game: Game }) {
           </Text>
           <Button variant="ghost" label={t("action.uncheck")} onPress={() => checked.set(new Set())} />
           <Button icon="archive" label={t("action.backup")} onPress={() => void backUp(props.game, picked().map((file) => file.cloudName))} />
-          <IconButton icon="ellipsis" label={t("action.more")} onPress={() => void Menu.popup(menuItems(picked()))} />
+          <IconButton icon="ellipsis" label={t("action.more")} onPress={() => popUp(menuItems(picked()))} />
           {preferences().cloudChanges ? (
             <>
               <View class="mx-1 h-5 w-px bg-border" />
@@ -227,26 +290,66 @@ function Files(props: { game: Game }) {
   );
 }
 
-/** Where the cloud side of the list comes from. */
-function Source(props: { live: boolean | null; error: string | null }) {
+// `file:///C:/saves/1.sav` is `C:/saves/1.sav`; elsewhere a path starts with the slash.
+function pathOfUri(uri: string): string {
+  return decodeURIComponent(new URL(uri).pathname).replace(/^\/(?=[A-Za-z]:)/, "");
+}
+
+type LoadedFiles = Resource<GameFiles>;
+
+type Counted = "backup" | "saveCopies" | ReturnType<typeof wording>;
+
+/** Names an action with the number of files it takes, unless it is the one file the menu is for. */
+function labelFor(action: Counted, taken: number, asked: number): string {
+  return asked === 1 ? t(`action.${action}`) : counted(`actionMany.${action}`, taken);
+}
+
+/** How many files are in each state; pressing one lists only those. */
+function StatusFilter(props: { files: CloudFile[]; value: SyncStatus | null; onChange: (status: SyncStatus | null) => void }) {
+  const counts = computed(() =>
+    statuses.map((status) => ({ status, count: props.files.filter((file) => file.status === status).length })).filter(({ status, count }) => count > 0 || status === props.value),
+  );
   return (
-    <View class="flex-1 flex-row items-center gap-2">
-      {props.live === null ? null : (
-        <>
-          <Icon size={14} name={props.live ? "cloud" : "clock"} tone={props.live ? "synced" : "muted-foreground"} />
-          <Text class="shrink text-sm text-muted-foreground">
-            {t(props.live ? "source.live" : steam()?.reachable && !steam()?.online ? "source.offline" : "source.recorded")}
-          </Text>
-          {props.live ? null : (
-            <Button
-              variant="ghost"
-              label={t(steam()?.reachable ? "action.details" : "source.connect")}
-              hint={props.error ?? undefined}
-              onPress={() => page.set("connection")}
-            />
-          )}
-        </>
-      )}
+    <View class="-ml-1.5 flex-1 flex-row flex-wrap items-center gap-y-1">
+      <Choice chosen={props.value === null} onPress={() => props.onChange(null)}>
+        <Text class="text-sm text-foreground">{t("menu.allGames")}</Text>
+        <Text class="text-sm tabular-nums text-muted-foreground">{String(props.files.length)}</Text>
+      </Choice>
+      {counts().map(({ status, count }) => (
+        <Choice chosen={props.value === status} onPress={() => props.onChange(props.value === status ? null : status)}>
+          <Icon size={14} {...statusIcons[status]} />
+          <Text class="text-sm text-foreground">{t(`status.${status}`)}</Text>
+          <Text class="text-sm tabular-nums text-muted-foreground">{String(count)}</Text>
+        </Choice>
+      ))}
+    </View>
+  );
+}
+
+function Choice(props: { chosen: boolean; onPress: () => void; children: JSX.Element }) {
+  return (
+    <BaseButton
+      onPress={props.onPress}
+      accessibilityState={{ selected: props.chosen }}
+      class={`h-7 flex-row items-center gap-1.5 rounded-md px-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring ${props.chosen ? "bg-accent" : "hover:bg-accent/60"}`}
+    >
+      {props.children}
+    </BaseButton>
+  );
+}
+
+/** Says that the cloud side is Steam's record of its last sync, and how to get the live one. */
+function Recorded(props: { error: string | null }) {
+  return (
+    <View class="shrink flex-row items-center gap-2">
+      <Icon size={14} name="clock" tone="muted-foreground" />
+      <Text class="shrink text-sm text-muted-foreground">{t(steam()?.reachable && !steam()?.online ? "source.offline" : "source.recorded")}</Text>
+      <Button
+        variant="ghost"
+        label={t(steam()?.reachable ? "action.details" : "source.connect")}
+        hint={props.error ?? undefined}
+        onPress={() => page.set("connection")}
+      />
     </View>
   );
 }
