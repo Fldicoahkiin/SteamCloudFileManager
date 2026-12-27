@@ -1,6 +1,7 @@
 use crate::off_ui;
 use nsh_core::prelude::*;
 use steam_cloud_engine::{
+    appinfo,
     cloud_service::CloudService,
     game_files::{self, FileStatus, FileVersion, GameFile},
     game_scanner,
@@ -97,6 +98,22 @@ impl Library {
     /// The games with files in Steam Cloud. Reading them needs no connection to Steam.
     pub async fn games() -> Result<Vec<Game>, String> {
         off_ui(read_games).await
+    }
+
+    /// Any app by its number, for games Steam never synced on this computer.
+    pub async fn find(app_id: u32) -> Result<Game, String> {
+        off_ui(move || {
+            let steam = VdfParser::new()?;
+            let folder = steam.get_steam_path();
+            Ok(Game {
+                app_id,
+                name: appinfo::app_names(folder)?.remove(&app_id),
+                file_count: 0,
+                total_size: 0.0,
+                installed: game_scanner::scan_app_manifests(folder)?.contains_key(&app_id),
+            })
+        })
+        .await
     }
 
     /// The cloud files of one game: from Steam's servers when its client can be reached, from its local record otherwise.

@@ -30,11 +30,14 @@ const recorded: ReadonlySet<SyncState> = new Set<SyncState>(["conflict", "failed
 export function syncByFiles(record: SyncState, files: CloudFile[]): SyncState {
   if (recorded.has(record) || files.length === 0) return record;
   const has = (...statuses: CloudFile["status"][]) => files.some((file) => statuses.includes(file.status));
-  const isLocalNewer = has("localNewer");
+  // A save Steam has not seen yet; one it forgot has a record.
+  const isLocalNewer = has("localNewer") || files.some((file) => file.status === "localOnly" && file.syncState == null);
   const isCloudNewer = has("cloudNewer");
   if (has("different") || (isLocalNewer && isCloudNewer)) return "changesOnBoth";
   if (isLocalNewer) return "changesLocally";
-  return isCloudNewer || has("cloudOnly") ? "changesInCloud" : "synchronized";
+  if (isCloudNewer) return "changesInCloud";
+  // Saves of another system stay in the cloud; only Steam knows whether these are to come down.
+  return has("cloudOnly") ? record : "synchronized";
 }
 
 export const syncLooks: Record<SyncState, { icon: IconName; tone: Tone }> = {

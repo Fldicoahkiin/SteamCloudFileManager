@@ -1,28 +1,41 @@
-import { Text, View } from "nsh";
+import { Text, View, resource } from "nsh";
 import { t } from "nsh/i18n";
-import type { CloudFile, Game } from "engine-bridge";
-import { syncText } from "../history/SyncHistory";
+import { Locations, type CloudFile, type Game } from "engine-bridge";
+import { isRoutine, syncText } from "../history/SyncHistory";
 import { gameSection, gameStates } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { formatSize, formatTime } from "../ui/format";
-import { shownVersion } from "./status";
 import { needsUser, syncLooks } from "./syncState";
 
 /** Whether this game's saves are in order: where its sync stands, and when it was last synced and backed up. */
 export function GameSummary(props: { game: Game; files: CloudFile[] | null }) {
   const state = () => gameStates()?.get(props.game.appId) ?? null;
   const sync = () => state()?.sync ?? "unknown";
-  const meaning = () => (needsUser(sync()) || sync() === "changesInCloud" || sync() === "inProgress" ? t(`syncMeaning.${sync()}`) : null);
+  const limits = resource(
+    () => props.game.appId,
+    (appId) => Locations.read(appId),
+  );
+  const used = () => {
+    const files = props.files?.filter((file) => file.cloud) ?? [];
+    const size = formatSize(files.reduce((sum, file) => sum + (file.cloud?.size ?? 0), 0));
+    const quota = limits()?.quota;
+    return quota ? t("summary.used", { size, quota: formatSize(quota) }) : size;
+  };
+  const meaning = () => {
+    if (sync() === "changesInCloud") return t("summary.changesInCloud");
+    return needsUser(sync()) || sync() === "inProgress" ? t(`syncMeaning.${sync()}`) : null;
+  };
   const facts = () => {
-    const known = state();
-    if (!known) return "";
-    const { lastSync, lastBackup } = known;
-    const size = (props.files ?? []).reduce((sum, file) => sum + (shownVersion(file)?.size ?? 0), 0);
+    const { lastSync = null, lastBackup = null } = state() ?? {};
     return [
-      props.files ? counted("files.checked", props.files.length, { size: formatSize(size) }) : null,
-      lastSync ? t("summary.lastSync", { time: formatTime(lastSync.time), what: syncText(lastSync) }) : t("summary.noSync"),
+      props.files ? counted("files.checked", props.files.length, { size: used() }) : null,
+      !lastSync
+        ? t("summary.noSync")
+        : isRoutine(lastSync)
+          ? t("summary.lastQuietSync", { time: formatTime(lastSync.time) })
+          : t("summary.lastSync", { time: formatTime(lastSync.time), what: syncText(lastSync) }),
       lastBackup ? t("summary.lastBackup", { time: formatTime(lastBackup) }) : t("summary.noBackup"),
     ]
       .filter((fact) => fact !== null)

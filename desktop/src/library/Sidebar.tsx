@@ -2,7 +2,7 @@ import { Image, List, Text, View, computed, keymap, platform, signal } from "nsh
 import { Button, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Game, SyncState } from "engine-bridge";
-import { dialog, gameStates, gameTitle, games, gamesError, gamesLoading, goHome, loadGames, openGame, release, running, selectedGame, page, shownSync, steam } from "../state";
+import { dialog, gameStates, gameTitle, games, gamesError, gamesLoading, goHome, loadGames, openApp, openGame, release, running, selectedGame, page, shownSync, steam } from "../state";
 import { popUpMenus } from "../menu";
 import { Icon } from "../ui/Icon";
 import app from "../ui/icons/app.png";
@@ -30,6 +30,12 @@ export function Sidebar() {
     const words = query().trim().toLowerCase();
     const shown = (game: Game) => !shownSync() || syncOf(game) === shownSync();
     return (games() ?? []).filter(shown).filter((game) => gameTitle(game).toLowerCase().includes(words) || String(game.appId).includes(words));
+  });
+  // A number that no listed game has can still be an app with files in the cloud.
+  const otherApp = computed(() => {
+    const typed = query().trim();
+    const appId = /^\d{1,10}$/.test(typed) ? Number(typed) : 0;
+    return appId > 0 && appId <= 0xffffffff && !games()?.some((game) => game.appId === appId) ? appId : null;
   });
   return (
     <View class={`flex-1 ${platform.os === "linux" ? "bg-sidebar" : "bg-sidebar/70"}`}>
@@ -72,6 +78,10 @@ export function Sidebar() {
         </Empty>
       ) : !games() ? (
         <Loading text={t("games.loading")} />
+      ) : visible().length === 0 && otherApp() ? (
+        <Empty icon="search" title={t("games.notListed", { appId: otherApp()! })} text={t("games.notListedText")}>
+          <ActionButton label={t("games.openApp", { appId: otherApp()! })} onPress={() => void openApp(otherApp()!)} />
+        </Empty>
       ) : visible().length === 0 ? (
         <Empty
           icon="search"

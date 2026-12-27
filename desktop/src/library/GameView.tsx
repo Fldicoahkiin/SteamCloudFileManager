@@ -10,7 +10,7 @@ import { taskOf } from "../home/tasks";
 import { applies, wording, type SelectionKind } from "../operations/plan";
 import { backUp, dialog, gameSection, gameStates, gameTitle, noteFiles, operations, pickAndUpload, preferences, page, review, saveCopies, steam, task, type GameSection, type Task } from "../state";
 import { Icon, type IconName } from "../ui/Icon";
-import { Button, Empty, IconButton, Loading, SearchField, Segments } from "../ui/controls";
+import { Button, Empty, IconButton, Loading, SearchField, Segments, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { baseName, errorText, folderOf, formatSize } from "../ui/format";
 import { copyItem, grouped, item, popUp } from "../ui/popup";
@@ -18,6 +18,7 @@ import { FileTable } from "./FileTable";
 import { GameSummary } from "./GameSummary";
 import { Inspector } from "./Inspector";
 import { gameMenu } from "./gameMenu";
+import { hasFolders } from "./tree";
 import { statusIcons, statuses } from "./status";
 
 export function GameView(props: { game: Game }) {
@@ -95,6 +96,9 @@ function TaskHint(props: { task: Task }) {
   );
 }
 
+// Stays as the user left it from game to game.
+const prefersTree = signal(true);
+
 function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
   const loaded = props.loaded;
   // While another game loads, `loaded` still holds the previous game's files.
@@ -112,6 +116,8 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
     return (current()?.files ?? []).filter((file) => file.name.toLowerCase().includes(words));
   });
   const visible = computed(() => found().filter((file) => !shownStatus() || file.status === shownStatus()));
+  const canShowTree = computed(() => hasFolders(current()?.files ?? []));
+  const showsTree = computed(() => canShowTree() && prefersTree());
   const isRecorded = computed(() => current()?.live === false);
   const isMixed = computed(() => shownStatus() !== null || new Set(current()?.files.map((file) => file.status)).size > 1);
   const inspected = computed(() => visible().find((file) => file.cloudName === inspectedName()) ?? null);
@@ -138,7 +144,7 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
     const [only] = files.length === 1 ? files : [];
     const names = files.map((file) => file.cloudName);
     const experiment = preferences().cloudChanges;
-    const beside = only ? visible().filter((file) => folderOf(file.name) === folderOf(only.name)) : [];
+    const beside = only ? visible().filter((file) => file.root === only.root && folderOf(file.name) === folderOf(only.name)) : [];
     return grouped(
       [
         item("archive", labelFor("backup", names.length, names.length), () => backUp(props.game, names)),
@@ -178,15 +184,16 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
         item("equal", t("menu.invert"), () => checked.set(new Set(unchecked)), names.length === 0),
         checked().size > 0 ? item("x", t("action.uncheck"), () => checked.set(new Set())) : null,
       ],
+      [canShowTree() ? { label: t("files.byFolder"), checked: showsTree(), onSelect: () => prefersTree.set(!prefersTree()) } : null],
       [
         preferences().cloudChanges ? item("upload", t("action.uploadFiles"), () => pickAndUpload(props.game)) : null,
         item("refresh-cw", t("files.refresh"), () => loaded.refetch()),
       ],
     );
   };
-  const openMenu = (file: CloudFile | null, at: { x: number; y: number }) => {
-    if (!file) return popUp(listItems(), at);
-    popUp(menuItems(checked().has(file.cloudName) ? picked() : [file]), at);
+  const openMenu = (files: CloudFile[], at: { x: number; y: number }) => {
+    if (files.length === 0) return popUp(listItems(), at);
+    popUp(menuItems(files.every((file) => checked().has(file.cloudName)) ? picked() : files), at);
   };
   const dropping = signal(false);
   const drop = async (uris: string[]) => {
@@ -221,9 +228,15 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
         if (preferences().cloudChanges) void drop(event.uris);
       }}
     >
-      {isRecorded() || isMixed() ? (
+      {isRecorded() || isMixed() || canShowTree() ? (
         <View class="min-h-7 flex-row items-center gap-3 px-4 pb-3">
-          {isMixed() ? <StatusFilter files={found()} value={shownStatus()} onChange={(status) => shownStatus.set(status)} /> : null}
+          {isMixed() ? <StatusFilter files={found()} value={shownStatus()} onChange={(status) => shownStatus.set(status)} /> : <View class="flex-1" />}
+          {canShowTree() ? (
+            <View class="flex-row items-center gap-2">
+              <Text class="text-sm text-muted-foreground">{t("files.byFolder")}</Text>
+              <Switch checked={prefersTree()} label={t("files.byFolder")} onChange={(on) => prefersTree.set(on)} />
+            </View>
+          ) : null}
           {isRecorded() ? <Recorded error={current()?.liveError ?? null} /> : null}
         </View>
       ) : null}
@@ -244,6 +257,7 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
               checked={checked()}
               current={inspected()}
               compact={inspected() !== null}
+              tree={showsTree()}
               onCheck={check}
               onCurrent={(file) => inspectedName.set(file?.cloudName ?? null)}
               onMenu={openMenu}

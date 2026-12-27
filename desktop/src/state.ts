@@ -138,6 +138,9 @@ export function noteFiles(appId: number, files: CloudFile[]) {
   const record = looked.get(appId)?.record ?? state.sync;
   looked.set(appId, { files, at: Date.now(), record });
   gameStates.set(new Map(states).set(appId, withFiles({ ...state, sync: record })));
+  const inCloud = files.filter((file) => file.cloud);
+  const totalSize = inCloud.reduce((sum, file) => sum + (file.cloud?.size ?? 0), 0);
+  games.set((games() ?? []).map((game) => (game.appId === appId ? { ...game, fileCount: inCloud.length, totalSize } : game)));
 }
 
 const SYNC_CHECK = 5000;
@@ -161,6 +164,11 @@ export function openGame(game: Game, section?: GameSection) {
   page.set("games");
   task.set(null);
   if (section) gameSection.set(section);
+}
+
+/** Opens an app that Steam's local data does not list with cloud files. */
+export async function openApp(appId: number) {
+  openGame(await Library.find(appId), "files");
 }
 
 export function openRules(game: Game) {

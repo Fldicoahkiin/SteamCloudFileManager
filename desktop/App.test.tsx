@@ -136,12 +136,13 @@ async function openApp(setup: Setup = {}) {
           if (setup.gamesError) throw new Error(setup.gamesError);
           return [game];
         },
-        "Library.files": async () => ({
-          appId: 480,
+        "Library.files": async (appId: number) => ({
+          appId,
           live: true,
           files: [cloudFile("a.sav"), cloudFile("b.sav")],
           ...setup.files,
         }),
+        "Library.find": async (appId: number) => ({ appId, name: "Unlisted", fileCount: 0, totalSize: 0, installed: false }),
         "Library.places": async () => setup.places ?? [],
         "Steam.check": async () => steamStatus(),
         "Steam.setSeen": () => {},
@@ -411,6 +412,71 @@ test("a game in the list has its actions in a right click, without opening it", 
   await app.rightClick("text:Spacewar");
   await app.chooseMenuItem("Save Locations…");
   expect(app.shows("/Users/ada/Saves")).toBe(true);
+});
+
+test("the summary and the list follow the files in the cloud, not Steam's older record", async () => {
+  const { app } = await openGame({ files: { files: [cloudFile("a.sav"), cloudFile("b.sav", { status: "cloudNewer", cloud: { size: 75, time: TIME, sha1: "new" } })] } });
+  expect(app.shows("Newer in the cloud")).toBe(true);
+  expect(app.shows("2 files · 100 B")).toBe(true);
+});
+
+test("saves that belong to another system do not make a game look out of date", async () => {
+  const { app } = await openGame({ files: { files: [cloudFile("a.sav"), cloudFile("b.sav", { status: "cloudOnly", local: undefined, localPath: undefined })] } });
+  expect(app.shows("Newer in the cloud")).toBe(false);
+});
+
+test("a folder is selected with everything below it, and can be closed", async () => {
+  const { app, asked } = await openGame({
+    files: { files: [cloudFile("saves/one/a.sav"), cloudFile("saves/one/deep/b.sav"), cloudFile("saves/two/c.sav")] },
+  });
+  await app.press("label:Select everything in one");
+  expect(app.shows("2 files selected · 50 B")).toBe(true);
+  await app.press("text:two");
+  expect(app.shows("c.sav")).toBe(false);
+  await app.press("Delete from Cloud…");
+  await app.press("Back Up and Delete");
+  expect(asked[0].changes.map((change) => change.cloudName)).toEqual(["saves/one/a.sav", "saves/one/deep/b.sav"]);
+});
+
+test("a file can be left out of an upload, and another given its own path in the cloud", async () => {
+  const picked = ["1.sav", "2.sav", "3.sav"].map((name) => ({ path: `/new/${name}`, name, size: 5, time: TIME }));
+  const { app, asked } = await openGame({ picked });
+  await app.press("label:Upload Files…");
+  await app.press("label:Leave out 1.sav");
+  await app.press("label:Change the path in the cloud >> nth=0");
+  await app.clear("label:Path in the cloud");
+  await app.type("label:Path in the cloud", "3.sav");
+  expect(app.shows("Two files have the same path in the cloud. Change one of them.")).toBe(true);
+  await app.clear("label:Path in the cloud");
+  await app.type("label:Path in the cloud", "slot/new.sav");
+  await app.press("Upload");
+  expect(asked[0].changes).toMatchObject([
+    { cloudName: "slot/new.sav", source: "/new/2.sav" },
+    { cloudName: "3.sav", source: "/new/3.sav" },
+  ]);
+});
+
+test("an upload goes where this system keeps its saves, not where most files are", async () => {
+  const { app } = await openGame({
+    picked: [{ path: "/new/1.sav", name: "1.sav", size: 5, time: TIME }],
+    files: {
+      files: [
+        cloudFile("%WinMyDocuments%Saves/a.sav", { rootName: "WinMyDocuments" }),
+        cloudFile("%WinMyDocuments%Saves/b.sav", { rootName: "WinMyDocuments" }),
+        cloudFile("%MacHome%Saves/a.sav", { rootName: "MacHome" }),
+      ],
+    },
+  });
+  await app.press("label:Upload Files…");
+  expect(app.shows("%MacHome%Saves/1.sav")).toBe(true);
+});
+
+test("an app that is not in the list is opened by its number", async () => {
+  const { app } = await openApp();
+  await app.type("label:Search games or App ID", "12345");
+  await app.press("Open App 12345");
+  expect(app.shows("Unlisted")).toBe(true);
+  expect(app.shows("a.sav")).toBe(true);
 });
 
 test("pressing a state lists only the files in it", async () => {

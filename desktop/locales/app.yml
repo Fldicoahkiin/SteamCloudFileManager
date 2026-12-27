@@ -2166,9 +2166,6 @@ action.showGame:
 backups.restoreOne:
     en: "Restore Only This File…"
     zh: "只恢复这个文件…"
-backups.openFile:
-    en: "Open File"
-    zh: "打开文件"
 actionMany.backup:
     en: "Back Up %{count} Files"
     zh: "备份 %{count} 个文件"
@@ -2220,3 +2217,48 @@ actionMany.cloudDelete.one:
 rules.noFind:
     en: "Fill in the path to replace first."
     zh: "请先填好要替换的路径。"
+files.byFolder:
+    en: "Group by folder"
+    zh: "按文件夹分组"
+files.checkFolder:
+    en: "Select everything in %{name}"
+    zh: "选中 %{name} 里的全部文件"
+summary.changesInCloud:
+    en: "The cloud has changes this computer lacks. Steam downloads them before the game starts."
+    zh: "云端有这台电脑还没下载的内容，Steam 会在启动游戏前下载。"
+action.addFiles:
+    en: "Add Files…"
+    zh: "添加文件…"
+action.addFolder:
+    en: "Add Folder…"
+    zh: "添加文件夹…"
+change.upload.cloudPath:
+    en: "Path in the cloud"
+    zh: "云端路径"
+change.upload.rename:
+    en: "Change the path in the cloud"
+    zh: "改云端路径"
+change.upload.leaveOut:
+    en: "Leave out %{name}"
+    zh: "不上传 %{name}"
+change.upload.noName:
+    en: "A file has no name in the cloud."
+    zh: "有文件没填云端文件名。"
+change.upload.sameName:
+    en: "Two files have the same path in the cloud. Change one of them."
+    zh: "有两个文件的云端路径相同，请改掉其中一个。"
+summary.used:
+    en: "%{size} of %{quota} used"
+    zh: "云端已用 %{size} / %{quota}"
+games.notListed:
+    en: "App %{appId} is not in the list"
+    zh: "列表里没有 App %{appId}"
+games.notListedText:
+    en: "Steam never synced it on this computer. It may still have files in the cloud."
+    zh: "Steam 没在这台电脑上同步过它，但云端可能有文件。"
+games.openApp:
+    en: "Open App %{appId}"
+    zh: "打开 App %{appId}"
+summary.lastQuietSync:
+    en: "Last sync %{time}"
+    zh: "上次同步 %{time}"

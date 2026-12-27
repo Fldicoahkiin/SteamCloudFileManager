@@ -12,7 +12,8 @@ import { copyItem, grouped, popUp } from "../ui/popup";
 
 const actions: SyncAction[] = ["uploaded", "downloaded", "deletedInCloud", "deletedLocally", "forgotten"];
 
-function isRoutine(session: SyncSession): boolean {
+/** Nothing was moved, and nothing went wrong. */
+export function isRoutine(session: SyncGlance | SyncSession): boolean {
   return session.events.length === 0 && (session.outcome === "synced" || session.outcome === "checked");
 }
 

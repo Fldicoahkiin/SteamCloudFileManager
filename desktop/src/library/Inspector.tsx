@@ -32,7 +32,7 @@ export function Inspector(props: {
         <IconButton icon="x" label={t("action.close")} onPress={props.onClose} />
       </View>
       <Scroll class="flex-1">
-        <View class="gap-5 px-4 pb-6 pt-1">
+        <View class="gap-5 px-4 pb-6 pt-3">
           <View class="gap-1">
             <View class="flex-row items-center gap-1.5">
               <Icon size={14} {...statusIcons[props.file.status]} />
