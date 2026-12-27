@@ -10,7 +10,7 @@ import { formatTime } from "../ui/format";
 import { FileProgress } from "./FileProgress";
 import { OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline, operationIcons } from "./OperationTimeline";
-import { progressText } from "./progress";
+import { progressText, resultText } from "./progress";
 
 /** Everything the app did for the user, the latest first. */
 export function ActivityPage() {
@@ -45,7 +45,9 @@ function OperationCard(props: { operation: Operation }) {
           <View class="gap-3 pb-4 pl-10 pr-3 pt-2">
             <OperationActions operation={props.operation} />
             <OperationTimeline operation={props.operation} />
-            <FileProgress operation={props.operation} />
+            <View class="-ml-2">
+              <FileProgress operation={props.operation} />
+            </View>
           </View>
         }
       >
@@ -58,7 +60,7 @@ function OperationCard(props: { operation: Operation }) {
           <View class="flex-1 gap-0.5">
             <Text class="text-sm text-foreground">{outcomeText(props.operation)}</Text>
             <Text class="text-xs tabular-nums text-muted-foreground">
-              {[props.operation.appName, formatTime(props.operation.id), progressText(props.operation, Date.now())].filter(Boolean).join(" · ")}
+              {[props.operation.appName, formatTime(props.operation.id), progressText(props.operation, Date.now()), resultText(props.operation)].filter(Boolean).join(" · ")}
             </Text>
           </View>
         </DisclosureRow>

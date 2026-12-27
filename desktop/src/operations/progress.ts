@@ -58,6 +58,18 @@ export function progressText(operation: Operation, now: number): string {
     .join(" · ");
 }
 
+/** What a finished backup holds and how long it took, such as `1202 files · 1.2 GB · 37 s`. */
+export function resultText(operation: Operation): string {
+  if (!isBackup(operation) || operation.finishedAt == null) return "";
+  const files = operation.kind === "accountBackup" ? operation.files.reduce((sum, game) => sum + game.parts, 0) : operation.files.length;
+  return [
+    operation.state === "done" && files > 0 ? counted("files.checked", files, { size: formatSize(amounts(operation).size) }) : null,
+    formatSpan(operation.finishedAt - operation.id),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
 /** What the operation is busy with: a file, after its game while every game is backed up. */
 export function currentName(operation: Operation): string {
   const file = operation.files.find((item) => item.state === "running");

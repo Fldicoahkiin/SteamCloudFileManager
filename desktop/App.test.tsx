@@ -436,6 +436,20 @@ test("a backup of every game shows each game, and each file of a game one level 
   expect(app.shows("Stopping…")).toBe(true);
 });
 
+test("the record of a backup tells how much it holds and how long it took", async () => {
+  const { app } = await openApp({
+    accountBackup: {
+      state: "done",
+      finishedAt: 37_002,
+      files: [operationFile("480", { appName: "Spacewar", size: 100, received: 100, state: "done", parts: 2, partsEnded: 2 })],
+    },
+  });
+  await app.press("Back Up All Games");
+  await app.press("Activity");
+  const started = new Date(2).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
+  await app.waitFor(`${started} · 2 files · 100 B · 37 s`);
+});
+
 test("a backup is restored to both sides as they were seen", async () => {
   const { app, asked } = await openGame({
     places: [{ cloudName: "a.sav", isSave: true, path: "/saves/a.sav", file: { size: 25, time: TIME, sha1: "sha-a.sav" } }],
