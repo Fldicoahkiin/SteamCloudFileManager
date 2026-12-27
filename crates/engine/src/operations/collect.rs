@@ -1,10 +1,12 @@
 //! 只读云端的操作：备份、备份整个账号、导出到文件夹。
 
 use super::*;
-use crate::cloud_service::{Refused, RemoteFile, WrongSha1};
+use crate::cloud_service::{DOWNLOADS_AT_ONCE, Refused, RemoteFile, WrongSha1};
 use crate::game_files::{FileStatus, GameFile};
 use crate::snapshot::{Side, SnapshotReason, SnapshotWriter, save_new};
 use anyhow::bail;
+use std::sync::RwLock;
+use std::sync::atomic::AtomicUsize;
 
 /// 步骤里记着这一项时，备份的是这台电脑上的版本，值是没读到云端的原因。
 const CLOUD_NOT_READ: &str = "cloud_not_read";
@@ -107,28 +109,21 @@ impl<S: SteamService> Runner<'_, S> {
             SnapshotReason::Manual
         };
         let latest = self.snapshots.list(app.id).into_iter().next();
-        let mut writer = self.snapshots.create(app.id, &app.name, reason)?;
-        let mut done = 0;
-        let mut first_error = None;
-        for found in files {
-            if self.recorder.is_cancelled() {
-                self.recorder.update(|operation| forget(operation, row));
-                return Ok(Saved {
-                    is_stopped: true,
-                    ..Saved::default()
-                });
-            }
-            let name = &found.file.cloud_name;
-            let result = self.each(step, row, found, || {
-                self.save_file(&mut writer, app.id, row, found)
+        let writer = RwLock::new(self.snapshots.create(app.id, &app.name, reason)?);
+        let handled = self.each(step, row, files, |found| {
+            self.save_file(&writer, app.id, row, found)
+        });
+        if handled.is_stopped {
+            self.recorder.update(|operation| forget(operation, row));
+            return Ok(Saved {
+                is_stopped: true,
+                ..Saved::default()
             });
-            match result {
-                Ok(()) => done += 1,
-                Err(e) => {
-                    writer.miss(name);
-                    first_error.get_or_insert(e);
-                }
-            }
+        }
+        let mut writer = writer.into_inner().unwrap_or_else(PoisonError::into_inner);
+        writer.sort();
+        for (index, _) in &handled.failed {
+            writer.miss(&files[*index].file.cloud_name);
         }
         let path = match latest {
             Some(latest) if automatic && writer.holds_the_same_as(&latest) => Some(latest.path),
@@ -139,23 +134,31 @@ impl<S: SteamService> Runner<'_, S> {
             self.snapshots.prune(app.id);
         }
         Ok(Saved {
-            done,
+            done: files.len() - handled.failed.len(),
             path,
-            first_error,
+            first_error: handled.failed.into_iter().next().map(|(_, e)| e),
             is_stopped: false,
         })
     }
 
     fn save_file(
         &self,
-        writer: &mut SnapshotWriter,
+        writer: &RwLock<SnapshotWriter>,
         app_id: u32,
         row: Option<&str>,
         found: &Found,
     ) -> Result<()> {
         let name = &found.file.cloud_name;
         let known = found.version().and_then(|version| version.sha1.as_deref());
-        let content = match known.and_then(|sha1| writer.kept(sha1)) {
+        let kept = known.and_then(|sha1| {
+            let writer = writer.read().unwrap_or_else(PoisonError::into_inner);
+            writer.kept(sha1)
+        });
+        let add = |side, data: &[u8], time| {
+            let mut writer = writer.write().unwrap_or_else(PoisonError::into_inner);
+            writer.add(name, side, data, time)
+        };
+        let content = match kept {
             Some(data) => Content {
                 data,
                 side: found.side(),
@@ -164,13 +167,13 @@ impl<S: SteamService> Runner<'_, S> {
             },
             None => self.read(app_id, row, found)?,
         };
-        writer.add(name, content.side, &content.data, content.time)?;
+        add(content.side, &content.data, content.time)?;
         let mut both_sides = false;
         if let Some(path) = found.other_side() {
             let data = read_file(path)?;
             if data != content.data {
                 let time = found.file.local.as_ref().and_then(|local| local.time);
-                writer.add(name, Side::Local, &data, time)?;
+                add(Side::Local, &data, time)?;
                 both_sides = true;
             }
         }
@@ -183,8 +186,48 @@ impl<S: SteamService> Runner<'_, S> {
         Ok(())
     }
 
-    // 处理一个文件，把经过记在它那一行
+    // 同时处理几个文件；用户让它停下以后，不再开始新的
     fn each(
+        &self,
+        step: &StepRecorder,
+        row: Option<&str>,
+        files: &[Found],
+        work: impl Fn(&Found) -> Result<()> + Sync,
+    ) -> Handled {
+        let next = AtomicUsize::new(0);
+        let failed = Mutex::new(Vec::new());
+        let work_on_files = || {
+            while !self.recorder.is_cancelled() {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(found) = files.get(index) else {
+                    break;
+                };
+                if let Err(e) = self.handle(step, row, found, || work(found)) {
+                    let mut failed = failed.lock().unwrap_or_else(PoisonError::into_inner);
+                    failed.push((index, e));
+                }
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..files.len().min(DOWNLOADS_AT_ONCE) {
+                scope.spawn(work_on_files);
+            }
+        });
+        let mut failed = failed.into_inner().unwrap_or_else(PoisonError::into_inner);
+        failed.sort_by_key(|(index, _)| *index);
+        if let Some((_, e)) = failed.first()
+            && row.is_none()
+        {
+            step.fail(format!("{e:#}"));
+        }
+        Handled {
+            failed,
+            is_stopped: next.into_inner() < files.len(),
+        }
+    }
+
+    // 处理一个文件，把经过记在它那一行
+    fn handle(
         &self,
         step: &StepRecorder,
         row: Option<&str>,
@@ -203,11 +246,6 @@ impl<S: SteamService> Runner<'_, S> {
                 file.error = Some(format!("{e:#}"));
             }
         });
-        if let Err(e) = &result
-            && row.is_none()
-        {
-            step.fail(format!("{e:#}"));
-        }
         step.advance();
         result
     }
@@ -225,17 +263,14 @@ impl<S: SteamService> Runner<'_, S> {
         self.recorder.step(StepKind::Save, |step| {
             note_offline(step, &files);
             step.progress(0, files.len());
-            let mut saved = 0;
-            for found in &files {
-                if self.recorder.is_cancelled() {
-                    return Ok(OperationState::Cancelled);
-                }
-                let result = self.each(step, None, found, || {
-                    let content = self.read(self.app.id, None, found)?;
-                    save_new(folder, &found.file.cloud_name, &content.data).map(|_| ())
-                });
-                saved += usize::from(result.is_ok());
+            let handled = self.each(step, None, &files, |found| {
+                let content = self.read(self.app.id, None, found)?;
+                save_new(folder, &found.file.cloud_name, &content.data).map(|_| ())
+            });
+            if handled.is_stopped {
+                return Ok(OperationState::Cancelled);
             }
+            let saved = files.len() - handled.failed.len();
             step.progress(saved, files.len());
             Ok(outcome(saved, files.len()))
         })
@@ -433,6 +468,13 @@ impl<S: SteamService> Runner<'_, S> {
             _ => Err(wrong.into()),
         }
     }
+}
+
+struct Handled {
+    /// 没做成的文件是第几个，和原因。
+    failed: Vec<(usize, anyhow::Error)>,
+    /// 用户让它停下了，后面的文件没有处理。
+    is_stopped: bool,
 }
 
 #[derive(Default)]

@@ -47,13 +47,13 @@ impl Computer {
     }
 
     fn cloud(&self, name: &str) -> Option<Vec<u8>> {
-        self.steam.steam().files.borrow().get(name).cloned()
+        self.steam.steam().files.lock().unwrap().get(name).cloned()
     }
 
     // 没有 `live` 时是 Steam 的记录：本地有的已同步，其余只有记录
     fn files(&self, live: Option<&[RemoteFile]>) -> Vec<GameFile> {
         let Some(live) = live else {
-            let names = self.steam.steam().files.borrow();
+            let names = self.steam.steam().files.lock().unwrap();
             return names.keys().map(|name| self.recorded(name)).collect();
         };
         live.iter()
@@ -133,7 +133,7 @@ impl Computer {
             shared: self.operations.shared.clone(),
             id: 1,
             cancelled: Arc::new(AtomicBool::new(self.cancelled)),
-            saved_at: Cell::new(None),
+            saved_at: Mutex::new(None),
         };
         let state = Runner {
             recorder: &recorder,
@@ -234,7 +234,7 @@ fn nothing_is_changed_when_a_file_cannot_be_backed_up() {
     assert_eq!(operation.state, OperationState::Failed);
     assert_eq!(operation.step(StepKind::Backup).state, StepState::Failed);
     assert_eq!(operation.step(StepKind::Delete).state, StepState::Skipped);
-    assert!(computer.steam.steam().calls.borrow().is_empty());
+    assert!(computer.steam.steam().calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -242,12 +242,15 @@ fn nothing_is_changed_when_the_cloud_changed_after_confirmation() {
     let computer = Computer::new(FakeSteam::with(&["a", "b"]));
     let changes = vec![computer.delete("a"), computer.delete("b")];
     let files = &computer.steam.steam().files;
-    files.borrow_mut().insert("b".to_string(), b"new".to_vec());
+    files
+        .lock()
+        .unwrap()
+        .insert("b".to_string(), b"new".to_vec());
 
     let operation = computer.change(changes);
 
     assert_eq!(operation.state, OperationState::Failed);
-    assert!(computer.steam.steam().calls.borrow().is_empty());
+    assert!(computer.steam.steam().calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -261,7 +264,7 @@ fn nothing_is_changed_when_the_local_file_changed_after_confirmation() {
 
     assert_eq!(operation.state, OperationState::Failed);
     assert_eq!(std::fs::read(computer.local("a")).unwrap(), b"played on");
-    assert!(computer.steam.steam().calls.borrow().is_empty());
+    assert!(computer.steam.steam().calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -312,7 +315,7 @@ fn cancelling_before_the_first_request_changes_nothing() {
     };
     let operation = computer.change(vec![computer.delete("a")]);
     assert_eq!(operation.state, OperationState::Cancelled);
-    assert!(computer.steam.steam().calls.borrow().is_empty());
+    assert!(computer.steam.steam().calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -419,7 +422,7 @@ fn a_file_that_is_already_right_is_left_alone() {
     let operation = computer.change(vec![computer.restore("a", &content("a"))]);
 
     assert_eq!(operation.state, OperationState::Done);
-    assert!(computer.steam.steam().calls.borrow().is_empty());
+    assert!(computer.steam.steam().calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -581,7 +584,10 @@ fn an_automatic_backup_of_unchanged_files_is_not_kept() {
     assert_eq!(computer.snapshots().list(7).len(), 1);
 
     let files = &computer.steam.steam().files;
-    files.borrow_mut().insert("a".to_string(), b"new".to_vec());
+    files
+        .lock()
+        .unwrap()
+        .insert("a".to_string(), b"new".to_vec());
     computer.perform(OperationKind::Backup, backup(true));
     assert_eq!(computer.snapshots().list(7).len(), 2);
 }
@@ -669,7 +675,10 @@ fn content_an_earlier_backup_holds_is_not_downloaded_again() {
     let computer = Computer::new(FakeSteam::with(&["a", "b"]));
     computer.perform(OperationKind::Backup, back_up_all(false));
     let files = &computer.steam.steam().files;
-    files.borrow_mut().insert("b".to_string(), b"new".to_vec());
+    files
+        .lock()
+        .unwrap()
+        .insert("b".to_string(), b"new".to_vec());
 
     let operation = computer.perform(OperationKind::Backup, back_up_all(false));
 
@@ -749,6 +758,22 @@ fn a_download_that_is_cut_off_is_tried_again() {
     let operation = computer.perform(OperationKind::Backup, back_up_all(false));
 
     assert_eq!(operation.state, OperationState::Done);
+}
+
+#[test]
+fn a_backup_downloads_several_files_at_once_and_lists_them_in_order() {
+    let names = ["a", "b", "c", "d"];
+    let computer = Computer::new(FakeSteam {
+        together: names.len(),
+        ..FakeSteam::with(&names)
+    });
+
+    let operation = computer.perform(OperationKind::Backup, back_up_all(false));
+
+    assert_eq!(operation.state, OperationState::Done);
+    let files = &computer.snapshots().list(7)[0].manifest.files;
+    let kept: Vec<&str> = files.iter().map(|file| file.cloud_name.as_str()).collect();
+    assert_eq!(kept, names);
 }
 
 #[test]
@@ -849,7 +874,8 @@ fn a_change_that_half_succeeded_can_be_tried_again() {
     // 上次云端已经改好，本地没写成
     let files = &computer.steam.steam().files;
     files
-        .borrow_mut()
+        .lock()
+        .unwrap()
         .insert("a".to_string(), b"restored".to_vec());
 
     let operation = computer.change(vec![restore]);
@@ -869,5 +895,5 @@ fn a_version_that_arrives_during_the_backup_is_not_deleted() {
 
     assert_eq!(operation.state, OperationState::Failed);
     assert_eq!(computer.cloud("a").unwrap(), b"newer");
-    assert!(computer.steam.steam().calls.borrow().is_empty());
+    assert!(computer.steam.steam().calls.lock().unwrap().is_empty());
 }

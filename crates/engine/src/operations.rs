@@ -11,7 +11,6 @@ use crate::snapshot::Snapshots;
 use crate::vdf_parser::VdfParser;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -441,7 +440,7 @@ impl Operations {
             shared: self.shared.clone(),
             id,
             cancelled,
-            saved_at: Cell::new(None),
+            saved_at: Mutex::new(None),
         };
         recorder.update(|_| {});
         std::thread::spawn(move || {
@@ -586,7 +585,7 @@ struct Recorder {
     shared: Arc<Shared>,
     id: i64,
     cancelled: Arc<AtomicBool>,
-    saved_at: Cell<Option<Instant>>,
+    saved_at: Mutex<Option<Instant>>,
 }
 
 impl Recorder {
@@ -597,7 +596,12 @@ impl Recorder {
     // 进度变得很快，界面马上能看到，存盘最多每秒一次
     fn show(&self, change: impl FnOnce(&mut Operation)) {
         let is_due = |saved: Instant| saved.elapsed() >= SAVE_PROGRESS_EVERY;
-        self.record(change, self.saved_at.get().is_none_or(is_due));
+        let is_due = self.saved_at().is_none_or(is_due);
+        self.record(change, is_due);
+    }
+
+    fn saved_at(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.saved_at.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn record(&self, change: impl FnOnce(&mut Operation), save: bool) {
@@ -606,7 +610,7 @@ impl Recorder {
         if let Some(operation) = board.operations.iter_mut().find(|o| o.id == self.id) {
             change(operation);
             if save {
-                self.saved_at.set(Some(Instant::now()));
+                *self.saved_at() = Some(Instant::now());
                 if let Err(e) = self.shared.save(operation) {
                     tracing::warn!("无法保存操作记录: {e:#}");
                 }
@@ -758,12 +762,15 @@ impl StepRecorder<'_> {
 
 // ---- 执行 ----
 
-type Place<'a> = &'a dyn Fn(u32, &str) -> Option<PathBuf>;
-type IsSave<'a> = &'a dyn Fn(u32, &str) -> bool;
-type Files<'a> = &'a dyn Fn(
+type Place<'a> = &'a (dyn Fn(u32, &str) -> Option<PathBuf> + Sync);
+type IsSave<'a> = &'a (dyn Fn(u32, &str) -> bool + Sync);
+type Files<'a> = &'a (
+        dyn Fn(
     u32,
     Option<&[crate::cloud_service::RemoteFile]>,
-) -> Result<Vec<game_files::GameFile>>;
+) -> Result<Vec<game_files::GameFile>>
+            + Sync
+    );
 
 // 一个操作执行时要用到的东西
 struct Runner<'a, S = SteamClientConnection> {

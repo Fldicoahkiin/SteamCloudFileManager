@@ -353,6 +353,12 @@ impl SnapshotWriter {
         self.manifest.missing.push(cloud_name.to_string());
     }
 
+    /// 按名字排好清单；几个文件同时写入时，先后不定。
+    pub fn sort(&mut self) {
+        let files = &mut self.manifest.files;
+        files.sort_by(|a, b| a.cloud_name.cmp(&b.cloud_name));
+    }
+
     /// 和另一个快照的文件和内容都一样。
     pub fn holds_the_same_as(&self, other: &Snapshot) -> bool {
         let contents = |files: &[SnapshotFile]| {

@@ -9,14 +9,16 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
-use std::cell::RefCell;
 use std::io::{Cursor, Read};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const DEVICE_NAME: &str = "Steam Cloud File Manager";
 const PAGE_SIZE: u32 = 500;
 // 列文件不改动任何东西，偶尔等不到回应时可以重发
 const LIST_ATTEMPTS: usize = 3;
+/// 同时下载这么多个文件。存档大多很小，时间主要花在等服务器回应上。
+pub(crate) const DOWNLOADS_AT_ONCE: usize = 6;
 
 // EResult::OK / EResult::Fail
 const RESULT_OK: u32 = 1;
@@ -231,7 +233,7 @@ pub(crate) struct CompleteBatchRequest {
 // ---- 调用 ----
 
 /// 和 Steam 服务器打交道的方式。
-pub trait SteamService {
+pub trait SteamService: Sync {
     /// 调用一个服务接口，收发 protobuf 消息体。
     fn call(&self, method: &str, body: Vec<u8>) -> Result<Vec<u8>>;
     /// 从 Steam 给出的地址下载，最多 `limit` 字节；`received` 随时得知已经收到多少字节。
@@ -328,7 +330,7 @@ pub struct Call {
 
 /// 经调试端口，由 Steam 客户端转发请求。
 pub struct SteamClientConnection {
-    ui: RefCell<CdpClient>,
+    ui: Mutex<CdpClient>,
     // 同一个 agent 会复用连接，文件多时省下每次重新握手的时间
     agent: ureq::Agent,
 }
@@ -355,7 +357,7 @@ impl SteamService for SteamClientConnection {
                 return {{ reply: btoa(bytes) }};
             }})()"#
         );
-        let value = self.ui.borrow_mut().evaluate(&script)?;
+        let value = lock(&self.ui).evaluate(&script)?;
         if value["unsupported"] == true {
             bail!(say!(
                 "Steam 没有登录，或这个版本的 Steam 不支持",
@@ -431,9 +433,14 @@ impl SteamService for SteamClientConnection {
     }
 }
 
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .https_only(true)
+        .max_idle_connections_per_host(DOWNLOADS_AT_ONCE)
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(300)))
@@ -493,14 +500,14 @@ pub(crate) struct Batch {
 /// 当前登录账号的云服务。
 pub struct CloudService<S = SteamClientConnection> {
     steam: S,
-    calls: RefCell<Vec<Call>>,
+    calls: Mutex<Vec<Call>>,
 }
 
 impl CloudService<SteamClientConnection> {
     /// Steam 需要在调试模式下运行并已登录。
     pub fn connect() -> Result<Self> {
         Ok(Self::over(SteamClientConnection {
-            ui: RefCell::new(CdpClient::connect_to_client_ui()?),
+            ui: Mutex::new(CdpClient::connect_to_client_ui()?),
             agent: agent(),
         }))
     }
@@ -510,7 +517,7 @@ impl<S: SteamService> CloudService<S> {
     pub(crate) fn over(steam: S) -> Self {
         Self {
             steam,
-            calls: RefCell::default(),
+            calls: Mutex::default(),
         }
     }
 
@@ -521,14 +528,14 @@ impl<S: SteamService> CloudService<S> {
 
     /// 上次取走之后的全部调用。
     pub(crate) fn take_calls(&self) -> Vec<Call> {
-        self.calls.take()
+        std::mem::take(&mut lock(&self.calls))
     }
 
     fn recorded<T>(&self, method: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
         let started_at = chrono::Utc::now().timestamp_millis();
         let clock = Instant::now();
         let result = work();
-        self.calls.borrow_mut().push(Call {
+        lock(&self.calls).push(Call {
             method: method.to_string(),
             started_at,
             elapsed_ms: u32::try_from(clock.elapsed().as_millis()).unwrap_or(u32::MAX),
@@ -832,28 +839,32 @@ pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::io::Write;
+    use std::sync::Condvar;
 
     // 记录调用的假 Steam；`refused` 里的文件拒绝改动，`stuck` 里的答应了但不改，
     // `silent` 里的改了但没有回应，`unreadable` 里的下载不了，
     // 接下来的 `interrupted` 次下载会断开，
     // `replaced_after_download` 里的一下载完就被别的电脑换成新版本，
-    // `replaced_after_listing` 里的一列出来就被换成新版本，`misrecorded` 里的记录的 SHA-1 不对
+    // `replaced_after_listing` 里的一列出来就被换成新版本，`misrecorded` 里的记录的 SHA-1 不对，
+    // `together` 是几个下载都到齐了才给内容
     #[derive(Default)]
     pub(crate) struct FakeSteam {
-        pub(crate) files: RefCell<BTreeMap<String, Vec<u8>>>,
+        pub(crate) files: Mutex<BTreeMap<String, Vec<u8>>>,
         pub(crate) refused: Vec<&'static str>,
         pub(crate) stuck: Vec<&'static str>,
         pub(crate) silent: Vec<&'static str>,
         pub(crate) unreadable: Vec<&'static str>,
-        pub(crate) interrupted: RefCell<usize>,
+        pub(crate) interrupted: Mutex<usize>,
+        pub(crate) together: usize,
+        pub(crate) arrived: (Mutex<usize>, Condvar),
         pub(crate) replaced_after_download: Vec<&'static str>,
-        pub(crate) replaced_after_listing: RefCell<Vec<&'static str>>,
+        pub(crate) replaced_after_listing: Mutex<Vec<&'static str>>,
         pub(crate) misrecorded: Vec<&'static str>,
         /// 列表里的下载地址还取不到内容。
         pub(crate) just_uploaded: bool,
-        pub(crate) lists_without_reply: RefCell<usize>,
-        pub(crate) calls: RefCell<Vec<(String, Vec<u8>)>>,
-        pub(crate) sent: RefCell<Vec<u8>>,
+        pub(crate) lists_without_reply: Mutex<usize>,
+        pub(crate) calls: Mutex<Vec<(String, Vec<u8>)>>,
+        pub(crate) sent: Mutex<Vec<u8>>,
     }
 
     impl FakeSteam {
@@ -861,19 +872,19 @@ pub(crate) mod tests {
         pub(crate) fn with(names: &[&str]) -> Self {
             let files = names.iter().map(|name| (name.to_string(), content(name)));
             Self {
-                files: RefCell::new(files.collect()),
+                files: Mutex::new(files.collect()),
                 ..Default::default()
             }
         }
 
         // 一次最多给两个，覆盖分页
         fn list(&self, request: ListRequest) -> Result<Vec<u8>> {
-            let mut without_reply = self.lists_without_reply.borrow_mut();
+            let mut without_reply = lock(&self.lists_without_reply);
             if *without_reply > 0 {
                 *without_reply -= 1;
                 bail!("no reply");
             }
-            let mut all = self.files.borrow_mut();
+            let mut all = lock(&self.files);
             let files = all.iter().skip(request.start_index as usize).take(2);
             let files = files.map(|(name, data)| RemoteFile {
                 file_sha: if self.misrecorded.contains(&name.as_str()) {
@@ -887,7 +898,7 @@ pub(crate) mod tests {
                 files: files.collect(),
                 total_files: all.len() as u32,
             };
-            for name in self.replaced_after_listing.take() {
+            for name in std::mem::take(&mut *lock(&self.replaced_after_listing)) {
                 all.insert(name.to_string(), b"newer".to_vec());
             }
             Ok(page.encode_to_vec())
@@ -902,7 +913,7 @@ pub(crate) mod tests {
                 return Err(Refused { code: 15 }.into());
             }
             if !self.stuck.contains(&name) {
-                edit(&mut self.files.borrow_mut());
+                edit(&mut lock(&self.files));
             }
             if self.silent.contains(&name) {
                 bail!("no reply");
@@ -919,11 +930,22 @@ pub(crate) mod tests {
             _: u64,
             received: &dyn Fn(u64),
         ) -> Result<Vec<u8>> {
-            let mut interrupted = self.interrupted.borrow_mut();
+            let mut interrupted = lock(&self.interrupted);
             if *interrupted > 0 {
                 *interrupted -= 1;
                 bail!("connection closed");
             }
+            drop(interrupted);
+            let (count, changed) = &self.arrived;
+            *lock(count) += 1;
+            changed.notify_all();
+            let (all_here, waited) = changed
+                .wait_timeout_while(lock(count), Duration::from_secs(10), |count| {
+                    *count < self.together
+                })
+                .unwrap();
+            drop(all_here);
+            ensure!(!waited.timed_out(), "the others never came");
             let (place, name) = url
                 .strip_prefix("https://")
                 .and_then(|rest| rest.split_once('/'))
@@ -931,7 +953,7 @@ pub(crate) mod tests {
             if self.unreadable.contains(&name) || (place == "list" && self.just_uploaded) {
                 bail!("no download");
             }
-            let mut files = self.files.borrow_mut();
+            let mut files = lock(&self.files);
             let data = files.get(name).cloned().context("no such file")?;
             received(data.len() as u64);
             if self.replaced_after_download.contains(&name) {
@@ -947,7 +969,7 @@ pub(crate) mod tests {
         }
 
         fn send(&self, _: &UploadBlock, body: &[u8]) -> Result<()> {
-            self.sent.borrow_mut().extend(body);
+            lock(&self.sent).extend(body);
             Ok(())
         }
 
@@ -957,7 +979,7 @@ pub(crate) mod tests {
             }
             if method == "Cloud.ClientFileDownload#1" {
                 let name = DownloadRequest::decode(body.as_slice())?.filename;
-                let raw_file_size = self.files.borrow().get(&name).map_or(0, Vec::len) as u32;
+                let raw_file_size = lock(&self.files).get(&name).map_or(0, Vec::len) as u32;
                 return Ok(DownloadResponse {
                     file_size: raw_file_size + 1,
                     raw_file_size,
@@ -968,9 +990,7 @@ pub(crate) mod tests {
                 }
                 .encode_to_vec());
             }
-            self.calls
-                .borrow_mut()
-                .push((method.to_string(), body.clone()));
+            lock(&self.calls).push((method.to_string(), body.clone()));
             match method {
                 "Cloud.BeginAppUploadBatch#1" => Ok(BeginBatchResponse {
                     batch_id: 42,
@@ -1002,7 +1022,7 @@ pub(crate) mod tests {
                 }
                 "Cloud.ClientCommitFileUpload#1" => {
                     let commit = CommitUploadRequest::decode(body.as_slice())?;
-                    let data = self.sent.take();
+                    let data = std::mem::take(&mut *lock(&self.sent));
                     self.edit(&commit.filename, |files| {
                         files.insert(commit.filename.clone(), data);
                     })?;
@@ -1037,7 +1057,7 @@ pub(crate) mod tests {
     impl FakeSteam {
         // 发给 `method` 的全部请求
         pub(crate) fn requests<R: Message + Default>(&self, method: &str) -> Vec<R> {
-            let calls = self.calls.borrow();
+            let calls = lock(&self.calls);
             calls
                 .iter()
                 .filter(|(name, _)| name == method)
@@ -1055,7 +1075,7 @@ pub(crate) mod tests {
     #[test]
     fn listing_is_retried_when_steam_does_not_reply() {
         let service = CloudService::over(FakeSteam {
-            lists_without_reply: RefCell::new(2),
+            lists_without_reply: Mutex::new(2),
             ..FakeSteam::with(&["a"])
         });
         assert_eq!(service.files(7).unwrap().len(), 1);
