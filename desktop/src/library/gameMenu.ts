@@ -43,7 +43,7 @@ export function gameMenu(game: Game): MenuItem[] {
     ],
     [
       steam()?.reachable ? { label: t("menu.cloudSync"), checked: syncs, disabled: steam()?.cloudEnabled === false, onSelect: () => void toggleCloud(game, !syncs) } : null,
-      steam()?.online && syncs ? item("refresh-cw", t("menu.syncAgain"), () => retrySync(game)) : null,
+      steam()?.online && syncs && game.installed ? item("refresh-cw", t("menu.syncAgain"), () => retrySync(game)) : null,
       item("steam", t("menu.inLibrary"), () => openUrl(`steam://nav/games/details/${game.appId}`)),
       item("cloud", t("menu.gameCloudPage"), () => openUrl(`steam://openurl/https://store.steampowered.com/account/remotestorageapp/?appid=${game.appId}`)),
       item("house", t("menu.storePage"), () => openUrl(`https://store.steampowered.com/app/${game.appId}`)),
