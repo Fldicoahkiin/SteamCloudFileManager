@@ -90,7 +90,7 @@ export function resultText(operation: Operation): string {
 /** What the operation is busy with: a file, after its game while every game is backed up. */
 export function currentName(operation: Operation): string {
   const file = operation.files.find((item) => item.state === "running");
-  if (!file?.appName) return file?.cloudName ?? "";
+  if (!file?.appName) return file ? endOf(file.cloudName) : "";
   return file.currentPart ? `${file.appName} · ${endOf(file.currentPart)}` : file.appName;
 }
 

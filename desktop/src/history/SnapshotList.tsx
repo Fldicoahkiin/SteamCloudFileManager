@@ -3,7 +3,7 @@ import { AlertDialog, Collapsible } from "nsh/base";
 import { revealPath, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { History, type Game, type Snapshot, type SnapshotFile } from "engine-bridge";
-import { backUp, operations, review } from "../state";
+import { backUp, operations, review, running } from "../state";
 import { DisclosureRow } from "../ui/Disclosure";
 import { Icon } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading } from "../ui/controls";
@@ -17,6 +17,7 @@ export function SnapshotList(props: { game: Game }) {
     const finished = operations().filter((item) => (item.appId === props.game.appId || item.kind === "accountBackup") && item.state !== "running").length;
     return `${props.game.appId}:${finished}`;
   });
+  const isBackingUp = computed(() => running().some((item) => item.appId === props.game.appId && item.kind === "backup"));
   const snapshots = resource(source, () => History.snapshots(props.game.appId));
   return (
     <View class="mt-3 flex-1 border-t border-border">
@@ -24,6 +25,8 @@ export function SnapshotList(props: { game: Game }) {
         <Empty icon="circle-alert" title={t("backups.failed")} text={errorText(snapshots.error())} />
       ) : !snapshots() ? (
         <Loading text={t("backups.loading")} />
+      ) : snapshots()!.length === 0 && isBackingUp() ? (
+        <Loading text={t("outcome.backup.running")} />
       ) : snapshots()!.length === 0 ? (
         <Empty icon="archive" title={t("backups.empty")} text={t("backups.emptyText")}>
           <Button icon="archive" label={t("action.backupGame")} onPress={() => void backUp(props.game)} />

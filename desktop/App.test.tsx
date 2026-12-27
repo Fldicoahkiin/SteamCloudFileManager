@@ -744,6 +744,15 @@ test("a backup of every game shows each game, and each file of a game one level 
   expect(app.shows("Stopping…")).toBe(true);
 });
 
+test("the corner shows a running backup, except beside the activity page that has it already", async () => {
+  const { app } = await openApp({ accountBackup: { files: [operationFile("480", { appName: "Spacewar", state: "running" })] } });
+  await app.press("Back Up All Games");
+  await app.clock!.runFor(4000);
+  expect(app.shows("label:Close")).toBe(true);
+  await app.press("Activity");
+  expect(app.shows("label:Close")).toBe(false);
+});
+
 test("the record of a backup tells how much it holds and how long it took", async () => {
   const { app } = await openApp({
     accountBackup: {

@@ -22,7 +22,8 @@ export function OperationToast() {
   const operation = () => (last = followed() ?? last)!;
   const step = computed(() => (followed() ? currentStep(followed()!) : null));
   // The operation is a new object at every bit of progress; what is on screen is only made anew when these change.
-  const isShown = computed(() => followed() !== null);
+  // The activity page has the same, and more.
+  const isShown = computed(() => followed() !== null && page() !== "activity");
   const isRunning = computed(() => followed()?.state === "running");
   const open = signal(false);
   const hovered = signal(false);
