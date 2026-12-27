@@ -14,9 +14,23 @@ export function formatSize(bytes: number | null | undefined): string {
   return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
+const DAY = 24 * 60 * 60 * 1000;
+
+/** "Today 10:04" and "Yesterday 10:04"; the year only when it is another one. */
 export function formatTime(milliseconds: number | null | undefined): string {
   if (milliseconds == null) return "–";
-  return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+  const time = new Date(milliseconds);
+  const now = new Date(Date.now());
+  const startOf = (day: Date) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  // Rounded, because a day with a clock change has 23 or 25 hours.
+  const daysAgo = Math.round((startOf(now) - startOf(time)) / DAY);
+  if (daysAgo === 0 || daysAgo === 1) {
+    return t(daysAgo === 0 ? "time.today" : "time.yesterday", { time: time.toLocaleString(locale(), { timeStyle: "short" }) });
+  }
+  if (time.getFullYear() === now.getFullYear()) {
+    return time.toLocaleString(locale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+  return time.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** As short as a date and a time can be, for narrow columns. */

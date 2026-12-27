@@ -18,7 +18,7 @@ const SIDE_TIME = 168;
 const bothSides = (showsFolder: boolean): DataTableColumn[] => [
   { key: "check", title: "", width: 40, selectable: false, resizable: false, align: "center" },
   { key: "name", title: t("file.name"), width: 170, grow: 3, resizable: true, sortable: true },
-  { key: "status", title: t("file.status"), width: 112, sortable: true },
+  { key: "status", title: t("file.status"), width: 128, sortable: true },
   { key: "folder", title: t("file.folder"), width: 104, grow: 2, resizable: true, sortable: true, hidden: !showsFolder },
   { key: "cloudSize", title: t("file.cloudSize"), width: SIDE_SIZE, align: "end", sortable: true },
   { key: "cloudTime", title: t("file.cloudTime"), width: SIDE_TIME, sortable: true },
@@ -199,8 +199,8 @@ export function FileTable(props: {
       classes={{
         headerCell: "px-3 bg-background border-b border-border",
         headerCellSorted: "text-foreground",
-        sortAscending: "text-muted-foreground/40 selected:text-foreground",
-        sortDescending: "text-muted-foreground/40 selected:text-foreground",
+        sortAscending: "text-transparent selected:text-foreground",
+        sortDescending: "text-transparent selected:text-foreground",
         cell: "px-3 text-sm text-foreground",
         rowHover: "bg-muted",
         rowSelected: "bg-accent",

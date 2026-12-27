@@ -399,6 +399,11 @@ function About() {
         </View>
         <Button label="GitHub" onPress={() => void openUrl(REPOSITORY)} />
       </View>
+      {about()?.version.includes("-") ? (
+        <Row title={t("about.beta")} text={t("about.betaText")}>
+          <Button label={t("about.feedback")} onPress={() => void openUrl(`${REPOSITORY}/issues`)} />
+        </Row>
+      ) : null}
       <UpdateRow />
       <Row title={t("settings.report")} text={t("settings.reportText")}>
         <Button

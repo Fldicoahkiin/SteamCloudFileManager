@@ -10,7 +10,7 @@ import { taskOf } from "../home/tasks";
 import { applies, wording, type SelectionKind } from "../operations/plan";
 import { backUp, dialog, gameSection, gameStates, gameTitle, noteFiles, operations, pickAndUpload, preferences, page, review, saveCopies, steam, task, type GameSection, type Task } from "../state";
 import { Icon, type IconName } from "../ui/Icon";
-import { Button, Empty, IconButton, Loading, SearchField, Segments, Switch } from "../ui/controls";
+import { Button, Empty, IconButton, Loading, SearchField, Segments } from "../ui/controls";
 import { counted } from "../ui/counted";
 import { baseName, errorText, folderOf, formatDate, formatPlayTime, formatSize } from "../ui/format";
 import { copyItem, grouped, item, popUp } from "../ui/popup";
@@ -33,6 +33,7 @@ export function GameView(props: { game: Game }) {
     const files = loaded();
     if (statesKnown() && files?.appId === props.game.appId) untracked(() => noteFiles(files));
   });
+  const hasTree = computed(() => loaded()?.appId === props.game.appId && hasFolders(loaded()!.files));
   const query = linkedSignal<string>(() => {
     void props.game.appId;
     return "";
@@ -69,6 +70,7 @@ export function GameView(props: { game: Game }) {
         {gameSection() === "files" ? (
           <>
             <SearchField class="w-56" value={query()} onChange={(value) => query.set(value)} placeholder={t("files.search")} />
+            {hasTree() ? <IconButton icon="list-tree" label={t("files.byFolder")} pressed={prefersTree()} onPress={() => prefersTree.set(!prefersTree())} /> : null}
             <IconButton icon="refresh-cw" label={t("files.refresh")} spin={loaded.loading()} onPress={() => void loaded.refetch()} />
           </>
         ) : null}
@@ -249,15 +251,9 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
         if (preferences().cloudChanges) void drop(event.uris);
       }}
     >
-      {isRecorded() || isMixed() || canShowTree() ? (
+      {isRecorded() || isMixed() ? (
         <View class="min-h-7 flex-row items-center gap-3 px-4 pb-3">
           {isMixed() ? <StatusFilter files={found()} value={shownStatus()} onChange={(status) => shownStatus.set(status)} /> : <View class="flex-1" />}
-          {canShowTree() ? (
-            <View class="flex-row items-center gap-2">
-              <Text class="text-sm text-muted-foreground">{t("files.byFolder")}</Text>
-              <Switch checked={prefersTree()} label={t("files.byFolder")} onChange={(on) => prefersTree.set(on)} />
-            </View>
-          ) : null}
           {isRecorded() ? <Recorded error={current()?.liveError ?? null} /> : null}
         </View>
       ) : null}

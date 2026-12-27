@@ -231,9 +231,6 @@ sync.unreadable:
 sync.empty:
     en: "No syncs in Steam's log"
     zh: "Steam 日志里没有这个游戏的同步"
-sync.unchanged:
-    en: "The last %{count} syncs changed no files"
-    zh: "最近 %{count} 次同步都没有改动文件"
 sync.emptyText:
     en: "Steam keeps only recent entries in this log."
     zh: "这份日志里只保留最近的记录。"
@@ -685,8 +682,8 @@ change.howText:
     en: "They go through your running Steam client. Your sign-in never leaves Steam."
     zh: "请求由正在运行的 Steam 客户端转发，登录信息不会离开 Steam。"
 change.verified:
-    en: "Uploading and deleting were tested on macOS with the Steam beta client and test files in App 480, 7 and 241100, deleting also on Windows. Linux is untested."
-    zh: "上传和删除在 macOS 的 Steam 测试版客户端上，用 App 480、7 和 241100 里的测试文件验证过；Windows 上只验证过删除；Linux 上还没有验证。"
+    en: "Tried with test files: uploading and deleting on macOS, deleting on Windows. Not tried on Linux yet."
+    zh: "用测试文件试过：macOS 上的上传和删除，Windows 上的删除。Linux 上还没有试过。"
 step.save:
     en: "Save the copies"
     zh: "保存副本"
@@ -2553,3 +2550,18 @@ settings.installNow:
 settings.installOnQuit:
     en: "Install on Quit"
     zh: "退出时安装"
+time.today:
+    en: "Today %{time}"
+    zh: "今天 %{time}"
+time.yesterday:
+    en: "Yesterday %{time}"
+    zh: "昨天 %{time}"
+about.beta:
+    en: "This is a test version"
+    zh: "这是测试版"
+about.betaText:
+    en: "Tell us what goes wrong. The finished version will show up here as an update."
+    zh: "遇到问题请告诉我们。正式版发布后，可以在这里更新。"
+about.feedback:
+    en: "Report a Problem"
+    zh: "反馈问题"

@@ -40,20 +40,29 @@ export function Button(props: {
   );
 }
 
-export function IconButton(props: { icon: IconName; label: string; onPress: () => void; disabled?: boolean; spin?: boolean }) {
+export function IconButton(props: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  spin?: boolean;
+  /** For one that turns something on and off. */
+  pressed?: boolean;
+}) {
   return (
     <BaseButton
       onPress={props.onPress}
       disabled={props.disabled}
       accessibilityLabel={props.label}
+      accessibilityState={props.pressed === undefined ? undefined : { selected: props.pressed }}
       tooltip={
         <Tooltip placement="bottom" class="rounded-md border border-border bg-popover px-2 py-1 shadow-md">
           <Text class="text-xs text-popover-foreground">{props.label}</Text>
         </Tooltip>
       }
-      class="size-8 items-center justify-center rounded-(--radius) transition-colors hover:bg-accent active:opacity-80 disabled:opacity-45 focus-visible:ring-2 focus-visible:ring-ring"
+      class={`size-8 items-center justify-center rounded-(--radius) transition-colors active:opacity-80 disabled:opacity-45 focus-visible:ring-2 focus-visible:ring-ring ${props.pressed ? "bg-accent" : "hover:bg-accent"}`}
     >
-      <Icon name={props.icon} tone="muted-foreground" spin={props.spin} />
+      <Icon name={props.icon} tone={props.pressed ? "foreground" : "muted-foreground"} spin={props.spin} />
     </BaseButton>
   );
 }

@@ -48,17 +48,23 @@ export function SyncHistory(props: { appId: number }) {
     () => props.appId,
     (appId) => History.syncs(appId),
   );
-  const showsRoutine = signal(false);
+  const asked = signal(false);
   const check = useNetworkCheck();
   const last = computed(() => sessions()?.find((session) => session.outcome !== "unfinished") ?? null);
-  const visible = computed(() => (sessions() ?? []).filter((session) => showsRoutine() || !isRoutine(session)));
-  const hidden = computed(() => (sessions() ?? []).filter(isRoutine).length);
+  const routine = computed(() => (sessions() ?? []).filter(isRoutine).length);
+  // Syncs without changes stand back for the others, not for an empty page.
+  const isAllRoutine = computed(() => routine() === (sessions()?.length ?? 0));
+  const visible = computed(() => (sessions() ?? []).filter((session) => asked() || isAllRoutine() || !isRoutine(session)));
   return (
     <View class="flex-1 pt-3">
       <View class="flex-row items-center gap-3 border-b border-border px-4 pb-3">
         <Text class="flex-1 text-sm text-muted-foreground">{t("sync.source")}</Text>
-        <Text class="text-sm text-foreground">{t("sync.showRoutine", { count: hidden() })}</Text>
-        <Switch checked={showsRoutine()} label={t("sync.showRoutine", { count: hidden() })} onChange={(on) => showsRoutine.set(on)} />
+        {routine() > 0 && !isAllRoutine() ? (
+          <>
+            <Text class="text-sm text-foreground">{t("sync.showRoutine", { count: routine() })}</Text>
+            <Switch checked={asked()} label={t("sync.showRoutine", { count: routine() })} onChange={(on) => asked.set(on)} />
+          </>
+        ) : null}
       </View>
       {last() ? <Health session={last()!} /> : null}
       {sessions.error() ? (
@@ -68,7 +74,7 @@ export function SyncHistory(props: { appId: number }) {
       ) : visible().length === 0 ? (
         <Empty
           icon="clock"
-          title={sessions()!.length > 0 ? t("sync.unchanged", { count: sessions()!.length }) : t("sync.empty")}
+          title={t("sync.empty")}
           text={t("sync.emptyText")}
         >
           {last() ? null : (

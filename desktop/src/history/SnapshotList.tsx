@@ -26,7 +26,7 @@ export function SnapshotList(props: { game: Game }) {
         <Loading text={t("backups.loading")} />
       ) : snapshots()!.length === 0 ? (
         <Empty icon="archive" title={t("backups.empty")} text={t("backups.emptyText")}>
-          <Button icon="archive" variant="primary" label={t("action.backupGame")} onPress={() => void backUp(props.game)} />
+          <Button icon="archive" label={t("action.backupGame")} onPress={() => void backUp(props.game)} />
         </Empty>
       ) : (
         <List each={snapshots()!} keyExtractor={(snapshot) => snapshot.path} estimatedItemSize={60} class="flex-1">
