@@ -23,7 +23,7 @@ export function takes(rule: OwnRule, cloudFolder: string, cloudName: string): bo
   if (!name.startsWith(folder)) return false;
   const rest = name.slice(folder.length);
   if (!rule.recursive && rest.includes("/")) return false;
-  const pattern = plain(rule.pattern || "*").replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  const pattern = plain(["", "*.*"].includes(rule.pattern) ? "*" : rule.pattern).replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
   return new RegExp(`^${pattern}$`).test(baseName(rest));
 }
 

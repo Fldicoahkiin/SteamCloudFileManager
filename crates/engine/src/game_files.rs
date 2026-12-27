@@ -484,6 +484,10 @@ fn follows(rule: &SaveFileConfig, root: u32, name: &str) -> bool {
 
 // 只有 `*` 是通配符；空的规则表示全部
 fn matches_pattern(pattern: &str, name: &str) -> bool {
+    // 和 Windows 的通配符一样，也包括没有扩展名的文件
+    if pattern == "*.*" {
+        return true;
+    }
     let Some((start, rest)) = pattern.split_once('*') else {
         return pattern.is_empty() || pattern == name;
     };
@@ -650,6 +654,7 @@ mod tests {
     fn a_pattern_matches_whole_names() {
         assert!(matches_pattern("save*.d*t", "save01.dat"));
         assert!(matches_pattern("", "anything"));
+        assert!(matches_pattern("*.*", "anything"));
         assert!(!matches_pattern("*.sav", "1.sav.exe"));
         assert!(!matches_pattern("save.dat", "save.dat2"));
     }

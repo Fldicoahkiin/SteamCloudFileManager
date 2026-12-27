@@ -73,7 +73,7 @@ function Rules(props: { appId: number; onEdit: () => void }) {
 }
 
 function ruleText(rule: SaveRule): string {
-  const all = rule.pattern === "" || rule.pattern === "*";
+  const all = ["", "*", "*.*"].includes(rule.pattern);
   if (all) return t(rule.recursive ? "locations.allBelow" : "locations.all");
   return t(rule.recursive ? "locations.patternBelow" : "locations.pattern", { pattern: rule.pattern });
 }
