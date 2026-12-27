@@ -127,8 +127,10 @@ export function planRestore(files: SnapshotFile[], target: Target, cloud: CloudF
     const inCloud = cloud.find((item) => item.cloudName === file.cloudName)?.cloud ?? null;
     const place = places.find((item) => item.cloudName === file.cloudName);
     if (!place?.isSave) return [];
-    const toCloud = target !== "local";
-    const toLocal = target !== "cloud" && place.path != null;
+    // A side that already holds this version stays as it is.
+    const isAlready = (version: Version | null | undefined) => file.sha1 != null && version?.sha1 === file.sha1;
+    const toCloud = target !== "local" && !isAlready(inCloud);
+    const toLocal = target !== "cloud" && place.path != null && !isAlready(place.file);
     if (!toCloud && !toLocal) return [];
     return [
       {

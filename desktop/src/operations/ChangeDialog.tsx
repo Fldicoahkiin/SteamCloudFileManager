@@ -308,6 +308,10 @@ function RestorePreview(props: PreviewProps & { game: Game; snapshot: Snapshot }
   ));
   const picked = computed(() => props.snapshot.files.filter((file) => !excluded().has(file.path)));
   const plan = computed(() => planRestore(picked(), target(), now()?.files ?? [], now()?.places ?? []));
+  const effect = (side: "cloud" | "local") => {
+    const count = plan().filter((file) => file.change[side]).length;
+    return count === 0 ? t("change.untouched") : counted(`change.restore.${side}`, count);
+  };
   const noPlace = () => target() !== "cloud" && picked().some((file) => !now()?.places.find((place) => place.cloudName === file.cloudName)?.path);
   const foreign = () => now()?.places.some((place) => !place.isSave) === true;
   const toggle = (file: SnapshotFile, on: boolean) => {
@@ -332,8 +336,8 @@ function RestorePreview(props: PreviewProps & { game: Game; snapshot: Snapshot }
           plan={plan()}
           icon="rotate-ccw"
           confirm={t("change.restore.confirm")}
-          cloud={target() === "local" ? t("change.untouched") : counted("change.restore.cloud", plan().filter((file) => file.change.cloud).length)}
-          local={target() === "cloud" ? t("change.untouched") : counted("change.restore.local", plan().filter((file) => file.change.local).length)}
+          cloud={effect("cloud")}
+          local={effect("local")}
           list={
             <View class="gap-0.5 p-1.5">
               <View class="flex-row items-center gap-2 px-1.5 pb-1">

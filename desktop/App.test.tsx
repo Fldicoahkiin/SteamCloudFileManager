@@ -792,6 +792,17 @@ test("a backup is restored to both sides as they were seen", async () => {
   });
 });
 
+test("a side that already holds the version of a backup is left alone", async () => {
+  const { app, asked } = await openGame({
+    places: [{ cloudName: "a.sav", isSave: true, path: "/saves/a.sav", file: { size: 25, time: TIME, sha1: "old" } }],
+  });
+  await app.press("Backups");
+  await app.press("Restore…");
+  expect(app.shows("Not touched.")).toBe(true);
+  await app.press("Restore");
+  expect(asked[0].changes).toMatchObject([{ cloud: "upload", local: null }]);
+});
+
 test("the files are read again when Steam has moved some", async () => {
   const setup: Setup = { files: { files: [cloudFile("a.sav", { status: "cloudOnly" })] } };
   const { app } = await openGame(setup);
