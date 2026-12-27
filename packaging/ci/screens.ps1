@@ -77,7 +77,8 @@ Save-Screen '3-menu'
 Start-Sleep 1
 Click 110 152
 Save-Screen '4-files'
-Click 520 260
+# The first file, below its folder.
+Click 460 286
 Save-Screen '5-details'
 [Windows.Forms.SendKeys]::SendWait('^,')
 Save-Screen '6-settings'

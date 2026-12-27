@@ -61,7 +61,8 @@ xdotool key Escape
 sleep 1
 xdotool mousemove 150 150 click 1
 shot 4-files
-xdotool mousemove 500 201 click 1
+# The first file, below its folder.
+xdotool mousemove 500 287 click 1
 shot 5-details
 xdotool key ctrl+comma
 shot 6-settings
