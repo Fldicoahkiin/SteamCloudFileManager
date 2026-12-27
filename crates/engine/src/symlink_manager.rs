@@ -525,12 +525,25 @@ fn link_commands(target: &Path, link: &Path) -> LinkCommands {
 
 // 路径可能来自别人分享的规则，单引号里的内容不会被终端执行
 fn quoted(path: &Path) -> String {
-    let escaped = if cfg!(target_os = "windows") {
-        "''"
+    let path = path.to_string_lossy();
+    if cfg!(target_os = "windows") {
+        quoted_for_powershell(&path)
     } else {
-        r"'\''"
-    };
-    format!("'{}'", path.to_string_lossy().replace('\'', escaped))
+        format!("'{}'", path.replace('\'', r"'\''"))
+    }
+}
+
+// PowerShell 把弯引号也当成单引号，写两遍才是字符本身
+fn quoted_for_powershell(text: &str) -> String {
+    let mut quoted = String::from("'");
+    for character in text.chars() {
+        if matches!(character, '\'' | '\u{2018}'..='\u{201B}') {
+            quoted.push(character);
+        }
+        quoted.push(character);
+    }
+    quoted.push('\'');
+    quoted
 }
 
 #[cfg(all(test, unix))]
@@ -549,6 +562,14 @@ mod tests {
         let commands = link_commands(Path::new("/a/$(x) it's"), Path::new("/b c"));
         assert_eq!(commands.make, r"ln -s '/a/$(x) it'\''s' '/b c'");
         assert_eq!(commands.remove, "rm '/b c'");
+    }
+
+    #[test]
+    fn no_kind_of_quote_in_a_folder_name_ends_the_text_in_powershell() {
+        assert_eq!(
+            quoted_for_powershell("C:\\a\u{2019}; b' \u{2018}c"),
+            "'C:\\a\u{2019}\u{2019}; b'' \u{2018}\u{2018}c'"
+        );
     }
 
     fn place() -> Place {
