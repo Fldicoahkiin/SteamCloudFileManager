@@ -205,6 +205,28 @@ fn list_targets() -> Result<Vec<Target>> {
     Ok(serde_json::from_str(&text)?)
 }
 
+// 已打开的云存储页优先，其次 Steam 主窗口的商店页，最后其他商店页（如隐藏的营销消息页）
+fn store_page(targets: Vec<Target>) -> Option<Target> {
+    let is_store = |target: &Target| {
+        target.websocket_debugger_url.is_some()
+            && target.target_type == "page"
+            && target
+                .url
+                .as_deref()
+                .is_some_and(|url| url.starts_with("https://store.steampowered.com/"))
+    };
+    targets.into_iter().filter(is_store).min_by_key(|target| {
+        let url = target.url.as_deref().unwrap_or("");
+        if url.contains("/account/remotestorage") {
+            0
+        } else if url.contains("marketingmessages") {
+            2
+        } else {
+            1
+        }
+    })
+}
+
 // Steam 客户端界面的后台页面。网页能随意改标题，所以还要核对来源
 /// 能执行脚本的客户端界面：页面的标题和地址。
 pub const CLIENT_UI: [&str; 2] = ["SharedJSContext", "https://steamloopback.host/"];
@@ -241,29 +263,7 @@ impl CdpClient {
     // 绝不导航 Steam 自身的页面（SharedJSContext、菜单、弹窗、商店页），否则会破坏 Steam 界面甚至导致闪退。
     // 没有商店页时才新开一个，用完关闭。
     pub fn connect() -> Result<Self> {
-        let mut targets = list_targets()?;
-        tracing::debug!("CDP 发现 {} 个调试目标", targets.len());
-
-        targets.retain(|t| {
-            t.websocket_debugger_url.is_some()
-                && t.target_type == "page"
-                && t.url
-                    .as_ref()
-                    .is_some_and(|url| url.starts_with("https://store.steampowered.com/"))
-        });
-        // 已打开的云存储页优先，其次 Steam 主窗口的商店页，最后其他商店页（如隐藏的营销消息页）
-        targets.sort_by_key(|t| {
-            let url = t.url.as_deref().unwrap_or("");
-            if url.contains("/account/remotestorage") {
-                0
-            } else if url.contains("marketingmessages") {
-                2
-            } else {
-                1
-            }
-        });
-
-        let (target, owned_target_id) = match targets.into_iter().next() {
+        let (target, owned_target_id) = match store_page(list_targets()?) {
             Some(t) => (t, None),
             None => {
                 let created: Target = serde_json::from_str(
@@ -315,6 +315,17 @@ impl CdpClient {
             client.wait_until_loaded();
         }
         Ok(client)
+    }
+
+    /// 同 [`CdpClient::connect`]，但不新开页面：没有开着的商店页就是错误。
+    pub fn connect_to_store() -> Result<Self> {
+        let target = store_page(list_targets()?)
+            .ok_or_else(|| anyhow!(say!("Steam 没有开着商店页", "Steam has no store page open")))?;
+        Ok(Self {
+            socket: open_socket(target)?,
+            message_id: 0,
+            owned_target_id: None,
+        })
     }
 
     // 连接到 Steam 客户端界面的后台页面，它能使用客户端自己的服务器连接。只执行脚本，绝不导航

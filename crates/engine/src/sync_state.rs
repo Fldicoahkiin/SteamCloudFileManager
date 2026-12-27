@@ -147,7 +147,7 @@ fn state_named(name: &str) -> SyncState {
 }
 
 // 逐个给出 VDF 文本里的值和它的完整路径。Steam 写的文件每行一个键
-fn for_each_value(text: &str, found: &mut dyn FnMut(&[&str], &str)) {
+pub(crate) fn for_each_value(text: &str, found: &mut dyn FnMut(&[&str], &str)) {
     let mut path: Vec<&str> = Vec::new();
     let mut name = None;
     for line in text.lines().map(str::trim) {

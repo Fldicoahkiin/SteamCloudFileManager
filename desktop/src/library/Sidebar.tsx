@@ -2,7 +2,7 @@ import { Image, List, Text, View, computed, keymap, platform, signal } from "nsh
 import { Button, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Game, SyncState } from "engine-bridge";
-import { dialog, gameStates, gameTitle, games, gamesError, gamesLoading, goHome, loadGames, openApp, openGame, release, running, selectedGame, page, shownSync, steam } from "../state";
+import { dialog, gameStates, gameTitle, games, gamesError, gamesLoading, goHome, openApp, openGame, release, refreshGames, running, selectedGame, page, shownSync, steam } from "../state";
 import { popUpMenus } from "../menu";
 import { Icon } from "../ui/Icon";
 import app from "../ui/icons/app.png";
@@ -29,7 +29,8 @@ export function Sidebar() {
   const visible = computed(() => {
     const words = query().trim().toLowerCase();
     const shown = (game: Game) => !shownSync() || syncOf(game) === shownSync();
-    return (games() ?? []).filter(shown).filter((game) => gameTitle(game).toLowerCase().includes(words) || String(game.appId).includes(words));
+    const names = (game: Game) => [gameTitle(game), String(game.appId), ...game.collections];
+    return (games() ?? []).filter(shown).filter((game) => names(game).some((name) => name.toLowerCase().includes(words)));
   });
   // A number that no listed game has can still be an app with files in the cloud.
   const otherApp = computed(() => {
@@ -52,7 +53,7 @@ export function Sidebar() {
           icon="refresh-cw"
           label={t("games.refresh")}
           spin={gamesLoading()}
-          onPress={() => void loadGames()}
+          onPress={() => void refreshGames()}
         />
       </TitleBar>
       <View class="px-2 pb-2">

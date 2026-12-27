@@ -30,6 +30,7 @@ export function LocationsDialog(props: { game: Game }) {
       </View>
       <Scroll class="max-h-[480px]">
         <View class="gap-6 pr-1">
+          {props.game.installFolder ? <Place text={t("locations.install")} folder={props.game.installFolder} exists /> : null}
           <Rules appId={props.game.appId} onEdit={() => openRules(props.game)} />
           <Links game={props.game} />
         </View>

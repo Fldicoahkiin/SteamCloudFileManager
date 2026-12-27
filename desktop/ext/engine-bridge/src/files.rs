@@ -1,10 +1,9 @@
 use crate::off_ui;
 use nsh_core::prelude::*;
 use steam_cloud_engine::{
-    appinfo,
     cloud_service::CloudService,
     game_files::{self, FileStatus, FileVersion, GameFile},
-    game_scanner,
+    game_scanner::{self, CloudGameInfo},
     operations::LocalSeen,
     path_resolver,
     vdf_parser::VdfParser,
@@ -20,6 +19,14 @@ pub struct Game {
     /// In bytes.
     pub total_size: f64,
     pub installed: bool,
+    /// Where it is installed.
+    pub install_folder: Option<String>,
+    /// Unix time in milliseconds.
+    pub last_played: Option<f64>,
+    /// How long it was played, in milliseconds.
+    pub play_time: Option<f64>,
+    /// The collections of the Steam library the user put it in.
+    pub collections: Vec<String>,
 }
 
 /// How the cloud and this computer compare for one file.
@@ -100,18 +107,22 @@ impl Library {
         off_ui(read_games).await
     }
 
+    /// Games with files in the cloud that Steam never synced on this computer. Needs Steam in debug mode with a store page open.
+    pub async fn unsynced() -> Result<Vec<Game>, String> {
+        off_ui(|| {
+            let steam = VdfParser::new()?;
+            let games = game_scanner::find_unsynced(steam.get_steam_path(), steam.get_user_id())?;
+            Ok(games.into_iter().map(Game::from).collect())
+        })
+        .await
+    }
+
     /// Any app by its number, for games Steam never synced on this computer.
     pub async fn find(app_id: u32) -> Result<Game, String> {
         off_ui(move || {
             let steam = VdfParser::new()?;
-            let folder = steam.get_steam_path();
-            Ok(Game {
-                app_id,
-                name: appinfo::app_names(folder)?.remove(&app_id),
-                file_count: 0,
-                total_size: 0.0,
-                installed: game_scanner::scan_app_manifests(folder)?.contains_key(&app_id),
-            })
+            let game = game_scanner::find(steam.get_steam_path(), steam.get_user_id(), app_id);
+            Ok(game.into())
         })
         .await
     }
@@ -146,16 +157,23 @@ impl Library {
 fn read_games() -> anyhow::Result<Vec<Game>> {
     let steam = VdfParser::new()?;
     let games = game_scanner::scan_cloud_games(steam.get_steam_path(), steam.get_user_id())?;
-    Ok(games
-        .into_iter()
-        .map(|game| Game {
+    Ok(games.into_iter().map(Game::from).collect())
+}
+
+impl From<CloudGameInfo> for Game {
+    fn from(game: CloudGameInfo) -> Self {
+        Self {
             app_id: game.app_id,
             name: game.game_name,
             file_count: game.file_count as u32,
             total_size: game.total_size as f64,
             installed: game.is_installed,
-        })
-        .collect())
+            install_folder: game.install_dir,
+            last_played: game.last_played.map(|seconds| seconds as f64 * 1000.0),
+            play_time: game.playtime.map(|minutes| f64::from(minutes) * 60_000.0),
+            collections: game.categories,
+        }
+    }
 }
 
 fn read_files(app_id: u32) -> anyhow::Result<GameFiles> {

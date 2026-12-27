@@ -104,7 +104,13 @@ pub fn run(operations: &Operations, snapshots: impl Fn() -> Result<Snapshots>) -
 
 /// 每个有云存档的游戏。
 pub fn apps(steam: &VdfParser) -> Result<Vec<App>> {
-    let games = game_scanner::scan_cloud_games(steam.get_steam_path(), steam.get_user_id())?;
+    let (folder, user) = (steam.get_steam_path(), steam.get_user_id());
+    let mut games = game_scanner::scan_cloud_games(folder, user)?;
+    // 没有同步过的只能从云端备份，连不上 Steam 时本来也备份不了
+    match game_scanner::find_unsynced(folder, user) {
+        Ok(unsynced) => games.extend(unsynced),
+        Err(e) => tracing::debug!("没有读到其他有云文件的游戏: {e:#}"),
+    }
     Ok(games
         .into_iter()
         .map(|game| App {

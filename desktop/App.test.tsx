@@ -23,7 +23,7 @@ import type {
   SyncSession,
 } from "engine-bridge";
 
-const game: Game = { appId: 480, name: "Spacewar", fileCount: 2, totalSize: 50, installed: true };
+const game: Game = { appId: 480, name: "Spacewar", fileCount: 2, totalSize: 50, installed: true, collections: [] };
 const TIME = 1_700_000_000_000;
 
 function cloudFile(name: string, change: Partial<CloudFile> = {}): CloudFile {
@@ -81,6 +81,11 @@ interface Setup {
   /** Rules the user added earlier; Steam has them. */
   ownRules?: OwnRule[];
   files?: Partial<GameFiles>;
+  game?: Partial<Game>;
+  /** Games that only Steam's servers know. */
+  unsynced?: Game[];
+  /** The version the update source has for this copy. */
+  newer?: string;
   syncs?: SyncSession[];
   state?: Partial<GameState>;
   places?: Place[];
@@ -109,6 +114,10 @@ async function openApp(setup: Setup = {}) {
   const switched: string[] = [];
   const imported: string[] = [];
   const linked: string[] = [];
+  const kept: unknown[][] = [];
+  const unlinked: [string, boolean][] = [];
+  const syncedAgain: number[] = [];
+  const installed: string[] = [];
   const cancelled: number[] = [];
   let userId = "1";
   let cloudOn = true;
@@ -137,10 +146,16 @@ async function openApp(setup: Setup = {}) {
     height: 800,
     clock: {},
     modules: {
+      "nsh/updater": {
+        checkForUpdate: async () => (setup.newer ? { version: setup.newer, url: "https://example.com/release", canInstall: true } : null),
+        downloadUpdate: async () => {},
+        installAndRestart: async () => void installed.push("now"),
+        installOnQuit: async () => void installed.push("onQuit"),
+      },
       "engine-bridge": {
         "Library.games": async () => {
           if (setup.gamesError) throw new Error(setup.gamesError);
-          return [game];
+          return [{ ...game, ...setup.game }];
         },
         "Library.files": async (appId: number) => ({
           appId,
@@ -148,7 +163,8 @@ async function openApp(setup: Setup = {}) {
           files: [cloudFile("a.sav"), cloudFile("b.sav")],
           ...setup.files,
         }),
-        "Library.find": async (appId: number) => ({ appId, name: "Unlisted", fileCount: 0, totalSize: 0, installed: false }),
+        "Library.unsynced": async () => setup.unsynced ?? [],
+        "Library.find": async (appId: number) => ({ appId, name: "Unlisted", fileCount: 0, totalSize: 0, installed: false, collections: [] }),
         "Library.places": async () => setup.places ?? [],
         "Steam.check": async () => steamStatus(),
         "Steam.setSeen": () => {},
@@ -162,6 +178,7 @@ async function openApp(setup: Setup = {}) {
           if (setup.cloudProblem) throw new Error(setup.cloudProblem);
           cloudOn = enabled;
         },
+        "Steam.syncAgain": async (appId: number) => void syncedAgain.push(appId),
         "Steam.debugCommand": async () => "steam -cef-enable-debugging",
         "Steam.accounts": async () => (setup.accounts ?? []).map((account) => ({ ...account, current: account.userId === userId })),
         "Steam.switchAccount": async (next: string) => {
@@ -186,7 +203,7 @@ async function openApp(setup: Setup = {}) {
         "Settings.useEnglish": async () => {},
         "Settings.folders": async () => ({ backups: "/backups", customBackups: false, logs: "/logs", config: "/config" }),
         "Support.about": async () => ({ version: "1.0.0", managed: false }),
-        "Support.newerRelease": async () => null,
+        "Support.newerRelease": async () => (setup.newer ? { version: setup.newer, url: "https://example.com/release" } : null),
         "Support.uptime": async () => 86400,
         "Locations.read": async () => ({
           remoteFolder: "/steam/480/remote",
@@ -215,6 +232,9 @@ async function openApp(setup: Setup = {}) {
         "Locations.gamesWithOwnRules": async () => [],
         "Locations.links": async () => setup.links ?? [],
         "Locations.files": async () => setup.folder ?? [],
+        "Locations.link": async (...link: unknown[]) => void kept.push(link),
+        "Locations.linkCommand": async () => "ln -s '/a' '/b'",
+        "Locations.unlink": async (_app: number, id: string, forget: boolean) => void unlinked.push([id, forget]),
         "Locations.relink": async (_app: number, id: string) => void linked.push(id),
         "Locations.importRules": async (_app: number, path: string) => {
           imported.push(path);
@@ -263,7 +283,7 @@ async function openApp(setup: Setup = {}) {
   const advance = (change: Partial<Operation>) => {
     list = { revision: list.revision + 1, operations: list.operations.map((operation) => ({ ...operation, ...change })) };
   };
-  return { app, asked, retried, saved, switched, imported, linked, cancelled, advance, ruled: () => ownRules };
+  return { app, asked, retried, saved, switched, imported, linked, kept, unlinked, syncedAgain, installed, cancelled, advance, ruled: () => ownRules };
 }
 
 async function openGame(setup: Setup = {}) {
@@ -397,6 +417,19 @@ test("a file that is only on this computer is added to the cloud, not put over a
   expect(app.shows("Adds 1 file (25 B).")).toBe(true);
   await app.press("Upload");
   expect(asked[0].changes).toMatchObject([{ cloudName: "a.sav", cloudSeen: null, cloud: "upload" }]);
+});
+
+test("a game says how long it was played, and is found by its collection", async () => {
+  const { app } = await openGame({ game: { playTime: 75_600_000, collections: ["Space games"] } });
+  expect(app.shows("App 480 · Installed · Played 21 h · Collections: Space games")).toBe(true);
+  await app.type("label:Search games or App ID", "space g");
+  expect(app.shows("No matching games")).toBe(false);
+});
+
+test("games with files only in the cloud are listed, and say so", async () => {
+  const { app } = await openApp({ unsynced: [{ appId: 105600, name: "Terraria", fileCount: 1, totalSize: 9000, installed: false, collections: [] }] });
+  await app.press("Terraria");
+  expect(app.shows("Steam never synced this game on this computer. Its files are only in the cloud.")).toBe(true);
 });
 
 test("a right click on one of the selected files offers what fits them, with how many", async () => {

@@ -53,6 +53,8 @@ export type Dialog =
 
 export const games = signal<Game[] | null>(null);
 export const gamesError = signal<string | null>(null);
+/** Those among them that Steam never synced on this computer: their files are only in the cloud. */
+export const unsyncedGames = signal<Game[]>([]);
 export const gamesLoading = signal(false);
 /** How each game is doing, by App ID; `null` until it was read once. */
 export const gameStates = signal<ReadonlyMap<number, GameState> | null>(null);
@@ -103,6 +105,41 @@ export function gameTitle(game: Game): string {
 
 let gamesAsked = 0;
 
+const byLastPlayed = (a: Game, b: Game) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0);
+
+function showGames(found: Game[]) {
+  const here = new Set(found.map((game) => game.appId));
+  unsyncedGames.set(unsyncedGames().filter((game) => !here.has(game.appId)));
+  games.set([...found, ...unsyncedGames()].sort(byLastPlayed));
+  void loadGameStates();
+}
+
+export function isUnsynced(game: Game): boolean {
+  return unsyncedGames().some((item) => item.appId === game.appId);
+}
+
+/** Adds the games that only Steam's servers know. */
+async function loadUnsynced() {
+  const asked = gamesAsked;
+  const userId = steam()?.userId;
+  try {
+    const found = await Library.unsynced();
+    // By now the list may be another account's, or about to be read again.
+    if (userId !== steam()?.userId) return;
+    const known = new Set(unsyncedGames().map((game) => game.appId));
+    unsyncedGames.set(found);
+    if (asked === gamesAsked && games()) showGames(games()!.filter((game) => !known.has(game.appId)));
+  } catch (error) {
+    console.debug("Games only in the cloud:", error);
+  }
+}
+
+/** Reads the list again, and asks Steam's servers for the games it lacks. */
+export async function refreshGames() {
+  await loadGames();
+  if (steam()?.online) await loadUnsynced();
+}
+
 export async function loadGames() {
   const asked = ++gamesAsked;
   gamesLoading.set(true);
@@ -111,8 +148,7 @@ export async function loadGames() {
     const found = await Library.games();
     // A later request, perhaps for another account, has the answer that counts.
     if (asked === gamesAsked) {
-      games.set(found);
-      void loadGameStates();
+      showGames(found);
     }
   } catch (error) {
     if (asked === gamesAsked) gamesError.set(errorText(error));
@@ -199,7 +235,8 @@ export async function backUp(game: Game, names: string[] = []) {
 }
 
 export async function backUpAccount() {
-  const all = (games() ?? []).map((game) => ({ appId: game.appId, name: gameTitle(game) }));
+  // Without Steam's servers there is nothing to save of a game whose files are only there.
+  const all = (games() ?? []).filter((game) => steam()?.online || !isUnsynced(game)).map((game) => ({ appId: game.appId, name: gameTitle(game) }));
   followedOperation.set(await Operations.backupAccount(all));
 }
 
@@ -270,15 +307,18 @@ export async function refreshSteam() {
 function showSteam(status: SteamStatus) {
   const before = steam()?.userId;
   const synced = steam()?.syncedAt;
+  const wasOnline = steam()?.online;
   steam.set(status);
   if (synced !== undefined && synced !== status.syncedAt && games()) void loadGameStates();
   if (before && status.userId && before !== status.userId) leaveAccount();
+  if (status.online && !wasOnline) void loadUnsynced();
 }
 
 // Games, files and a change waiting for confirmation all belong to the account that was signed in.
 function leaveAccount() {
   goHome();
   games.set(null);
+  unsyncedGames.set([]);
   gameStates.set(null);
   shownSync.set(null);
   const open = dialog();

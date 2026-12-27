@@ -2394,3 +2394,24 @@ menu.cloudSync:
 menu.cloudFailed:
     en: "Could not change the cloud sync of %{name}"
     zh: "没能改动 %{name} 的云同步"
+game.played:
+    en: "Played %{time}"
+    zh: "玩了 %{time}"
+game.lastPlayed:
+    en: "Last played %{time}"
+    zh: "上次运行 %{time}"
+game.collections:
+    en: "Collections: %{names}"
+    zh: "收藏：%{names}"
+list.comma:
+    en: ", "
+    zh: "、"
+summary.unsynced:
+    en: "Steam never synced this game on this computer. Its files are only in the cloud."
+    zh: "Steam 没在这台电脑上同步过这个游戏，文件只在云端。"
+menu.installFolder:
+    en: "Open Install Folder"
+    zh: "打开安装文件夹"
+locations.install:
+    en: "Where the game is installed"
+    zh: "游戏安装在"

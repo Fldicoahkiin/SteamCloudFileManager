@@ -12,7 +12,7 @@ import { backUp, dialog, gameSection, gameStates, gameTitle, noteFiles, operatio
 import { Icon, type IconName } from "../ui/Icon";
 import { Button, Empty, IconButton, Loading, SearchField, Segments, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
-import { baseName, errorText, folderOf, formatSize } from "../ui/format";
+import { baseName, errorText, folderOf, formatDate, formatPlayTime, formatSize } from "../ui/format";
 import { copyItem, grouped, item, popUp } from "../ui/popup";
 import { FileTable } from "./FileTable";
 import { GameSummary } from "./GameSummary";
@@ -42,8 +42,8 @@ export function GameView(props: { game: Game }) {
       <TitleBar class="h-12 flex-row items-center border-b border-border">
         <View class="flex-1 flex-row items-center gap-3 px-4">
           <Text role="header" class="shrink truncate text-base font-semibold text-foreground">{gameTitle(props.game)}</Text>
-          <Text class="min-w-0 flex-1 truncate select-text text-xs text-muted-foreground">
-            {[`App ${props.game.appId}`, t(props.game.installed ? "game.installed" : "game.notInstalled")].join(" · ")}
+          <Text class="min-w-0 flex-1 truncate select-text text-xs text-muted-foreground" tooltip={aboutGame(props.game).join("\n")}>
+            {aboutGame(props.game).join(" · ")}
           </Text>
           {preferences().cloudChanges ? (
             <IconButton icon="upload" label={t("action.uploadFiles")} onPress={() => void pickAndUpload(props.game)} />
@@ -83,6 +83,17 @@ export function GameView(props: { game: Game }) {
       )}
     </View>
   );
+}
+
+/** What Steam's library knows about the game. */
+function aboutGame(game: Game): string[] {
+  return [
+    `App ${game.appId}`,
+    t(game.installed ? "game.installed" : "game.notInstalled"),
+    game.playTime ? t("game.played", { time: formatPlayTime(game.playTime) }) : null,
+    game.lastPlayed ? t("game.lastPlayed", { time: formatDate(game.lastPlayed) }) : null,
+    game.collections.length > 0 ? t("game.collections", { names: game.collections.join(t("list.comma")) }) : null,
+  ].filter((part) => part !== null);
 }
 
 /** The next step of the task the game was opened for. */

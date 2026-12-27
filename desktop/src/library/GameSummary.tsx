@@ -2,7 +2,7 @@ import { Text, View, resource, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { Locations, Steam, type CloudFile, type Game } from "engine-bridge";
 import { isRoutine, syncText } from "../history/SyncHistory";
-import { gameSection, gameStates, steam, switchCloud } from "../state";
+import { gameSection, gameStates, isUnsynced, steam, switchCloud } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
@@ -24,6 +24,7 @@ export function GameSummary(props: { game: Game; files: CloudFile[] | null }) {
     return quota ? t("summary.used", { size, quota: formatSize(quota) }) : size;
   };
   const meaning = () => {
+    if (isUnsynced(props.game)) return t("summary.unsynced");
     if (sync() === "changesInCloud") return t("summary.changesInCloud");
     if (sync() === "disabled") return t("summary.disabled");
     return needsUser(sync()) || sync() === "inProgress" ? t(`syncMeaning.${sync()}`) : null;

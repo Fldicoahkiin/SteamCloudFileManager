@@ -64,9 +64,15 @@
 
 测试时同步结束后 1 到 14 秒写入这个文件，刚结束的同步以 [`cloud_log.txt`](sync.md) 为准。断开连接时改过存档是 `changeslocally`，联网并上传后变回 `synchronized`；两边都改过是 `conflictingchanges`（Windows 11，Steam 测试版 1798075442，2026-12-27）。
 
+同一个 `apps/{appid}` 里还有 `LastPlayed`（上次运行，Unix 秒）和 `Playtime`（总共玩了多少分钟）。没安装的游戏也有。
+
 单个游戏的云同步开关在 `{Steam}/userdata/{uid}/7/remote/sharedconfig.vdf` 的 `apps/{appid}/cloudenabled`，`0` 是关闭，`1` 是打开，切换后立刻写入。这时 `localconfig.vdf` 不会马上更新，`last_sync_state` 还是原来的值（Windows 11，Steam 测试版 1798075442，2026-12-27）。
 
 这两处都没有公开文档。关闭云同步后改动存档，`last_sync_state` 是 `changeslocally`，没有变成 `disabled`；什么时候出现 `disabled`，待测：[W11](to-verify.md#w11)。
+
+## 游戏库的收藏
+
+位置：`{Steam}/userdata/{uid}/config/cloudstorage/cloud-storage-namespace-1.json`，没有公开文档。它是 `[键, 内容]` 的列表，键以 `user-collections.` 开头的是一个收藏，`value` 又是一段 JSON：`id`、`name`，以及加进去的 AppID `added`。`is_deleted` 为真的已经删掉。“收藏夹”的 `id` 是 `favorite`，“已隐藏”是 `hidden`。按条件自动归类的收藏，文件里没有它包含哪些游戏。`sharedconfig.vdf` 里以前的 `tags` 已经不用了（macOS，2026-12-27）。
 
 ## appinfo.vdf
 

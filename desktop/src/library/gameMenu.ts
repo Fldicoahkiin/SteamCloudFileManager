@@ -1,6 +1,6 @@
 import { openUrl } from "nsh";
 import { AlertDialog } from "nsh/base";
-import type { MenuItem } from "nsh/desktop";
+import { openPath, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import type { Game } from "engine-bridge";
 import { backUp, dialog, gameStates, gameTitle, openGame, openRules, pickAndUpload, preferences, saveCopies, steam, switchCloud } from "../state";
@@ -29,6 +29,7 @@ export function gameMenu(game: Game): MenuItem[] {
       item("file", t("section.files"), () => openGame(game, "files")),
       item("activity", t("section.syncs"), () => openGame(game, "syncs")),
       item("folder-open", t("menu.locations"), () => dialog.set({ kind: "locations", game })),
+      game.installFolder ? item("folder-open", t("menu.installFolder"), () => openPath(game.installFolder!)) : null,
       item("settings", t("rules.title"), () => openRules(game)),
     ],
     [

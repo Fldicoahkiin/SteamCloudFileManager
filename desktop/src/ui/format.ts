@@ -19,6 +19,16 @@ export function formatTime(milliseconds: number | null | undefined): string {
   return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** As short as a date and a time can be, for narrow columns. */
+export function formatShortTime(milliseconds: number | null | undefined): string {
+  if (milliseconds == null) return "–";
+  return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" });
+}
+
+export function formatDate(milliseconds: number): string {
+  return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "medium" });
+}
+
 /** With seconds, to tell apart things made in the same minute. */
 export function formatExactTime(milliseconds: number): string {
   return new Date(milliseconds).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "medium" });
@@ -70,4 +80,11 @@ export function folderOf(path: string): string {
 /** What went wrong, in the words of the engine. */
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Play time as Steam's library shows it: minutes at first, then hours with one digit. */
+export function formatPlayTime(milliseconds: number): string {
+  const minutes = Math.round(milliseconds / 60_000);
+  if (minutes < 60) return t("span.minutes", { count: minutes });
+  return t("span.hours", { count: Number((minutes / 60).toFixed(1)) });
 }

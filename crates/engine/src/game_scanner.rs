@@ -1,4 +1,5 @@
 use crate::language::say;
+use crate::sync_state::for_each_value;
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -11,34 +12,20 @@ pub struct CloudGameInfo {
     pub file_count: usize,
     pub total_size: u64,
     pub last_played: Option<i64>,
+    /// 玩了多少分钟。
     pub playtime: Option<u32>,
     pub game_name: Option<String>,
     pub is_installed: bool,
     pub install_dir: Option<String>,
+    /// 用户在 Steam 库里把它放进的收藏。
     pub categories: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GameConfig {
-    pub app_id: u32,
-    pub last_played: Option<i64>,
-    pub playtime: Option<u32>,
-    pub launch_options: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GameCategory {
-    pub app_id: u32,
-    pub tags: Vec<String>,
-    pub is_favorite: bool,
-    pub is_hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppManifest {
     pub app_id: u32,
     pub name: String,
-    pub install_dir: String,
+    pub install_dir: PathBuf,
     pub size_on_disk: Option<u64>,
 }
 
@@ -110,7 +97,8 @@ pub fn parse_app_manifest(path: &Path) -> Result<AppManifest> {
             }
         } else if line.starts_with("\"installdir\"") {
             if let Some(dir) = line.split('"').nth(3) {
-                install_dir = Some(dir.to_string());
+                let common = path.with_file_name("common");
+                install_dir = Some(common.join(unescape_vdf_value(dir)));
             }
         } else if line.starts_with("\"SizeOnDisk\"")
             && let Some(size_str) = line.split('"').nth(3)
@@ -151,142 +139,139 @@ pub fn scan_app_manifests(steam_path: &Path) -> Result<HashMap<u32, AppManifest>
     Ok(manifests)
 }
 
-// 获取游戏配置信息
-pub fn get_game_config(steam_path: &Path, user_id: &str, app_id: u32) -> Result<GameConfig> {
-    let localconfig_path = steam_path
-        .join("userdata")
-        .join(user_id)
-        .join("config")
-        .join("localconfig.vdf");
-
-    if !localconfig_path.exists() {
-        return Err(anyhow!(say!(
-            "找不到 Steam 的 localconfig.vdf",
-            "Steam's localconfig.vdf was not found"
-        )));
-    }
-
-    let content = fs::read_to_string(&localconfig_path)?;
-    let app_id_str = app_id.to_string();
-    let mut in_app_section = false;
-    let mut last_played = None;
-    let mut playtime = None;
-    let mut launch_options = None;
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-
-        if trimmed.starts_with(&format!("\"{}\"", app_id_str)) {
-            in_app_section = true;
-            continue;
-        }
-
-        if in_app_section {
-            if trimmed == "}" {
-                break;
-            }
-
-            if trimmed.starts_with("\"LastPlayed\"") {
-                if let Some(val) = trimmed.split('"').nth(3) {
-                    last_played = val.parse().ok();
-                }
-            } else if trimmed.starts_with("\"Playtime\"") {
-                if let Some(val) = trimmed.split('"').nth(3) {
-                    playtime = val.parse().ok();
-                }
-            } else if trimmed.starts_with("\"LaunchOptions\"")
-                && let Some(val) = trimmed.split('"').nth(3)
-            {
-                launch_options = Some(val.to_string());
+// Steam 在 localconfig.vdf 里记的上次运行时间和游玩分钟数
+fn play_records(steam_path: &Path, user_id: &str) -> HashMap<u32, (Option<i64>, Option<u32>)> {
+    let path = user_folder(steam_path, user_id).join("config/localconfig.vdf");
+    let text = fs::read(path).unwrap_or_default();
+    let mut records: HashMap<u32, (Option<i64>, Option<u32>)> = HashMap::new();
+    for_each_value(&String::from_utf8_lossy(&text), &mut |path, value| {
+        if let [.., apps, app_id, key] = path
+            && apps.eq_ignore_ascii_case("apps")
+            && let Ok(app_id) = app_id.parse()
+        {
+            let record = records.entry(app_id).or_default();
+            match *key {
+                "LastPlayed" => record.0 = value.parse().ok().filter(|time| *time > 0),
+                "Playtime" => record.1 = value.parse().ok().filter(|minutes| *minutes > 0),
+                _ => {}
             }
         }
-    }
-
-    Ok(GameConfig {
-        app_id,
-        last_played,
-        playtime,
-        launch_options,
-    })
+    });
+    records
 }
 
-// 解析 sharedconfig.vdf 获取游戏分类
-pub fn parse_shared_config(steam_path: &Path, user_id: &str) -> Result<HashMap<u32, GameCategory>> {
-    let mut categories = HashMap::new();
-    let sharedconfig_path = steam_path
-        .join("userdata")
-        .join(user_id)
-        .join("7")
-        .join("remote")
-        .join("sharedconfig.vdf");
+#[derive(Deserialize)]
+struct Collection {
+    name: String,
+    #[serde(default)]
+    added: Vec<u32>,
+}
 
-    if !sharedconfig_path.exists() {
-        return Ok(categories);
+// 每个应用在哪些收藏里。按条件自动归类的收藏只在 Steam 里算，文件里没有结果
+fn collections(steam_path: &Path, user_id: &str) -> HashMap<u32, Vec<String>> {
+    let path =
+        user_folder(steam_path, user_id).join("config/cloudstorage/cloud-storage-namespace-1.json");
+    let entries: Vec<(String, serde_json::Value)> = fs::read(path)
+        .ok()
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or_default();
+    let mut found: HashMap<u32, Vec<String>> = HashMap::new();
+    for (key, entry) in entries {
+        let Some(collection) = entry["value"]
+            .as_str()
+            .filter(|_| key.starts_with("user-collections."))
+            .filter(|_| entry["is_deleted"] != true)
+            .and_then(|value| serde_json::from_str::<Collection>(value).ok())
+        else {
+            continue;
+        };
+        for app_id in collection.added {
+            let names = found.entry(app_id).or_default();
+            names.push(collection.name.clone());
+        }
     }
+    found
+}
 
-    let content = fs::read_to_string(&sharedconfig_path)?;
-    let mut current_app_id: Option<u32> = None;
-    let mut current_tags = Vec::new();
-    let mut is_favorite = false;
-    let mut is_hidden = false;
-    let mut in_tags_section = false;
+fn user_folder(steam_path: &Path, user_id: &str) -> PathBuf {
+    steam_path.join("userdata").join(user_id)
+}
 
-    for line in content.lines() {
-        let trimmed = line.trim();
+// Steam 在这台电脑上记的游戏信息
+struct Records {
+    manifests: HashMap<u32, AppManifest>,
+    names: HashMap<u32, String>,
+    played: HashMap<u32, (Option<i64>, Option<u32>)>,
+    collections: HashMap<u32, Vec<String>>,
+}
 
-        if trimmed.starts_with('"')
-            && trimmed.ends_with('"')
-            && let Ok(app_id) = trimmed.trim_matches('"').parse::<u32>()
-        {
-            if let Some(prev_app_id) = current_app_id {
-                categories.insert(
-                    prev_app_id,
-                    GameCategory {
-                        app_id: prev_app_id,
-                        tags: current_tags.clone(),
-                        is_favorite,
-                        is_hidden,
-                    },
-                );
-            }
-
-            current_app_id = Some(app_id);
-            current_tags.clear();
-            is_favorite = false;
-            is_hidden = false;
-            in_tags_section = false;
-        }
-
-        if trimmed.starts_with("\"tags\"") {
-            in_tags_section = true;
-        } else if in_tags_section && trimmed.starts_with('"') {
-            if let Some(tag) = trimmed.split('"').nth(3) {
-                current_tags.push(tag.to_string());
-            }
-        } else if trimmed.starts_with("\"favorite\"") {
-            is_favorite = trimmed.contains("\"1\"");
-        } else if trimmed.starts_with("\"hidden\"") {
-            is_hidden = trimmed.contains("\"1\"");
-        }
-
-        if trimmed == "}" && in_tags_section {
-            in_tags_section = false;
+impl Records {
+    fn read(steam_path: &Path, user_id: &str) -> Self {
+        Self {
+            manifests: scan_app_manifests(steam_path).unwrap_or_default(),
+            names: crate::appinfo::app_names(steam_path).unwrap_or_else(|e| {
+                tracing::warn!("读取 appinfo 中的游戏名称失败: {e:#}");
+                HashMap::new()
+            }),
+            played: play_records(steam_path, user_id),
+            collections: collections(steam_path, user_id),
         }
     }
 
-    if let Some(app_id) = current_app_id {
-        categories.insert(
+    // 没安装的游戏，名称在 appinfo 里
+    fn describe(&self, app_id: u32, file_count: usize, total_size: u64) -> CloudGameInfo {
+        let manifest = self.manifests.get(&app_id);
+        let (last_played, playtime) = self.played.get(&app_id).copied().unwrap_or_default();
+        CloudGameInfo {
             app_id,
-            GameCategory {
-                app_id,
-                tags: current_tags,
-                is_favorite,
-                is_hidden,
-            },
-        );
+            file_count,
+            total_size,
+            last_played,
+            playtime,
+            game_name: manifest
+                .map(|manifest| manifest.name.clone())
+                .or_else(|| self.names.get(&app_id).cloned()),
+            is_installed: manifest.is_some(),
+            install_dir: manifest.map(|manifest| manifest.install_dir.display().to_string()),
+            categories: self.collections.get(&app_id).cloned().unwrap_or_default(),
+        }
     }
+}
 
-    Ok(categories)
+/// 任意一个应用，不管 Steam 有没有在这台电脑上同步过它。
+pub fn find(steam_path: &Path, user_id: &str, app_id: u32) -> CloudGameInfo {
+    Records::read(steam_path, user_id).describe(app_id, 0, 0)
+}
+
+/// 云端有文件、但 Steam 没在这台电脑上同步过的应用。从 Steam 开着的商店页读，没有就读不到。
+pub fn find_unsynced(steam_path: &Path, user_id: &str) -> Result<Vec<CloudGameInfo>> {
+    let listed = crate::cdp_client::CdpClient::connect_to_store()?.fetch_game_list()?;
+    let records = Records::read(steam_path, user_id);
+    let userdata = user_folder(steam_path, user_id);
+    Ok(unsynced(&records, listed, |app_id| {
+        userdata
+            .join(app_id.to_string())
+            .join("remotecache.vdf")
+            .exists()
+    }))
+}
+
+fn unsynced(
+    records: &Records,
+    listed: Vec<CloudGameInfo>,
+    is_synced: impl Fn(u32) -> bool,
+) -> Vec<CloudGameInfo> {
+    listed
+        .into_iter()
+        .filter(|game| game.file_count > 0 && !is_synced(game.app_id))
+        .map(|game| {
+            let known = records.describe(game.app_id, game.file_count, game.total_size);
+            CloudGameInfo {
+                game_name: known.game_name.clone().or(game.game_name),
+                ..known
+            }
+        })
+        .collect()
 }
 
 // 扫描所有有云存档的游戏
@@ -302,12 +287,7 @@ pub fn scan_cloud_games(steam_path: &Path, user_id: &str) -> Result<Vec<CloudGam
         return Ok(games);
     }
 
-    let all_manifests = scan_app_manifests(steam_path).unwrap_or_default();
-    let all_categories = parse_shared_config(steam_path, user_id).unwrap_or_default();
-    let app_names = crate::appinfo::app_names(steam_path).unwrap_or_else(|e| {
-        tracing::warn!("读取 appinfo 中的游戏名称失败: {:#}", e);
-        HashMap::new()
-    });
+    let records = Records::read(steam_path, user_id);
 
     // 收集有云存档的 app 信息用于日志汇总
     let mut app_file_counts: Vec<(u32, usize)> = Vec::new();
@@ -333,29 +313,7 @@ pub fn scan_cloud_games(steam_path: &Path, user_id: &str) -> Result<Vec<CloudGam
                     }
 
                     let total_size: u64 = files.iter().map(|f| f.size).sum();
-                    let config = get_game_config(steam_path, user_id, app_id).ok();
-                    let manifest = all_manifests.get(&app_id);
-                    let category = all_categories.get(&app_id);
-
-                    // 游戏名称从 manifest 获取，未安装游戏从 appinfo 获取，仍缺的由 CDP 补充
-                    let game_name = manifest
-                        .map(|m| m.name.clone())
-                        .or_else(|| app_names.get(&app_id).cloned());
-
-                    games.push(CloudGameInfo {
-                        app_id,
-                        file_count: files.len(),
-                        total_size,
-                        last_played: config.as_ref().and_then(|c| c.last_played),
-                        playtime: config.as_ref().and_then(|c| c.playtime),
-                        game_name,
-                        is_installed: manifest.is_some(),
-                        install_dir: manifest.as_ref().map(|m| m.install_dir.clone()),
-                        categories: category
-                            .as_ref()
-                            .map(|c| c.tags.clone())
-                            .unwrap_or_default(),
-                    });
+                    games.push(records.describe(app_id, files.len(), total_size));
                 }
             }
         }
@@ -469,8 +427,68 @@ pub fn fetch_and_merge_games(steam_path: PathBuf, user_id: String) -> Result<Sca
 
 #[cfg(test)]
 mod tests {
-    use super::library_paths;
-    use std::path::PathBuf;
+    use super::*;
+
+    const USER: &str = "1";
+
+    fn steam(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let steam = tempfile::tempdir().unwrap();
+        for (name, content) in files {
+            let path = steam.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        steam
+    }
+
+    #[test]
+    fn a_game_is_described_with_its_folder_play_time_and_collections() {
+        let steam = steam(&[
+            (
+                "steamapps/appmanifest_480.acf",
+                "\"AppState\"\n{\n\t\"appid\"\t\"480\"\n\t\"name\"\t\"Spacewar\"\n\t\"installdir\"\t\"Space War\"\n}\n",
+            ),
+            (
+                "userdata/1/config/localconfig.vdf",
+                "\"Store\"\n{\n\t\"480\"\n\t{\n\t\t\"Playtime\"\t\"9\"\n\t}\n\t\"apps\"\n\t{\n\t\t\"480\"\n\t\t{\n\t\t\t\"cloud\"\n\t\t\t{\n\t\t\t\t\"last_sync_state\"\t\"synchronized\"\n\t\t\t}\n\t\t\t\"LastPlayed\"\t\"1700000000\"\n\t\t\t\"Playtime\"\t\"1257\"\n\t\t}\n\t}\n}\n",
+            ),
+            (
+                "userdata/1/config/cloudstorage/cloud-storage-namespace-1.json",
+                r#"[["user-collections.a",{"value":"{\"id\":\"a\",\"name\":\"RPG\",\"added\":[480,10],\"removed\":[]}"}],
+                    ["user-collections.b",{"value":"{\"id\":\"b\",\"name\":\"Old\",\"added\":[480]}","is_deleted":true}],
+                    ["showcases.1",{"value":"{\"id\":\"c\",\"name\":\"Shelf\",\"added\":[480]}"}]]"#,
+            ),
+        ]);
+
+        let game = find(steam.path(), USER, 480);
+
+        assert_eq!(game.game_name.as_deref(), Some("Spacewar"));
+        let folder = steam.path().join("steamapps/common/Space War");
+        assert_eq!(game.install_dir, Some(folder.display().to_string()));
+        assert_eq!(game.last_played, Some(1_700_000_000));
+        assert_eq!(game.playtime, Some(1257));
+        assert_eq!(game.categories, ["RPG"]);
+    }
+
+    #[test]
+    fn only_games_that_were_never_synced_here_are_added() {
+        let steam = steam(&[]);
+        let records = Records::read(steam.path(), USER);
+        let listed = |app_id, file_count| CloudGameInfo {
+            game_name: Some(format!("Game {app_id}")),
+            ..records.describe(app_id, file_count, 100)
+        };
+
+        let added = unsynced(
+            &records,
+            vec![listed(1, 3), listed(2, 3), listed(3, 0)],
+            |app_id| app_id == 1,
+        );
+
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].game_name.as_deref(), Some("Game 2"));
+        assert_eq!((added[0].file_count, added[0].total_size), (3, 100));
+    }
 
     #[test]
     fn library_paths_unescape_vdf_backslashes() {

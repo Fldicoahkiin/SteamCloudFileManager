@@ -253,9 +253,13 @@ fn find_snapshot(snapshots: &Snapshots, app: u32, name: &str) -> Result<Snapshot
     }
 }
 
+// 包括 Steam 没在这台电脑上同步过的；连不上 Steam 时没有它们
 fn games() -> Result<Vec<game_scanner::CloudGameInfo>> {
     let steam = VdfParser::new()?;
-    game_scanner::scan_cloud_games(steam.get_steam_path(), steam.get_user_id())
+    let (folder, user) = (steam.get_steam_path(), steam.get_user_id());
+    let mut games = game_scanner::scan_cloud_games(folder, user)?;
+    games.extend(game_scanner::find_unsynced(folder, user).unwrap_or_default());
+    Ok(games)
 }
 
 fn apps() -> Result<Vec<App>> {
@@ -269,14 +273,15 @@ fn apps() -> Result<Vec<App>> {
 }
 
 fn named(id: u32) -> App {
-    let known = apps().ok().and_then(|apps| {
-        let mut apps = apps.into_iter();
-        apps.find(|app| app.id == id)
-    });
-    known.unwrap_or_else(|| App {
+    let known = VdfParser::new()
+        .map(|steam| game_scanner::find(steam.get_steam_path(), steam.get_user_id(), id));
+    App {
         id,
-        name: format!("App {id}"),
-    })
+        name: known
+            .ok()
+            .and_then(|game| game.game_name)
+            .unwrap_or_else(|| format!("App {id}")),
+    }
 }
 
 fn account() -> App {
