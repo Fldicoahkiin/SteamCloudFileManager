@@ -11,8 +11,8 @@ import { treeRows, type FolderRow, type Row } from "./tree";
 
 const INDENT = 18;
 
-const SIDE_SIZE = 96;
-const SIDE_TIME = 150;
+const SIDE_SIZE = 108;
+const SIDE_TIME = 168;
 
 /** The table with a column of its own for the size and time of each side. */
 const bothSides = (showsFolder: boolean): DataTableColumn[] => [
