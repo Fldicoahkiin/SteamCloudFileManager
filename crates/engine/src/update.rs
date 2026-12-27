@@ -312,26 +312,18 @@ impl UpdateManager {
         })
     }
 
-    // 比较版本号
+    // 比较版本号；`2.0.0-beta.1` 比 `2.0.0` 旧
     fn is_newer_version(latest: &str, current: &str) -> bool {
-        let parse_version =
-            |v: &str| -> Vec<u32> { v.split('.').filter_map(|s| s.parse::<u32>().ok()).collect() };
-
-        let latest_parts = parse_version(latest);
-        let current_parts = parse_version(current);
-
-        for i in 0..latest_parts.len().max(current_parts.len()) {
-            let latest_part = latest_parts.get(i).unwrap_or(&0);
-            let current_part = current_parts.get(i).unwrap_or(&0);
-
-            if latest_part > current_part {
-                return true;
-            } else if latest_part < current_part {
-                return false;
-            }
-        }
-
-        false
+        let parse = |version: &str| {
+            let (numbers, is_release) = match version.split_once('-') {
+                Some((numbers, _)) => (numbers, false),
+                None => (version, true),
+            };
+            let mut parts = numbers.split('.').map(|part| part.parse().unwrap_or(0));
+            let mut next = || parts.next().unwrap_or(0u32);
+            ([next(), next(), next()], is_release)
+        };
+        parse(latest) > parse(current)
     }
 
     // 启动异步下载
@@ -865,6 +857,23 @@ mod tests {
             ("/home/a/Downloads/x", InstallSource::Download),
         ] {
             assert_eq!(InstallSource::of(path), source, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_test_version_is_older_than_its_release() {
+        for (latest, current, is_newer) in [
+            ("2.0.0", "2.0.0-beta.1", true),
+            ("1.3.9", "2.0.0-beta.1", false),
+            ("2.0.0", "2.0.0", false),
+            ("2.0.1", "2.0.0", true),
+            ("1.10.0", "1.9.9", true),
+        ] {
+            assert_eq!(
+                UpdateManager::is_newer_version(latest, current),
+                is_newer,
+                "{latest} {current}"
+            );
         }
     }
 
