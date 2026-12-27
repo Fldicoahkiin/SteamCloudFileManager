@@ -491,11 +491,19 @@ test("one file of a backup can be restored alone", async () => {
     places: [{ cloudName: "a.sav", isSave: true, path: "/saves/a.sav" }],
   });
   await app.press("Backups");
-  await app.press("text:Nov 14, 2023, 2:13:20 PM");
+  await app.press(`text:${new Date(TIME).toLocaleString("en", { dateStyle: "medium", timeStyle: "medium" })}`);
   await app.rightClick("text:a.sav");
   await app.chooseMenuItem("Restore Only This File…");
   await app.press("Restore");
   expect(asked[0].changes.map((change) => change.cloudName)).toEqual(["a.sav"]);
+});
+
+test("a search with a star is about the whole file name", async () => {
+  const { app } = await openGame({ files: { files: [cloudFile("slot/a.sav"), cloudFile("slot/a.sav.bak"), cloudFile("notes.txt")] } });
+  await app.type("label:Search files or folders", "*.sav");
+  expect(app.shows("a.sav")).toBe(true);
+  expect(app.shows("a.sav.bak")).toBe(false);
+  expect(app.shows("notes.txt")).toBe(false);
 });
 
 test("files hidden by a search are not acted on", async () => {

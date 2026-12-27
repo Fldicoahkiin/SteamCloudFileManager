@@ -2262,3 +2262,6 @@ games.openApp:
 summary.lastQuietSync:
     en: "Last sync %{time}"
     zh: "上次同步 %{time}"
+menu.gameCloudPage:
+    en: "Open This Game's Cloud Page in Steam"
+    zh: "在 Steam 里打开它的云存储页面"

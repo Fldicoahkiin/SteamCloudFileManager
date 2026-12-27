@@ -9,7 +9,7 @@ import { operations, preferences, review } from "../state";
 import { Disclosure } from "../ui/Disclosure";
 import { Icon, type IconName, type Tone } from "../ui/Icon";
 import { Button, IconButton } from "../ui/controls";
-import { baseName, folderOf, formatSize, formatTime } from "../ui/format";
+import { baseName, folderOf, formatExactTime, formatSize, formatTime } from "../ui/format";
 import { statusIcons } from "./status";
 
 /** Everything known about one file: what its state means, both versions, the path it maps to and what happened to it. */
@@ -84,7 +84,7 @@ function VersionBlock(props: { icon: IconName; title: string; version: Version |
           <Text class="text-xs font-medium text-muted-foreground">{props.title}</Text>
         </View>
         {props.version ? (
-          <Text class="text-sm tabular-nums text-foreground">{`${formatSize(props.version.size)} · ${formatTime(props.version.time)}`}</Text>
+          <Text class="text-sm tabular-nums text-foreground">{`${formatSize(props.version.size)} · ${props.version.time == null ? "–" : formatExactTime(props.version.time)}`}</Text>
         ) : (
           <Text class="text-sm text-muted-foreground">{props.missing}</Text>
         )}

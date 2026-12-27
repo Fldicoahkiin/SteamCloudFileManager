@@ -34,6 +34,7 @@ export function Accounts() {
             <View class="min-h-9 flex-row items-center gap-2">
               <Icon name={account.current ? "circle-check" : "circle-dashed"} tone={account.current ? "synced" : "muted-foreground"} />
               <Text class="flex-1 truncate text-sm text-foreground">{accountName(account)}</Text>
+              {account.name ? <Text class="select-text text-xs tabular-nums text-muted-foreground">{account.userId}</Text> : null}
               {account.current ? (
                 <Text class="text-xs text-muted-foreground">{t("accounts.current")}</Text>
               ) : (

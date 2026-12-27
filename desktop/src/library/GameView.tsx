@@ -112,8 +112,8 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
   const checked = forGame<ReadonlySet<string>>(() => new Set());
   const inspectedName = forGame<string | null>(() => null);
   const found = computed(() => {
-    const words = props.query.trim().toLowerCase();
-    return (current()?.files ?? []).filter((file) => file.name.toLowerCase().includes(words));
+    const matches = matcher(props.query);
+    return (current()?.files ?? []).filter((file) => matches(file.name));
   });
   const visible = computed(() => found().filter((file) => !shownStatus() || file.status === shownStatus()));
   const canShowTree = computed(() => hasFolders(current()?.files ?? []));
@@ -175,13 +175,17 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
         : [item("flask-conical", t("menu.turnOnChanges"), () => dialog.set({ kind: "settings", section: "experiments" }))],
     );
   };
+  const invertItem = () => {
+    const unchecked = visible().map((file) => file.cloudName).filter((name) => !checked().has(name));
+    return item("equal", t("menu.invert"), () => checked.set(new Set(unchecked)));
+  };
   const listItems = () => {
     const names = visible().map((file) => file.cloudName);
     const unchecked = names.filter((name) => !checked().has(name));
     return grouped(
       [
         item("check", t("menu.checkAll"), () => check(names, true), unchecked.length === 0),
-        item("equal", t("menu.invert"), () => checked.set(new Set(unchecked)), names.length === 0),
+        invertItem(),
         checked().size > 0 ? item("x", t("action.uncheck"), () => checked.set(new Set())) : null,
       ],
       [canShowTree() ? { label: t("files.byFolder"), checked: showsTree(), onSelect: () => prefersTree.set(!prefersTree()) } : null],
@@ -279,7 +283,7 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
           </Text>
           <Button variant="ghost" label={t("action.uncheck")} onPress={() => checked.set(new Set())} />
           <Button icon="archive" label={t("action.backup")} onPress={() => void backUp(props.game, picked().map((file) => file.cloudName))} />
-          <IconButton icon="ellipsis" label={t("action.more")} onPress={() => popUp(menuItems(picked()))} />
+          <IconButton icon="ellipsis" label={t("action.more")} onPress={() => popUp(grouped(menuItems(picked()), [invertItem()]))} />
           {preferences().cloudChanges ? (
             <>
               <View class="mx-1 h-5 w-px bg-border" />
@@ -307,6 +311,14 @@ function Files(props: { game: Game; loaded: LoadedFiles; query: string }) {
 // `file:///C:/saves/1.sav` is `C:/saves/1.sav`; elsewhere a path starts with the slash.
 function pathOfUri(uri: string): string {
   return decodeURIComponent(new URL(uri).pathname).replace(/^\/(?=[A-Za-z]:)/, "");
+}
+
+/** Finds names that hold what was typed; `*` stands for anything, and then the pattern is for the whole file name, as in `*.sav`. */
+function matcher(typed: string): (name: string) => boolean {
+  const words = typed.trim().toLowerCase();
+  if (!words.includes("*")) return (name) => name.toLowerCase().includes(words);
+  const pattern = new RegExp(`^${words.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
+  return (name) => pattern.test(name.toLowerCase()) || pattern.test(baseName(name).toLowerCase());
 }
 
 type LoadedFiles = Resource<GameFiles>;
