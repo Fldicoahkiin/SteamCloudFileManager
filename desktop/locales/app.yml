@@ -2469,6 +2469,15 @@ progress.speed:
 summary.unsynced:
     en: "Steam never synced this game on this computer. Its files are only in the cloud."
     zh: "Steam 没在这台电脑上同步过这个游戏，文件只在云端。"
+summary.syncAgain:
+    en: "Sync Again"
+    zh: "重新同步"
+menu.syncAgain:
+    en: "Sync Now in Steam"
+    zh: "让 Steam 重新同步"
+menu.syncFailed:
+    en: "Could not start a sync of %{name}"
+    zh: "没能让 Steam 同步 %{name}"
 menu.installFolder:
     en: "Open Install Folder"
     zh: "打开安装文件夹"

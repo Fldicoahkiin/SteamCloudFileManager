@@ -218,6 +218,11 @@ impl Steam {
         off_ui(move || game_cloud::set(app_id, enabled)).await
     }
 
+    /// Has Steam sync a game now, as its own "retry" does. How it went is in the sync log.
+    pub async fn sync_again(app_id: u32) -> Result<(), String> {
+        off_ui(move || game_cloud::sync_again(app_id)).await
+    }
+
     /// When and why Steam lost its servers lately, read from its log.
     pub async fn link_history() -> Result<LinkHistory, String> {
         off_ui(|| {

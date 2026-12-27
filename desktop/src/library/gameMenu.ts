@@ -3,7 +3,7 @@ import { AlertDialog } from "nsh/base";
 import { openPath, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import type { Game } from "engine-bridge";
-import { backUp, dialog, gameStates, gameTitle, openGame, openRules, pickAndUpload, preferences, saveCopies, steam, switchCloud } from "../state";
+import { backUp, dialog, gameStates, gameTitle, openGame, openRules, pickAndUpload, preferences, saveCopies, steam, switchCloud, syncAgain } from "../state";
 import { errorText } from "../ui/format";
 import { copyItem, grouped, item } from "../ui/popup";
 
@@ -12,6 +12,15 @@ async function toggleCloud(game: Game, enabled: boolean) {
     await switchCloud(game, enabled);
   } catch (failure) {
     await AlertDialog.show({ title: t("menu.cloudFailed", { name: gameTitle(game) }), description: errorText(failure), actions: [{ id: "close", label: t("action.close"), role: "cancel" }] });
+  }
+}
+
+async function retrySync(game: Game) {
+  try {
+    openGame(game, "syncs");
+    await syncAgain(game);
+  } catch (failure) {
+    await AlertDialog.show({ title: t("menu.syncFailed", { name: gameTitle(game) }), description: errorText(failure), actions: [{ id: "close", label: t("action.close"), role: "cancel" }] });
   }
 }
 
@@ -34,6 +43,7 @@ export function gameMenu(game: Game): MenuItem[] {
     ],
     [
       steam()?.reachable ? { label: t("menu.cloudSync"), checked: syncs, disabled: steam()?.cloudEnabled === false, onSelect: () => void toggleCloud(game, !syncs) } : null,
+      steam()?.online && syncs ? item("refresh-cw", t("menu.syncAgain"), () => retrySync(game)) : null,
       item("steam", t("menu.inLibrary"), () => openUrl(`steam://nav/games/details/${game.appId}`)),
       item("cloud", t("menu.gameCloudPage"), () => openUrl(`steam://openurl/https://store.steampowered.com/account/remotestorageapp/?appid=${game.appId}`)),
       item("house", t("menu.storePage"), () => openUrl(`https://store.steampowered.com/app/${game.appId}`)),

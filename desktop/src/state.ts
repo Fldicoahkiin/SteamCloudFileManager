@@ -218,6 +218,15 @@ export async function switchCloud(game: Game, enabled: boolean) {
   await loadGameStates();
 }
 
+const SYNC_STARTS = 1500;
+
+/** Has Steam sync the game now. What comes of it shows as soon as Steam writes it to its log. */
+export async function syncAgain(game: Game) {
+  await Steam.syncAgain(game.appId);
+  await wait(SYNC_STARTS);
+  await loadGameStates();
+}
+
 export function openRules(game: Game) {
   selectedGame.set(game);
   dialog.set(null);

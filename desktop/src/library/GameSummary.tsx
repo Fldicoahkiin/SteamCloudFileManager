@@ -2,7 +2,7 @@ import { Text, View, resource, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { Locations, Steam, type CloudFile, type Game } from "engine-bridge";
 import { isRoutine, syncText } from "../history/SyncHistory";
-import { gameSection, gameStates, isUnsynced, steam, switchCloud } from "../state";
+import { gameSection, gameStates, isUnsynced, steam, switchCloud, syncAgain } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button, Switch } from "../ui/controls";
 import { counted } from "../ui/counted";
@@ -51,8 +51,30 @@ export function GameSummary(props: { game: Game; files: CloudFile[] | null }) {
         {meaning() ? <Text class="text-sm text-muted-foreground">{meaning()!}</Text> : null}
         <Text class="text-xs tabular-nums text-muted-foreground">{facts()}</Text>
       </View>
-      {sync() === "failed" && gameSection() !== "syncs" ? <Button label={t("home.why")} onPress={() => gameSection.set("syncs")} /> : null}
+      {sync() === "failed" && gameSection() !== "syncs" ? <Button variant="ghost" label={t("home.why")} onPress={() => gameSection.set("syncs")} /> : null}
+      {sync() === "failed" && steam()?.online ? <SyncAgain game={props.game} /> : null}
       <CloudSwitch game={props.game} />
+    </View>
+  );
+}
+
+function SyncAgain(props: { game: Game }) {
+  const busy = signal(false);
+  const error = signal<string | null>(null);
+  const start = async () => {
+    busy.set(true);
+    error.set(null);
+    try {
+      await syncAgain(props.game);
+    } catch (failure) {
+      error.set(errorText(failure));
+    }
+    busy.set(false);
+  };
+  return (
+    <View class="items-end gap-1">
+      <Button icon="refresh-cw" busy={busy()} label={t("summary.syncAgain")} onPress={() => void start()} />
+      {error() ? <Text class="text-xs text-destructive">{error()!}</Text> : null}
     </View>
   );
 }

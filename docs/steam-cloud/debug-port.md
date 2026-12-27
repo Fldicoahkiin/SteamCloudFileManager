@@ -25,6 +25,12 @@ Steam 客户端的界面由内置的 Chromium（CEF）显示，启动时可以�
 
 切换后 [`sharedconfig.vdf`](file-formats.md) 里的 `cloudenabled` 立刻改变。关掉再打开以后，开关、`sharedconfig.vdf` 都和原来一样（macOS，App 480，2026-12-27）。Windows 和 SteamOS 上待测：[W15](to-verify.md#w15)。
 
+## 重新同步单个游戏
+
+在 `SharedJSContext` 里调用 `SteamClient.Cloud.RetryAppSync(appid)`，和 Steam 云同步出错的提示里“重试”是同一个调用。它马上返回，不给结果，结果在 [`cloud_log.txt`](sync.md) 里。
+
+对没有安装的 App 480 调用，日志里是 `Starting sync (init,)` 或 `Starting sync (eval,)`：Steam 重新比较两边并写入 `remotecache.vdf`，不传输文件，云端有更新时写 `Need to sync … but not attempting now`（macOS，2026-12-27）。已经安装、上次同步失败的游戏会不会重新传输，待测：[W16](to-verify.md#w16)。
+
 ## 读取的页面
 
 | 页面                                                                       | 内容                                                                |

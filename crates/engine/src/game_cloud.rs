@@ -1,4 +1,4 @@
-//! 单个游戏的云同步开关，和 Steam 的“属性 → 常规”里是同一个。经调试端口读取和切换。
+//! 单个游戏的云同步：开关（和 Steam 的“属性 → 常规”里是同一个）和重新同步。经调试端口操作 Steam 客户端。
 
 use crate::cdp_client::CdpClient;
 use crate::language::say;
@@ -60,6 +60,13 @@ pub fn set(app_id: u32, enabled: bool) -> Result<()> {
             "Steam knows nothing about this app"
         )),
     }
+}
+
+/// 让 Steam 现在再同步一次这个游戏，和它自己的“重试同步”一样。结果在同步日志里。
+pub fn sync_again(app_id: u32) -> Result<()> {
+    let script = format!("SteamClient.Cloud.RetryAppSync({app_id}); true");
+    CdpClient::connect_to_client_ui()?.evaluate(&script)?;
+    Ok(())
 }
 
 fn script(app_id: u32, body: &str) -> String {

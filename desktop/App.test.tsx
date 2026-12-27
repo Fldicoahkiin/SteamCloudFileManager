@@ -456,6 +456,12 @@ test("games with files only in the cloud are listed, and say so", async () => {
   expect(app.shows("Steam never synced this game on this computer. Its files are only in the cloud.")).toBe(true);
 });
 
+test("a game whose sync failed can be synced again", async () => {
+  const { app, syncedAgain } = await openGame({ state: { sync: "failed" } });
+  await app.press("Sync Again");
+  expect(syncedAgain).toEqual([480]);
+});
+
 test("a link to a typed folder can be saved without making it", async () => {
   const { app, kept } = await openGame();
   await app.press("label:Save Locations");
