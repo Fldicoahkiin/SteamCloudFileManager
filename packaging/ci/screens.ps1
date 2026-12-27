@@ -55,6 +55,7 @@ function Click($x, $y) {
     [Native.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 
+$shipped = (Get-ChildItem (Split-Path $Exe)).Name
 Start-App
 Save-Screen '0-no-steam'
 Stop-Process $app
@@ -68,7 +69,7 @@ Save-Screen '1-first-launch'
 Stop-Process $app
 $app.WaitForExit()
 
-Set-Content (Join-Path (Split-Path $Exe) 'config.toml') "[ui]`nwelcomed = true"
+Set-Content "$env:LOCALAPPDATA\SteamCloudFileManager\config.toml" "[ui]`nwelcomed = true"
 Start-App
 Save-Screen '2-overview'
 Click 32 32
@@ -87,3 +88,8 @@ Start-Sleep 1
 Click 110 665
 Save-Screen '7-connection'
 Stop-Process $app
+$app.WaitForExit()
+
+# An update replaces the program's folder, so nothing of the user's may be in it.
+$added = (Get-ChildItem (Split-Path $Exe)).Name | Where-Object { $_ -notin $shipped }
+if ($added) { throw "the app left files in its own folder: $added" }
