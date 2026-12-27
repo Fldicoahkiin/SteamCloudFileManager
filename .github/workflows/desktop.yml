@@ -81,7 +81,9 @@ jobs:
                     - os: macos-latest
                       archive: nsh-macos-arm64.tar.gz
                       sha256: 023f7b2d5c6fa2cc8d4bfe7e65810424234bdd0b3eb4f2f7d0f4dfec96026301
-                      package: --target macos --sign -
+                      # One app for Apple silicon and Intel.
+                      package: --target macos --arch universal --sign -
+                      targets: x86_64-apple-darwin
         defaults:
             run:
                 shell: bash
@@ -89,6 +91,8 @@ jobs:
         steps:
             - uses: actions/checkout@v7
             - uses: dtolnay/rust-toolchain@1.99.1
+              with:
+                  targets: ${{ matrix.targets }}
             - uses: Swatinem/rust-cache@v2
               with:
                   key: app
@@ -129,6 +133,19 @@ jobs:
               run: nsh --verbose test App.test.tsx < /dev/null
             - name: Package
               run: nsh package ${{ matrix.package }} .
+            - name: Start the app on macOS, for both processors
+              if: runner.os == 'macOS'
+              run: |
+                  softwareupdate --install-rosetta --agree-to-license
+                  app=$(find .nsh/out -maxdepth 1 -name '*.app')
+                  program="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
+                  for processor in arm64 x86_64; do
+                    lipo "$program" -verify_arch "$processor"
+                    arch "-$processor" "$program" &
+                    sleep 15
+                    kill $!
+                    sleep 2
+                  done
             - name: Start the installed app on Linux
               if: runner.os == 'Linux'
               run: |
@@ -179,7 +196,7 @@ jobs:
               run: |
                   version=$(jq -r .version nsh.json)
                   mapfile -t archives < <(find ../packages -name "*-$version-*-*.tar.gz" -o -name "*-$version-*-*.zip")
-                  test "${#archives[@]}" = 3
+                  test "${#archives[@]}" = 4
                   mkdir ../manifest
                   nsh update-manifest "${archives[@]}" --out ../manifest \
                     --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version-packages"
