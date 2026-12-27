@@ -1,4 +1,4 @@
-; Built by release.yml: iscc /DAppVersion=1.3.10 /DSourceDir=<folder with the exe and DLL> /DOutputDir=<folder>
+; The setup of the 1.3 interface: iscc /DAppVersion=<version> /DSourceDir=<folder with the exe and DLL> /DOutputDir=<folder>
 #ifndef AppVersion
   #error AppVersion is not defined
 #endif

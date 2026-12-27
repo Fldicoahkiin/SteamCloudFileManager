@@ -1,0 +1,47 @@
+# Publishes the release of a tag such as v2.0.0, with what desktop.yml builds; v2.0.0-beta.1 becomes a prerelease.
+# Its notes are .github/release-notes/<version>.md.
+name: Publish
+on:
+    push:
+        tags: ["v*"]
+permissions:
+    contents: read
+jobs:
+    build:
+        uses: ./.github/workflows/desktop.yml
+    publish:
+        name: Publish
+        needs: build
+        runs-on: ubuntu-24.04
+        permissions:
+            contents: write
+        env:
+            GH_TOKEN: ${{ github.token }}
+            GH_REPO: ${{ github.repository }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  name: release-files
+                  path: files
+            - uses: actions/download-artifact@v8
+              with:
+                  name: update-manifest
+                  path: manifest
+            - name: Check that the tag names this version
+              run: test "v$(jq -r .version desktop/nsh.json)" = "$GITHUB_REF_NAME"
+            # The archives the app updates itself from stay out of the release: 1.3 takes files with their names
+            # from the latest one, and on macOS its updater then deletes the app.
+            - name: Publish the packages for updates
+              if: ${{ !contains(github.ref_name, '-') }}
+              run: |
+                  gh release create "$GITHUB_REF_NAME-packages" files/updates/* --prerelease --target "$GITHUB_SHA" \
+                    --title "Packages for updates to ${GITHUB_REF_NAME#v}" \
+                    --notes "The app downloads these when it updates itself. To install it, use $GITHUB_REF_NAME."
+                  cp manifest/latest.json files/release/
+            - name: Publish the release
+              run: |
+                  kind=(--latest)
+                  if [[ $GITHUB_REF_NAME == *-* ]]; then kind=(--prerelease); fi
+                  gh release create "$GITHUB_REF_NAME" files/release/* --verify-tag "${kind[@]}" \
+                    --title "$GITHUB_REF_NAME" --notes-file ".github/release-notes/${GITHUB_REF_NAME#v}.md"

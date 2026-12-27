@@ -4,6 +4,7 @@ on:
         branches: [main, master, "refactor/**"]
     pull_request:
         branches: [main, master]
+    workflow_call:
 permissions:
     contents: read
 concurrency:
@@ -21,12 +22,14 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                os: [ubuntu-24.04, windows-latest, macos-latest]
+                # scfm from the oldest Ubuntu runs on older systems too, such as SteamOS.
+                os: [ubuntu-22.04, windows-latest, macos-latest]
         steps:
             - uses: actions/checkout@v7
             - uses: dtolnay/rust-toolchain@1.99.1
               with:
                   components: clippy
+                  targets: ${{ runner.os == 'macOS' && 'x86_64-apple-darwin' || '' }}
             - uses: Swatinem/rust-cache@v2
               with:
                   key: engine
@@ -36,6 +39,12 @@ jobs:
               run: cargo test -p steam-cloud-engine -p steam-cloud-cli --locked
             - name: Build scfm
               run: cargo build -p steam-cloud-cli --release --locked
+            - name: Build scfm for Intel Macs as well
+              if: runner.os == 'macOS'
+              run: |
+                  cargo build -p steam-cloud-cli --release --locked --target x86_64-apple-darwin
+                  lipo -create -output scfm target/release/scfm target/x86_64-apple-darwin/release/scfm
+                  mv scfm target/release/scfm
             - uses: actions/upload-artifact@v7
               with:
                   name: scfm-${{ runner.os }}
@@ -73,7 +82,8 @@ jobs:
                     - os: ubuntu-24.04
                       archive: nsh-linux-x86_64.tar.gz
                       sha256: e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01
-                      package: --target linux --format deb
+                      package: --target linux
+                      formats: deb rpm appimage
                     - os: windows-latest
                       archive: nsh-windows-x86_64.zip
                       sha256: 2afa06c3d2514c062a7b02d7acec1a3ff6bdd8a3187b9dc40cc804e23681c8d2
@@ -101,7 +111,14 @@ jobs:
                       desktop/.nsh/rust -> ../../target
             - name: Install Linux dependencies
               if: runner.os == 'Linux'
-              run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev clang
+              env:
+                  APPIMAGETOOL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+                  APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+              run: |
+                  sudo apt-get update && sudo apt-get install -y libgtk-4-dev clang
+                  curl -fsSL -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL"
+                  echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+                  sudo install -m 755 "$RUNNER_TEMP/appimagetool" /usr/local/bin/appimagetool
             - name: Install nsh
               env:
                   ARCHIVE: ${{ matrix.archive }}
@@ -132,7 +149,19 @@ jobs:
               timeout-minutes: 30
               run: nsh --verbose test App.test.tsx < /dev/null
             - name: Package
-              run: nsh package ${{ matrix.package }} .
+              env:
+                  APPIMAGE_EXTRACT_AND_RUN: "1"
+              run: |
+                  for format in ${{ matrix.formats || 'none' }}; do
+                    nsh package ${{ matrix.package }} ${{ matrix.formats && '--format "$format"' }} .
+                  done
+            - name: Make a disk image
+              if: runner.os == 'macOS'
+              run: |
+                  mkdir "$RUNNER_TEMP/image"
+                  cp -R .nsh/out/*.app "$RUNNER_TEMP/image/"
+                  ln -s /Applications "$RUNNER_TEMP/image/Applications"
+                  hdiutil create -volname "Steam Cloud File Manager" -srcfolder "$RUNNER_TEMP/image" -format UDZO ".nsh/out/Steam Cloud File Manager.dmg"
             - name: Start the app on macOS, for both processors
               if: runner.os == 'macOS'
               run: |
@@ -301,8 +330,22 @@ jobs:
                   name: scfm-Linux
                   path: scfm
             - name: Make the zip
-              run: integrations/decky/package.sh scfm/scfm 0.1.0 decky-steam-cloud-saves.zip
+              run: integrations/decky/package.sh scfm/scfm "$(jq -r .version desktop/nsh.json)" decky-steam-cloud-saves.zip
             - uses: actions/upload-artifact@v7
               with:
                   name: decky-plugin
                   path: decky-steam-cloud-saves.zip
+    release-files:
+        name: Files for a release
+        needs: [engine, app, manifest, decky]
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  path: built
+            - run: packaging/release/collect.sh built files "$(jq -r .version desktop/nsh.json)"
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: release-files
+                  path: files
