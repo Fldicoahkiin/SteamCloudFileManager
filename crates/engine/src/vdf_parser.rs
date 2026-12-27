@@ -138,7 +138,7 @@ impl VdfParser {
 
             for c in candidates {
                 if c.join("userdata").exists() || c.join("steam.exe").exists() {
-                    tracing::debug!("找到 Steam 安装路径: {:?}", c);
+                    LOG_ONCE.call_once(|| tracing::debug!("找到 Steam 安装路径: {:?}", c));
                     return Ok(c);
                 }
             }
