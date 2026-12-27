@@ -859,8 +859,8 @@ settings.ownRules:
     en: "Sync more folders with your own rules"
     zh: "用自己的规则同步更多文件夹"
 settings.ownRulesText:
-    en: "Adds rules to the game data Steam keeps on this computer (appinfo.vdf), so that Steam syncs the folders you choose as well. They use the game's existing cloud space. Steam may drop them when it updates the data; this app adds them again whenever it starts Steam. Steam reads the rules on macOS; whether it uploads the files is not verified yet."
-    zh: "在 Steam 存在这台电脑上的游戏信息（appinfo.vdf）里加入规则，让 Steam 也同步你选的文件夹，占用的是这个游戏原有的云端空间。Steam 更新游戏信息时可能去掉规则，由本软件启动 Steam 时会重新加上。在 macOS 上确认过 Steam 能读到规则，会不会真的上传还没有验证。"
+    en: "Adds rules to the game data Steam keeps on this computer (appinfo.vdf), so that Steam syncs the folders you choose as well. They use the game's existing cloud space. Steam may drop them when it updates the data; this app adds them again whenever it starts Steam. Steam reads the rules, but its servers can refuse the files: in App 480, whose developer set no such rules, they refused every one. Games with rules of their own are not tested yet."
+    zh: "在 Steam 存在这台电脑上的游戏信息（appinfo.vdf）里加入规则，让 Steam 也同步你选的文件夹，占用的是这个游戏原有的云端空间。Steam 更新游戏信息时可能去掉规则，由本软件启动 Steam 时会重新加上。Steam 会读入规则，但服务器可能拒收文件：开发者没登记过规则的 App 480 上，实测全部被拒。开发者登记过规则的游戏还没测。"
 settings.noOwnRules:
     en: "No rules yet. Open a game, then add them under Save Locations."
     zh: "还没有规则。打开一个游戏，在“存档位置”里添加。"
@@ -1123,8 +1123,8 @@ rules.mine:
     en: "Your rules"
     zh: "你加的规则"
 rules.mineText:
-    en: "They come after the developer's, which stay as they are. Steam then uploads these files too, into this game's cloud space."
-    zh: "排在开发者的后面，开发者的不会动。Steam 会把这些文件也同步到这个游戏的云端空间。"
+    en: "They come after the developer's, which stay as they are. Steam then tries to upload these files too; its servers may refuse them. When you remove a rule, Steam takes its files out of the cloud and keeps them on this computer."
+    zh: "排在开发者的后面，开发者的不会动。Steam 会尝试把这些文件也传到云端，服务器可能拒收。去掉规则后，Steam 会把这些文件移出云端，本地保留。"
 rules.turnOn:
     en: "Turn On"
     zh: "打开"

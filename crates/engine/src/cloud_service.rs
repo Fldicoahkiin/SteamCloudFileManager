@@ -285,6 +285,10 @@ impl std::fmt::Display for Refused {
                 "Steam 服务器暂时不可用，请稍后再试（EResult {code}）",
                 "Steam's servers are unavailable; try again later (EResult {code})"
             ),
+            42 => say!(
+                "服务器不接受这个位置：开发者没有为它登记存档规则（EResult {code}）",
+                "Steam's servers do not take files for this folder: the developer has no save rule for it (EResult {code})"
+            ),
             84 => say!(
                 "请求太频繁，请过几分钟再试（EResult {code}）",
                 "Too many requests; try again in a few minutes (EResult {code})"
