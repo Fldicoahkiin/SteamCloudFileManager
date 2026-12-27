@@ -1,5 +1,6 @@
 import { mount, platform } from "nsh";
-import { Window } from "nsh/desktop";
+import { Window, type WindowOptions } from "nsh/desktop";
+import config from "./nsh.json";
 import { Shell } from "./src/Shell";
 import { followMenu } from "./src/menu";
 import { followLifetime, operationProgress, quitSafely } from "./src/quit";
@@ -16,7 +17,9 @@ function App() {
   followLifetime();
   followTray();
   return (
+    // nsh gives the settings of `nsh.json` only to the first window of a run; one opened again needs them too.
     <Window
+      {...(config.window as Partial<WindowOptions>)}
       id="main"
       open={windowOpen()}
       onOpenChange={({ open }) => windowOpen.set(open)}
