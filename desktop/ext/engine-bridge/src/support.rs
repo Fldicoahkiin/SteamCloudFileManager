@@ -10,7 +10,7 @@ use steam_cloud_engine::{
     vdf_parser::VdfParser,
 };
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+const VERSION: &str = env!("APP_VERSION");
 
 /// This copy of the app.
 #[derive(Debug, Clone, PartialEq, JsObject)]

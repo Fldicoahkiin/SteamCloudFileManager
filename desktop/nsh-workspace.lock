@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "engine-bridge"
-version = "2.0.0-beta.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "nsh-core",
