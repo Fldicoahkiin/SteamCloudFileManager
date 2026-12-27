@@ -127,6 +127,7 @@ pub struct LinkCommands {
     pub make: String,
     /// Windows 上不要这些权限的写法。
     pub junction: Option<String>,
+    /// 那里不是链接时什么也不做。
     pub remove: String,
 }
 
@@ -512,13 +513,15 @@ fn link_commands(target: &Path, link: &Path) -> LinkCommands {
             make: make("SymbolicLink"),
             junction: Some(make("Junction")),
             // 只删链接，不进到它指向的文件夹
-            remove: format!("[IO.Directory]::Delete({link})"),
+            remove: format!(
+                "if ((Get-Item -LiteralPath {link}).LinkType) {{ [IO.Directory]::Delete({link}) }}"
+            ),
         }
     } else {
         LinkCommands {
             make: format!("ln -s {target} {link}"),
             junction: None,
-            remove: format!("rm {link}"),
+            remove: format!("[ -L {link} ] && rm {link}"),
         }
     }
 }
@@ -561,7 +564,7 @@ mod tests {
     fn a_command_does_not_run_what_is_in_a_folder_name() {
         let commands = link_commands(Path::new("/a/$(x) it's"), Path::new("/b c"));
         assert_eq!(commands.make, r"ln -s '/a/$(x) it'\''s' '/b c'");
-        assert_eq!(commands.remove, "rm '/b c'");
+        assert_eq!(commands.remove, "[ -L '/b c' ] && rm '/b c'");
     }
 
     #[test]

@@ -322,7 +322,7 @@ impl SymlinkDialog {
 
         let remote_dir = self.remote_dir.clone();
         let mut pending = PendingOperations::default();
-        let mut commands_to_copy: Option<Vec<String>> = None;
+        let mut command_to_copy: Option<String> = None;
 
         egui::Window::new(i18n.symlink_title())
             .open(&mut self.show)
@@ -620,21 +620,14 @@ impl SymlinkDialog {
             && let Some(manager) = &self.manager
             && let Some(config) = self.configs.get(i)
         {
-            let commands = manager.commands(config);
-            commands_to_copy = Some(
-                [
-                    Some(commands.make),
-                    commands.junction,
-                    Some(commands.remove),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>(),
-            );
+            match manager.check(config) {
+                Ok(()) => command_to_copy = Some(manager.commands(config).make),
+                Err(e) => self.status_message = Some((e.to_string(), true)),
+            }
         }
 
-        if let Some(commands) = commands_to_copy {
-            ctx.copy_text(commands.join("\n"));
+        if let Some(command) = command_to_copy {
+            ctx.copy_text(command);
             self.status_message = Some((i18n.symlink_command_copied().to_string(), false));
         }
 
