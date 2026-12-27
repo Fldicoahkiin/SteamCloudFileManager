@@ -2394,6 +2394,18 @@ menu.cloudSync:
 menu.cloudFailed:
     en: "Could not change the cloud sync of %{name}"
     zh: "没能改动 %{name} 的云同步"
+file.cloudSize:
+    en: "Cloud size"
+    zh: "云端大小"
+file.cloudTime:
+    en: "Cloud time"
+    zh: "云端时间"
+file.localSize:
+    en: "Local size"
+    zh: "本地大小"
+file.localTime:
+    en: "Local time"
+    zh: "本地时间"
 game.played:
     en: "Played %{time}"
     zh: "玩了 %{time}"

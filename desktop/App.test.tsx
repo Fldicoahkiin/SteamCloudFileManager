@@ -419,6 +419,17 @@ test("a file that is only on this computer is added to the cloud, not put over a
   expect(asked[0].changes).toMatchObject([{ cloudName: "a.sav", cloudSeen: null, cloud: "upload" }]);
 });
 
+test("the list has the size of each side, and one size while the details are open", async () => {
+  const { app } = await openGame({
+    files: { files: [cloudFile("a.sav", { status: "different", cloud: { size: 70, time: TIME, sha1: "new" }, local: { size: 30, time: TIME, sha1: "old" } })] },
+  });
+  expect(app.shows("Cloud size")).toBe(true);
+  expect(app.shows("70 B")).toBe(true);
+  expect(app.shows("30 B")).toBe(true);
+  await app.press("a.sav");
+  expect(app.shows("Cloud size")).toBe(false);
+});
+
 test("a game says how long it was played, and is found by its collection", async () => {
   const { app } = await openGame({ game: { playTime: 75_600_000, collections: ["Space games"] } });
   expect(app.shows("App 480 · Installed · Played 21 h · Collections: Space games")).toBe(true);

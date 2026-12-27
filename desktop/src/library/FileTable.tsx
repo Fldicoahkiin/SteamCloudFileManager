@@ -5,17 +5,34 @@ import type { CloudFile, SyncStatus } from "engine-bridge";
 import { dialog } from "../state";
 import { Icon } from "../ui/Icon";
 import { Checkbox } from "../ui/controls";
-import { baseName, folderOf, formatSize, formatTime } from "../ui/format";
+import { baseName, folderOf, formatShortTime, formatSize, formatTime } from "../ui/format";
 import { shownVersion, statusIcons, statuses } from "./status";
 import { treeRows, type FolderRow, type Row } from "./tree";
 
 const INDENT = 18;
 
-const columns = (compact: boolean, tree: boolean): DataTableColumn[] => [
+const SIDE_SIZE = 96;
+const SIDE_TIME = 150;
+
+/** The table with a column of its own for the size and time of each side. */
+const bothSides = (showsFolder: boolean): DataTableColumn[] => [
+  { key: "check", title: "", width: 40, selectable: false, resizable: false, align: "center" },
+  { key: "name", title: t("file.name"), width: 170, grow: 3, resizable: true, sortable: true },
+  { key: "status", title: t("file.status"), width: 112, sortable: true },
+  { key: "folder", title: t("file.folder"), width: 104, grow: 2, resizable: true, sortable: true, hidden: !showsFolder },
+  { key: "cloudSize", title: t("file.cloudSize"), width: SIDE_SIZE, align: "end", sortable: true },
+  { key: "cloudTime", title: t("file.cloudTime"), width: SIDE_TIME, sortable: true },
+  { key: "localSize", title: t("file.localSize"), width: SIDE_SIZE, align: "end", sortable: true },
+  { key: "localTime", title: t("file.localTime"), width: SIDE_TIME, sortable: true },
+];
+
+const widthOf = (all: DataTableColumn[]) => all.reduce((sum, column) => sum + (column.hidden ? 0 : (column.width as number)), 0);
+
+const columns = (compact: boolean, showsFolder: boolean): DataTableColumn[] => [
   { key: "check", title: "", width: 40, selectable: false, resizable: false, align: "center" },
   { key: "name", title: t("file.name"), width: compact ? 130 : 180, grow: 3, resizable: true, sortable: true },
   { key: "status", title: t("file.status"), width: compact ? 104 : 112, sortable: true },
-  { key: "folder", title: t("file.folder"), width: 104, grow: 2, resizable: true, sortable: true, hidden: compact || tree },
+  { key: "folder", title: t("file.folder"), width: 104, grow: 2, resizable: true, sortable: true, hidden: compact || !showsFolder },
   { key: "size", title: t("file.size"), width: compact ? 88 : 96, align: "end", sortable: true },
   { key: "time", title: t("file.modified"), width: 192, sortable: true, hidden: compact },
 ];
@@ -24,9 +41,22 @@ const sizeOf = (file: CloudFile) => shownVersion(file)?.size ?? 0;
 const timeOf = (file: CloudFile) => shownVersion(file)?.time ?? 0;
 const totalSize = (files: CloudFile[]) => files.reduce((sum, file) => sum + sizeOf(file), 0);
 const latestTime = (files: CloudFile[]) => Math.max(...files.map(timeOf));
+type SideName = "cloud" | "local";
+const sideSize = (files: CloudFile[], side: SideName) => {
+  const known = files.map((file) => file[side]?.size).filter((size) => size != null);
+  return known.length > 0 ? known.reduce((sum, size) => sum + size, 0) : null;
+};
+const sideTime = (files: CloudFile[], side: SideName) => {
+  const known = files.map((file) => file[side]?.time).filter((time) => time != null);
+  return known.length > 0 ? Math.max(...known) : null;
+};
 const urgency = (status: SyncStatus) => statuses.indexOf(status);
 /** The state that most needs a look. */
 const foremost = (files: CloudFile[]) => files.map((file) => file.status).sort((a, b) => urgency(a) - urgency(b))[0];
+
+// What a side does not have comes before everything it has.
+const bySize = (a: CloudFile[], b: CloudFile[], side: SideName) => (sideSize(a, side) ?? -1) - (sideSize(b, side) ?? -1);
+const byTime = (a: CloudFile[], b: CloudFile[], side: SideName) => (sideTime(a, side) ?? -1) - (sideTime(b, side) ?? -1);
 
 const compareFiles: Record<string, (a: CloudFile, b: CloudFile) => number> = {
   name: (a, b) => baseName(a.name).localeCompare(baseName(b.name), undefined, { numeric: true }),
@@ -34,6 +64,10 @@ const compareFiles: Record<string, (a: CloudFile, b: CloudFile) => number> = {
   status: (a, b) => urgency(a.status) - urgency(b.status),
   size: (a, b) => sizeOf(a) - sizeOf(b),
   time: (a, b) => timeOf(a) - timeOf(b),
+  cloudSize: (a, b) => bySize([a], [b], "cloud"),
+  cloudTime: (a, b) => byTime([a], [b], "cloud"),
+  localSize: (a, b) => bySize([a], [b], "local"),
+  localTime: (a, b) => byTime([a], [b], "local"),
 };
 
 const compareLabels = (a: FolderRow, b: FolderRow) => a.label.localeCompare(b.label, undefined, { numeric: true });
@@ -43,14 +77,26 @@ const compareFolders: Record<string, (a: FolderRow, b: FolderRow) => number> = {
   status: (a, b) => urgency(foremost(a.files)) - urgency(foremost(b.files)),
   size: (a, b) => totalSize(a.files) - totalSize(b.files),
   time: (a, b) => latestTime(a.files) - latestTime(b.files),
+  cloudSize: (a, b) => bySize(a.files, b.files, "cloud"),
+  cloudTime: (a, b) => byTime(a.files, b.files, "cloud"),
+  localSize: (a, b) => bySize(a.files, b.files, "local"),
+  localTime: (a, b) => byTime(a.files, b.files, "local"),
 };
+
+const sideTexts = (files: CloudFile[]) => ({
+  cloudSize: formatSize(sideSize(files, "cloud")),
+  cloudTime: formatShortTime(sideTime(files, "cloud")),
+  localSize: formatSize(sideSize(files, "local")),
+  localTime: formatShortTime(sideTime(files, "local")),
+});
 
 function texts(row: Row) {
   if (row.kind === "folder") {
-    return { check: "", name: row.label, status: t(`status.${foremost(row.files)}`), folder: "", size: formatSize(totalSize(row.files)), time: formatTime(latestTime(row.files) || null) };
+    return { ...sideTexts(row.files), check: "", name: row.label, status: t(`status.${foremost(row.files)}`), folder: "", size: formatSize(totalSize(row.files)), time: formatTime(latestTime(row.files) || null) };
   }
   const version = shownVersion(row.file);
   return {
+    ...sideTexts([row.file]),
     check: "",
     name: baseName(row.file.name),
     status: t(`status.${row.file.status}`),
@@ -84,6 +130,10 @@ export function FileTable(props: {
     if (!props.tree) return [...props.files].sort(files).map((file) => ({ kind: "file" as const, file, depth: 0 }));
     return treeRows(props.files, closed(), files, (a, b) => sign * compareFolders[key](a, b));
   });
+  const width = signal(0);
+  // A flat list tells the folder in a column, when there is one.
+  const showsFolder = computed(() => !props.tree && props.files.some((file) => folderOf(file.name) !== ""));
+  const showsSides = computed(() => !props.compact && width() >= widthOf(bothSides(showsFolder())));
   const currentRow = computed(() => rows().findIndex((row) => row.kind === "file" && row.file.cloudName === props.current?.cloudName));
   let anchor = 0;
   let table: DataTableRef | undefined;
@@ -107,7 +157,8 @@ export function FileTable(props: {
   return (
     <DataTable
       ref={(ref) => (table = ref)}
-      columns={columns(props.compact, props.tree)}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+      columns={showsSides() ? bothSides(showsFolder()) : columns(props.compact, showsFolder())}
       data={rows().map(texts)}
       rowHeight={34}
       sort={sort()}
@@ -225,7 +276,10 @@ function Cell(props: {
       </View>
     );
   }
+  const isSize = props.cell.key === "size" || props.cell.key.endsWith("Size");
+  // Where the sides are not the same, what they have is worth reading.
+  const differs = row.kind === "file" && row.file.status !== "synced" && /^(cloud|local)/.test(props.cell.key);
   return (
-    <Text class={`truncate text-sm tabular-nums text-muted-foreground ${props.cell.key === "size" ? "text-right" : ""}`}>{props.cell.text}</Text>
+    <Text class={`truncate text-sm tabular-nums ${differs ? "text-foreground" : "text-muted-foreground"} ${isSize ? "text-right" : ""}`}>{props.cell.text}</Text>
   );
 }
