@@ -462,7 +462,8 @@ mod tests {
         let game = find(steam.path(), USER, 480);
 
         assert_eq!(game.game_name.as_deref(), Some("Spacewar"));
-        let folder = steam.path().join("steamapps/common/Space War");
+        let common = steam.path().join("steamapps").join("common");
+        let folder = common.join("Space War");
         assert_eq!(game.install_dir, Some(folder.display().to_string()));
         assert_eq!(game.last_played, Some(1_700_000_000));
         assert_eq!(game.playtime, Some(1257));
