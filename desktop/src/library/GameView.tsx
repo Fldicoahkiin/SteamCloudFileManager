@@ -31,7 +31,7 @@ export function GameView(props: { game: Game }) {
   const statesKnown = computed(() => gameStates() !== null);
   effect(() => {
     const files = loaded();
-    if (statesKnown() && files?.live && files.appId === props.game.appId) untracked(() => noteFiles(files.appId, files.files));
+    if (statesKnown() && files?.appId === props.game.appId) untracked(() => noteFiles(files));
   });
   const query = linkedSignal<string>(() => {
     void props.game.appId;

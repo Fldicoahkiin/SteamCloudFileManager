@@ -420,6 +420,11 @@ test("the summary and the list follow the files in the cloud, not Steam's older 
   expect(app.shows("2 files · 100 B")).toBe(true);
 });
 
+test("without a state from Steam the files say how the game is doing, even offline", async () => {
+  const { app } = await openGame({ state: { sync: "unknown" }, files: { live: false, liveError: "refused" } });
+  expect(app.shows("No record")).toBe(false);
+});
+
 test("saves that belong to another system do not make a game look out of date", async () => {
   const { app } = await openGame({ files: { files: [cloudFile("a.sav"), cloudFile("b.sav", { status: "cloudOnly", local: undefined, localPath: undefined })] } });
   expect(app.shows("Newer in the cloud")).toBe(false);

@@ -11,6 +11,7 @@ import {
   Support,
   type CloudFile,
   type Game,
+  type GameFiles,
   type GameState,
   type LocalFile,
   type Operation,
@@ -117,7 +118,7 @@ export async function loadGames() {
   if (asked === gamesAsked) gamesLoading.set(false);
 }
 
-// What a look at a game's files in the cloud told, until Steam records something newer.
+// What a look at a game's files told, until Steam records something newer.
 const looked = new Map<number, { files: CloudFile[]; at: number; record: SyncState }>();
 
 function withFiles(state: GameState): GameState {
@@ -130,14 +131,16 @@ function withFiles(state: GameState): GameState {
   return { ...state, sync: syncByFiles(state.sync, look.files) };
 }
 
-/** Takes in the files of a game as its page has just read them from the cloud. */
-export function noteFiles(appId: number, files: CloudFile[]) {
+/** Takes in the files of a game as its page has just read them. Without the cloud they only stand in for a state Steam did not record. */
+export function noteFiles({ appId, files, live }: GameFiles) {
   const states = gameStates();
   const state = states?.get(appId);
   if (!states || !state) return;
   const record = looked.get(appId)?.record ?? state.sync;
+  if (!live && record !== "unknown") return;
   looked.set(appId, { files, at: Date.now(), record });
   gameStates.set(new Map(states).set(appId, withFiles({ ...state, sync: record })));
+  if (!live) return;
   const inCloud = files.filter((file) => file.cloud);
   const totalSize = inCloud.reduce((sum, file) => sum + (file.cloud?.size ?? 0), 0);
   games.set((games() ?? []).map((game) => (game.appId === appId ? { ...game, fileCount: inCloud.length, totalSize } : game)));
