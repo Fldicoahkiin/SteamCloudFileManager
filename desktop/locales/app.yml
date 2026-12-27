@@ -682,8 +682,8 @@ change.howText:
     en: "They go through your running Steam client. Your sign-in never leaves Steam."
     zh: "请求由正在运行的 Steam 客户端转发，登录信息不会离开 Steam。"
 change.verified:
-    en: "Tried with test files: uploading and deleting on macOS, deleting on Windows. Not tried on Linux yet."
-    zh: "用测试文件试过：macOS 上的上传和删除，Windows 上的删除。Linux 上还没有试过。"
+    en: "Tried with test files on macOS and Windows: uploading, deleting and restoring. Not tried on Linux yet."
+    zh: "用测试文件试过：macOS 和 Windows 上的上传、删除和恢复。Linux 上还没有试过。"
 step.save:
     en: "Save the copies"
     zh: "保存副本"
