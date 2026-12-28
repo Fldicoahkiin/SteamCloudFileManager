@@ -23,7 +23,7 @@ Steam 客户端的界面由内置的 Chromium（CEF）显示，启动时可以�
 - **读取。** `SteamClient.Apps.RegisterForAppDetails(appid, 回调)` 登记后马上回调一次。`bCloudAvailable` 是游戏有没有云存档，`bCloudEnabledForApp` 是开关，`strCloudBytesUsed` 和 `strCloudBytesAvailable` 是显示用的已用和可用空间。返回的对象有 `unregister()`。
 - **切换。** `SteamClient.Apps.ToggleAppSteamCloudEnabled(appid)` 只能切到另一种状态，不能指定开或关，也不返回结果，要先读再切，切完再读一次。
 
-切换后 [`sharedconfig.vdf`](file-formats.md) 里的 `cloudenabled` 立刻改变。关掉再打开以后，开关、`sharedconfig.vdf` 都和原来一样（macOS，App 480，2026-12-27）。Windows 和 SteamOS 上待测：[W15](to-verify.md#w15)。
+切换后 [`sharedconfig.vdf`](file-formats.md) 里的 `cloudenabled` 立刻改变。关掉再打开以后，开关、`sharedconfig.vdf` 都和原来一样（App 480；macOS，2026-12-27；Windows 11，Steam 测试版 1798075442，2026-12-28）。SteamOS 上待测：[S5](to-verify.md#s5)。
 
 ## 重新同步单个游戏
 
