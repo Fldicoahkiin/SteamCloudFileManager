@@ -6,7 +6,7 @@ import { Support } from "engine-bridge";
 import { syncText } from "../history/SyncHistory";
 import { outcomeText } from "../operations/OperationResult";
 import { progressText } from "../operations/progress";
-import { backUpAccount, dialog, followedOperation, gameStates, gameTitle, games, openGame, running } from "../state";
+import { backUpAccount, dialog, followedOperation, gameStates, gameTitle, games, gamesError, openGame, running, steam } from "../state";
 import { Icon } from "../ui/Icon";
 import { Button } from "../ui/controls";
 import { counted } from "../ui/counted";
@@ -21,6 +21,7 @@ const RECENT = 5;
 /** The state of Steam and of every game's sync, what the user can do here, and what changed lately. */
 export function HomePage() {
   const known = computed(knownGames);
+  const isUnread = computed(() => !games() && gamesError() !== null);
   return (
     <View class="flex-1 bg-background">
       <TitleBar class="h-12 flex-row items-center border-b border-border">
@@ -30,8 +31,8 @@ export function HomePage() {
         <View class="mx-auto w-full max-w-[760px] gap-7 px-8 py-7">
           <Identity />
           <SteamPanel />
-          <SyncPanel known={known()} />
-          <Backups known={known()} />
+          {isUnread() ? null : <SyncPanel known={known()} />}
+          {isUnread() ? null : <Backups known={known()} />}
           <Tasks />
           <Recent known={known()} />
         </View>
@@ -43,6 +44,11 @@ export function HomePage() {
 function Identity() {
   const about = resource(() => Support.about());
   const files = () => (games() ?? []).reduce((sum, game) => sum + game.fileCount, 0);
+  const summary = () => {
+    if (games()) return `${counted("home.games", games()!.length)} · ${counted("game.count", files())}`;
+    if (!gamesError()) return t("games.loading");
+    return steam()?.path == null ? t("steam.notFound") : gamesError()!;
+  };
   return (
     <View class="flex-row items-center gap-3">
       <Icon name="mark" size={60} />
@@ -51,9 +57,7 @@ function Identity() {
           <Text class="text-lg font-semibold text-foreground">{t("app.name")}</Text>
           <Text class="select-text text-sm tabular-nums text-muted-foreground">{about()?.version ?? ""}</Text>
         </View>
-        <Text class="text-sm text-muted-foreground">
-          {games() ? `${counted("home.games", games()!.length)} · ${counted("game.count", files())}` : t("games.loading")}
-        </Text>
+        <Text class="text-sm text-muted-foreground">{summary()}</Text>
       </View>
     </View>
   );

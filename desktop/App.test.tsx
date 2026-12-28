@@ -299,6 +299,17 @@ async function openGame(setup: Setup = {}) {
   return opened;
 }
 
+test("the games are read once someone signs in to a Steam that had no account", async () => {
+  const setup: Setup = { gamesError: "No signed-in Steam account was found", steam: { userId: undefined, userName: undefined, online: false } };
+  const { app } = await openApp(setup);
+  expect(app.shows("No signed-in Steam account was found")).toBe(true);
+  expect(app.shows("Reading backups…")).toBe(false);
+  setup.gamesError = undefined;
+  setup.steam = { syncedAt: TIME + 1 };
+  await app.clock!.runFor(4000);
+  expect(app.shows("Spacewar")).toBe(true);
+});
+
 test("changing the cloud is not offered while the experiment is off", async () => {
   const { app } = await openGame({ preferences: { cloudChanges: false } });
   await app.press("label:Select b.sav");

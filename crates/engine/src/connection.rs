@@ -158,9 +158,10 @@ pub fn check() -> Connection {
     let steam = VdfParser::new().ok();
     let user_id = steam.as_ref().map(|steam| steam.get_user_id().to_string());
     follow_account(user_id.as_deref());
-    let steam_path = steam
-        .as_ref()
-        .map(|steam| steam.get_steam_path().display().to_string());
+    // 装好了还没登录过的 Steam 没有账号，但不是没找到
+    let steam_path = VdfParser::find_steam_path()
+        .ok()
+        .map(|path| path.display().to_string());
     let mut client = None;
     let stages = check_stages(&mut |stage| {
         timed(|| match stage {

@@ -330,6 +330,7 @@ function showSteam(status: SteamStatus) {
   steam.set(status);
   if (synced !== undefined && synced !== status.syncedAt && games()) void loadGameStates();
   if (before && status.userId && before !== status.userId) leaveAccount();
+  else if (!before && status.userId && gamesError()) void loadGames();
   if (status.online && !wasOnline) void loadUnsynced();
 }
 
