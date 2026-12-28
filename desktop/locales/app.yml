@@ -1282,8 +1282,8 @@ links.nothing:
     en: "The folder has no files."
     zh: "这个文件夹里没有文件。"
 steam.signIn:
-    en: "Sign in to Steam again"
-    zh: "请在 Steam 里重新登录"
+    en: "Sign in to Steam"
+    zh: "请在 Steam 里登录"
 links.import:
     en: "Import Rules…"
     zh: "导入规则…"

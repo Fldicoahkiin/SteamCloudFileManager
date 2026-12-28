@@ -107,16 +107,17 @@ function Summary(props: { outage: Outage | null }) {
   const { busy, error, restart } = useRestart();
   const online = () => steam()?.online === true;
   const lost = () => steam()?.reachable === true && !online();
+  const waits = () => steam()?.waitsForSignIn === true;
   const alone = () => props.outage?.cause === "signedOut" || props.outage?.cause === "elsewhere";
   const title = () => {
     if (online()) return t("connection.online");
-    if (steam()?.waitsForSignIn) return t("steam.signIn");
+    if (waits()) return t("steam.signIn");
     if (lost()) return t(alone() ? "connection.signedOut" : "connection.lost");
     return t("connection.notReady");
   };
   const text = () => {
     if (online()) return t("connection.onlineText");
-    if (lost()) return props.outage ? causeText(props.outage) : t("stageHelp.offline");
+    if (lost()) return props.outage ? causeText(props.outage) : t(waits() ? "stageHelp.signInNeeded" : "stageHelp.offline");
     return t("connection.notReadyText");
   };
   return (
@@ -130,7 +131,7 @@ function Summary(props: { outage: Outage | null }) {
           <Text class="select-text text-sm text-muted-foreground">{text()}</Text>
         </View>
       </View>
-      {lost() ? (
+      {lost() && !waits() ? (
         <View class="flex-row items-center gap-2 pl-8">
           <NetworkCheckButton primary check={check} />
           <Button busy={busy()} disabled={running().length > 0} label={t("setup.restart")} hint={t("setup.restartEffect")} onPress={() => void restart()} />

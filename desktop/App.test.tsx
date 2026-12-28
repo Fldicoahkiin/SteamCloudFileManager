@@ -299,6 +299,14 @@ async function openGame(setup: Setup = {}) {
   return opened;
 }
 
+test("a Steam that waits for a sign-in is not said to reconnect by itself", async () => {
+  const { app } = await openApp({ steam: { online: false, waitsForSignIn: true }, blocked: { stage: "servers", state: "signInNeeded" } });
+  await app.press("label:/^Steam: /");
+  expect(app.shows("Steam waits for you to sign in")).toBe(true);
+  expect(app.shows("Steam usually reconnects by itself within a few minutes.")).toBe(false);
+  expect(app.shows("Check Network")).toBe(false);
+});
+
 test("the games are read once someone signs in to a Steam that had no account", async () => {
   const setup: Setup = { gamesError: "No signed-in Steam account was found", steam: { userId: undefined, userName: undefined, online: false } };
   const { app } = await openApp(setup);
