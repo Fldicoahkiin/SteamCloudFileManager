@@ -134,7 +134,7 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
       {hasLocal() ? (
         <LabeledCheckbox label={t("change.cloudDelete.alsoTrash", { bin: trashName() })} checked={trashLocal()} onChange={(on) => trashLocal.set(on)} />
       ) : null}
-      {returning() > 0 ? <Text class="text-xs text-local">{counted("change.comesBack", returning())}</Text> : null}
+      {returning() > 0 ? <Text class="text-xs text-local">{counted(props.kind === "forget" ? "change.forget.comesBack" : "change.comesBack", returning())}</Text> : null}
     </Preview>
   );
 }
