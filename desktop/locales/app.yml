@@ -558,6 +558,12 @@ change.cloudDelete.alsoTrash:
 change.cloudDelete.confirm:
     en: "Back Up and Delete"
     zh: "备份并删除"
+change.comesBack:
+    en: "%{count} files have changes on this computer that Steam has not uploaded. Steam will probably upload them again right away unless they are removed here too."
+    zh: "有 %{count} 个文件在这台电脑上有没上传的改动。不把本地的一起删掉，Steam 很可能马上又把它们传到云端。"
+change.comesBack.one:
+    en: "1 file has changes on this computer that Steam has not uploaded. Steam will probably upload it again right away unless it is removed here too."
+    zh: "有 1 个文件在这台电脑上有没上传的改动。不把本地的一起删掉，Steam 很可能马上又把它传到云端。"
 change.forget.name:
     en: "Remove from Cloud, Keep Local"
     zh: "移出云端，保留本地"

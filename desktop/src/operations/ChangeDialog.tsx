@@ -15,7 +15,7 @@ import { FileProgress } from "./FileProgress";
 import { OperationActions, outcomeText } from "./OperationResult";
 import { OperationTimeline } from "./OperationTimeline";
 import { uploadText } from "./progress";
-import { cloudFolder, compare, planRestore, planSelection, planUpload, requestsOf, wording, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
+import { cloudFolder, comesBack, compare, planRestore, planSelection, planUpload, requestsOf, wording, type PlannedFile, type Relation, type SelectionKind, type Target } from "./plan";
 
 /** Changing files in the cloud or on this computer, from the preview to the result, in one place. */
 export function ChangeDialog(props: { game: Game; request: ChangeRequest }) {
@@ -107,6 +107,7 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
   const trashLocal = signal(false);
   const plan = computed(() => planSelection(props.kind, props.files, trashLocal()));
   const hasLocal = () => props.kind === "cloudDelete" && props.files.some((file) => file.local);
+  const returning = () => (props.kind === "forget" || (props.kind === "cloudDelete" && !trashLocal()) ? props.files.filter(comesBack).length : 0);
   const words = wording(props.kind, props.files);
   const added = props.kind === "upload" ? props.files.filter((file) => !file.cloud).length : 0;
   const cloudText = () =>
@@ -133,6 +134,7 @@ function SelectionPreview(props: PreviewProps & { kind: SelectionKind; files: Cl
       {hasLocal() ? (
         <LabeledCheckbox label={t("change.cloudDelete.alsoTrash", { bin: trashName() })} checked={trashLocal()} onChange={(on) => trashLocal.set(on)} />
       ) : null}
+      {returning() > 0 ? <Text class="text-xs text-local">{counted("change.comesBack", returning())}</Text> : null}
     </Preview>
   );
 }

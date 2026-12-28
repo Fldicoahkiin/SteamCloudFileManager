@@ -686,6 +686,17 @@ test("a search with a star is about the whole file name", async () => {
   expect(app.shows("notes.txt")).toBe(false);
 });
 
+test("deleting a file with unsynced changes says that Steam uploads it again, until the local one goes too", async () => {
+  const { app } = await openGame({ files: { files: [cloudFile("a.sav", { status: "localNewer" }), cloudFile("b.sav")] } });
+  await app.press("label:Select a.sav");
+  await app.press("label:Select b.sav");
+  await app.press("Delete from Cloud…");
+  const warning = "text:/^1 file has changes on this computer/";
+  expect(app.shows(warning)).toBe(true);
+  await app.press("label:/^Also move the files on this computer/");
+  expect(app.shows(warning)).toBe(false);
+});
+
 test("files hidden by a search are not acted on", async () => {
   const { app, asked } = await openGame();
   await app.press("label:Select a.sav");

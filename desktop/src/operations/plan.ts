@@ -46,6 +46,11 @@ export function applies(kind: SelectionKind, file: CloudFile): boolean {
   }
 }
 
+/** Steam uploads a file with unsynced changes again as soon as the cloud's copy is gone. */
+export function comesBack(file: CloudFile): boolean {
+  return file.cloud != null && (file.status === "localNewer" || file.status === "different");
+}
+
 /** How to word `kind`: nothing is replaced when no file is on the side it changes. */
 export function wording(kind: SelectionKind, files: CloudFile[]): SelectionKind | "uploadNew" | "downloadNew" {
   if (kind === "upload" && files.every((file) => !file.cloud)) return "uploadNew";
